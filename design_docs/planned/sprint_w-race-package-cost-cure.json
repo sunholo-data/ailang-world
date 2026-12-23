@@ -1,0 +1,1054 @@
+{
+  "id": "w-race-package-cost-cure",
+  "sprint_id": "w-race-package-cost-cure",
+  "design_doc": "design_docs/planned/w-race-package-cost-cure.md",
+  "design_revision": "r3",
+  "queue_row": "323e",
+  "queue_item": "323e",
+  "iteration": 602,
+  "phase": "sprint-plan",
+  "sprint": "S1",
+  "sprint_number": 1,
+  "sprint_plan": "design_docs/planned/w-race-package-cost-cure-sprint-plan.md",
+  "base_commit": "2081b4797e38531af864f2accecf4e5d9aa3be36",
+  "status": "planned",
+  "design_milestones": {
+    "S1": [
+      "S1"
+    ],
+    "S2": [
+      "S2"
+    ]
+  },
+  "cap_changed_lines_per_milestone": 250,
+  "environment": [
+    "export AILANG_BIN=\"$HOME/.pinned-ailang/v1.0.0/ailang\" GOCACHE=\"$HOME/.cache/ailang-mission-go\"",
+    "export WORLD_PKG_AILANG_BIN=\"$AILANG_BIN\" GOPATH=\"$HOME/go\" WORLD_EXEC_NODE=\"$(command -v node)\"",
+    "iso=$(mktemp -d \"${TMPDIR:-/tmp}/plan602.XXXXXXXX\") || exit 1",
+    "export AILANG_STATE_DIR=\"$iso/state\" AILANG_CACHE_DIR=\"$iso/cache\" HOME=\"$iso\"",
+    "set -eo pipefail"
+  ],
+  "gates_binding_on_every_milestone": [
+    "- Use JSON environment per leg, independent commands side by side. From root export AILANG_BIN and WORLD_PKG_AILANG_BIN as `$HOME/.pinned-ailang/v1.0.0/ailang`, GOCACHE as `$HOME/.cache/ailang-mission-go` before isolating HOME. Require named passes, silent format/vet, no skips. Run K before diagnostic S. Require S rc 0, both matches and both attributed reports. For each table row mutate one throwaway copy (AC7 mutates only the controller command, already edited in the mutant entry), run JSON command, require the specific failure, undo and repeat green. J = TestRaceBoundsAreOrdered, M = TestVerifyGoProductCheckSequence, Local/Blob/membership = real S, names = controller list comparison. Never count unrelated failures, missing tools, cold bounds or grep alone as kills.",
+    "- Controller on real base/stage checkouts before PR and each gate (charter:65–85,88) run Z floor/trial, O whole touched packages and broker guard, CI:384–422 instruments, I via CI jobs. Recheck O timeouts ≥1.5× pristine. Keep Git-writing fixtures outside planner (M:175–182, scripts/floor/test_run.py:42–58, scripts/trial/test_trial.py:153–155). Socket results are UNINFORMATIVE UNDER SANDBOX.",
+    "- **AC7 controller only** Use the unflagged a control against D:21,98–101 (962.324s >750 on slow class, 655.073s >400 AWS). Run JSON Q list comparisons and E instrumentation checks on darwin/arm64 and linux/amd64. Require identical nonempty package/name multisets, five positive arm-a counts then only lib and libc zero in b (D:20). Record runner class, cores, load, run/job IDs, all terminal package times, failures and skips. Measure pre-leg start through W:406 and suite delta on both heads. Keep added suite time under 60s, parallelize if >15s. Preserve 600 ≥ 5×110 and check measured pre-leg ×5 ≤600 (prior max 108.56s, design_docs/planned/w-daemon-race-package-timeout-headroom.md:780).",
+    "- Gate S1 on green race then warm scope within 90s (V9e, D:30,105). If exceeded stop, rederive S and pins within L+S+600+10 ≤4200 without increasing L/J or sacrificing margin. Require green slow-class arm b and AWS reading after S2 (M8, D:106), identical ordinary names and either both daemon/worldd ≤400s AWS or every binary ≤750s on slowest measured runner. Reopen sharding if still above 750s. Keep limits fixed."
+  ],
+  "commands": {
+    "G": "go test -count=1 -timeout 60s -v -run '^Test(RaceBoundsAreOrdered|RaceLegRunsInItsOwnJob|VerifyGoProductCheckSequence|RaceControlFloorStaysBelowRootToolchain|P1NeedleSetIsInertUnderRenameAndCatchesReversal|MissionConfigBashSyntax|ActiveWiringHasNoDriverConsumers|RetirementCompleteness|EvidenceNamedManifestRejectsUnpinnedTest|GoToolchainPinsAgreeAndMatchJobList|Z3PinDeclaredOnceAndInstalledInBothJobs|MiscompileInstrumentStepIsGatedInCI|OnBlockTriggerParserShapes|OnBlockControlNeedle|EveryWorkflowDeclaresDispatchLever)$' ./host/verifygate",
+    "T": "go test -count=1 -timeout 60s -v -run '^Test(ProductionContextRoots|ProductionGoSurface|StoreSurfaceTakesContext|StoreDeadlineGuardDynamic|NoDurableCompatibilityWrappers)$' ./host/store",
+    "P": "go test -count=1 -timeout 60s -v -run '^Test(ReleaseLiteralsExplainedByManifest|ReleaseLiteralScanCatchesInjectedLiterals|CIInstallsMatchManifest|NoCIStepOrScriptReachesThePublishEntrypoint|LawRatchetHoldsAtHEAD)$' ./host/pins ./host/runbook ./host/lawratchet",
+    "V": "go vet ./host/store ./host/verifygate && go vet -race -tags world_race_control ./host/store",
+    "F": "gofmt -l host/verifygate/{race_job,mission_config}_gate_test.go",
+    "H": "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh",
+    "B": "/bin/bash -n scripts/verify_go.sh && /bin/bash -n scripts/test_race_leg_bounds.sh && /bin/bash scripts/verify_go.sh --race-bounds-check",
+    "R": "time /bin/bash scripts/test_race_leg_bounds.sh",
+    "D": "deps=$(go list -deps -race modernc.org/sqlite) || exit 1\nfor dep in modernc.org/libc modernc.org/sqlite/lib modernc.org/sqlite; do grep -Fx \"$dep\" <<<\"$deps\" || exit 1; done",
+    "L": "for mode in race both tag; do\n  case \"$mode\" in\n    race) set -- -race ;;\n    both) set -- -race -tags world_race_control ;;\n    tag) set -- -tags world_race_control ;;\n  esac\n  out=$(go list \"$@\" -f '{{range .TestGoFiles}}{{println .}}{{end}}' ./host/store) || exit 1\n  grep -Fx credentials_binding_test.go <<<\"$out\" || exit 1\n  if [ \"$mode\" = both ]; then\n    grep -Fx race_scope_control_test.go <<<\"$out\" || exit 1\n  elif grep -Fx race_scope_control_test.go <<<\"$out\"; then exit 1; fi\ndone",
+    "U": "go test -count=1 -timeout 60s -v -run '^Test(MissionConfig(RealCharter|RejectsBadLedger|BlockingTimeoutClassified)|VerifyGoRefusesUnknownLegs)$' ./host/verifygate",
+    "A": "go test -count=1 -timeout 60s -v -run '^Test(SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|VerifygateTestWritesAreForkLocked)$' ./host/verifygate",
+    "N": "go test -count=1 -timeout 60s -v -run '^Test(ApprovalTestIsTestOnly|DaemonConstructorCallerInventory|NoNewDeadlineFreeStoreReads)$' ./host/approval/approvaltest ./host/daemon ./host/store",
+    "X": "gofmt -l host/store/race_scope_control_test.go",
+    "S": "time /bin/bash scripts/verify_go.sh --race-scope-check",
+    "Y": "python3 scripts/test_race_cost.py",
+    "Z": "for suite in floor trial; do python3 -m unittest discover -s \"scripts/$suite\" -p 'test_*.py' -v || exit 1; done",
+    "O": "go test -count=1 -timeout 15m ./host/verifygate ./host/store && go test -count=1 -timeout 3m -run '^TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential$' ./host/broker/",
+    "I": "./scripts/verify_ail.sh && VERIFY_GO_LEGS=plain ./scripts/verify_go.sh && VERIFY_GO_LEGS=race ./scripts/verify_go.sh",
+    "K": "go test -race -count=1 -timeout 60s -run '^$' -gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc=-race=false ./host/store",
+    "Q": "set -euo pipefail\nflags=(-gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc=-race=false)\ngo test ./... -race -count=1 -timeout 1500s -list . >\"$iso/a\"\ngo test ./... -race -count=1 -timeout 1500s -list . \"${flags[@]}\" >\"$iso/b\"\nfor arm in a b; do\n  awk '/^ok[[:space:]]/{print $2; for(i=1;i<=n;i++)print $2, names[i]; n=0; next} /^\\?[[:space:]]/{print $2;next} /^(Test|Example|Benchmark|Fuzz)/{names[++n]=$1;total++} END{if(n||!total) exit 1}' \"$iso/$arm\" | LC_ALL=C sort >\"$iso/$arm.names\"\ndone\ndiff -u \"$iso/a.names\" \"$iso/b.names\"",
+    "E": "set -euo pipefail\nfor arm in a b; do\n  if [ \"$arm\" = a ]; then set --; else set -- -gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc=-race=false; fi\n  go test -race -c \"$@\" -o \"$iso/$arm.test\" ./host/daemon\n  go tool objdump -s 'modernc.org/(sqlite|libc)|ailang-world/host/(store|daemon)' \"$iso/$arm.test\" | awk -v arm=\"$arm\" '/^TEXT /{pkg=$2;sub(/\\..*$/,\"\",pkg);for(i=1;i<=5;i++)if(index($2,keys[i])==1){pkg=keys[i];break}} BEGIN{split(\"modernc.org/sqlite/lib. modernc.org/libc. modernc.org/sqlite. github.com/sunholo-data/ailang-world/host/store. github.com/sunholo-data/ailang-world/host/daemon.\",keys)} /(CALL|BL).*runtime\\.race(read|write)/{counts[pkg]++} END{for(i=1;i<=5;i++){n=counts[keys[i]]+0; print keys[i],n; if((arm==\"b\" && i<=2) ? n!=0 : n==0) bad=1} exit bad}'\ndone"
+  },
+  "milestones": [
+    {
+      "id": "S1",
+      "design_milestone": "S1",
+      "title": "Scope the exclusion and prove detection",
+      "status": "planned",
+      "files": 5,
+      "changed_files": [
+        "scripts/verify_go.sh",
+        "host/store/race_scope_control_test.go",
+        "host/verifygate/race_job_gate_test.go",
+        "host/verifygate/mission_config_gate_test.go",
+        "scripts/test_race_leg_bounds.sh"
+      ],
+      "file_budgets": {
+        "scripts/verify_go.sh": {
+          "added": 55,
+          "deleted": 2,
+          "increment": 57
+        },
+        "host/store/race_scope_control_test.go": {
+          "added": 61,
+          "deleted": 0,
+          "increment": 61
+        },
+        "host/verifygate/race_job_gate_test.go": {
+          "added": 23,
+          "deleted": 3,
+          "increment": 26
+        },
+        "host/verifygate/mission_config_gate_test.go": {
+          "added": 6,
+          "deleted": 1,
+          "increment": 7
+        },
+        "scripts/test_race_leg_bounds.sh": {
+          "added": 88,
+          "deleted": 2,
+          "increment": 90
+        }
+      },
+      "mutation_only_files": [],
+      "added": 233,
+      "deleted": 8,
+      "increment": 241,
+      "changed_lines_cumulative": 241,
+      "acceptance_criteria": [
+        {
+          "id": "AC1",
+          "tests": [
+            "TestRaceBoundsAreOrdered",
+            "TestRaceLegRunsInItsOwnJob",
+            "TestVerifyGoRefusesUnknownLegs",
+            "R1 default",
+            "R1 upper boundary",
+            "R2 boundary accept",
+            "R3 boundary refuse",
+            "R4 malformed"
+          ],
+          "assertions": [
+            "- **AC1** After W:165 add `VERIFY_GO_RACE_SCOPE_TIMEOUT_S=90` and `readonly -a race_gcflags=(-gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc=-race=false)`. After :171 refuse effective L above `$((70*60 - VERIFY_GO_RACE_SCOPE_TIMEOUT_S - 600 - 10))` with rc 2 and `verify_go.sh: FATAL: leg + scope + 600s + 10s exceeds 4200s`. Append `, scope ${VERIFY_GO_RACE_SCOPE_TIMEOUT_S}s` before closing quote at :230. Keep numeric, lower and default-flow checks.",
+            "- J:51 set raceLegCall to that entire first line as a raw string. Keep J:109–112. Insert JSON J block after :108 for exact declaration, consumer, shift, loop, command, reference and bound pins. At :131 use `if j*60 < ciLeg+s+stepMarginS+10 || stepMarginS < 5*preLegMaxS {` and update error values. Retain all other checks including P+60+A=3460. In M:485 add `\"check_race_scope\",` after raceLegCall, extend :525 with `|| needle == \"check_race_scope\"` inside repaired condition and require `strings.Contains(src, \"\\n\"+raceLegCall+\"\\ncheck_race_scope\\nfi\\n\")` at :487."
+          ]
+        },
+        {
+          "id": "AC2",
+          "tests": [
+            "TestVerifyGoProductCheckSequence",
+            "TestRaceBoundsAreOrdered",
+            "TestRaceControlFloorStaysBelowRootToolchain"
+          ],
+          "assertions": [
+            "- Replace W:407 with `run_race_leg \"$VERIFY_GO_RACE_TIMEOUT_S\" go test ./... -count=1 -race -timeout \"${VERIFY_GO_RACE_PKG_TIMEOUT_S}s\" \"${race_gcflags[@]}\"` and on the **very next line** bare `check_race_scope`, then original `fi`. Keep both commands unguarded under W:21,403. A failed leg must stop immediately. Warm-cache scope success alone permits the final banner.",
+            "- J:51 set raceLegCall to that entire first line as a raw string. Keep J:109–112. Insert JSON J block after :108 for exact declaration, consumer, shift, loop, command, reference and bound pins. At :131 use `if j*60 < ciLeg+s+stepMarginS+10 || stepMarginS < 5*preLegMaxS {` and update error values. Retain all other checks including P+60+A=3460. In M:485 add `\"check_race_scope\",` after raceLegCall, extend :525 with `|| needle == \"check_race_scope\"` inside repaired condition and require `strings.Contains(src, \"\\n\"+raceLegCall+\"\\ncheck_race_scope\\nfi\\n\")` at :487."
+          ]
+        },
+        {
+          "id": "AC3",
+          "tests": [
+            "TestWorldRaceControlLocal",
+            "TestWorldRaceControlBlob",
+            "R12 good",
+            "R12 compile",
+            "R12 empty",
+            "R12 double",
+            "R12 wrong",
+            "R12 driver"
+          ],
+          "assertions": [
+            "- **AC4** Create C from JSON S1 verbatim. Under L require credentials_binding_test.go three times and race_scope_control_test.go only in the second list. Also check tag alone without -race excludes C. Keep SQL preflight n=2 and joins. Local must detect shared++ beside SQLite. Blob must detect a writer against driver binding a 4096-byte slice.",
+            "- **AC2–4** Insert the following before W:240. The inner single quotes keep the end anchor literal until Bash receives the script. Save each status immediately, print the files after return even on 124 and fail on scratch errors.",
+            "Require rc 1, exactly one report and the named stack for each test, plus bindBlob for Blob. Reject success, build failure, panic and missing tests. Propagate 124."
+          ]
+        },
+        {
+          "id": "AC4",
+          "tests": [
+            "membership",
+            "L"
+          ],
+          "assertions": [
+            "- **AC4** Create C from JSON S1 verbatim. Under L require credentials_binding_test.go three times and race_scope_control_test.go only in the second list. Also check tag alone without -race excludes C. Keep SQL preflight n=2 and joins. Local must detect shared++ beside SQLite. Blob must detect a writer against driver binding a 4096-byte slice.",
+            "Require both exact dependency lines from successful go list before either test."
+          ]
+        },
+        {
+          "id": "AC6",
+          "tests": [
+            "R5 passthrough",
+            "R6 hang",
+            "R7 stalled ps",
+            "R11 list",
+            "R12 Local",
+            "R12 Blob",
+            "R12 timeout"
+          ],
+          "assertions": [
+            "- **AC6** R:20 append `, scope 90s` inside expected. Keep R1 default 3500, R2 accept 3460, R3 reject 3459, R4 reject 15m, R5 exit 3, R6 group listing/reap and R7 stalled ps/reap (R:31–135). Replace :136 with JSON R block and S1 footer. Require 3501 rejection, then PATH stub success and refusals for 124, compile rc 1, empty rc 0, double, wrong stack and missing bindBlob. In a copy reducing only S to 3, hang list, Local and Blob in independent subshells. For each demand exact call prefix, readiness, partial line, scope diagnostic, rc 124 within 8s and grandchild gone. Keep separate PID files, cleanup, 12s watchdog and join every PID."
+          ]
+        },
+        {
+          "id": "AC7",
+          "tests": [
+            "names",
+            "objdump",
+            "go-race-verify"
+          ],
+          "assertions": [
+            "- **AC7 controller only** Use the unflagged a control against D:21,98–101 (962.324s >750 on slow class, 655.073s >400 AWS). Run JSON Q list comparisons and E instrumentation checks on darwin/arm64 and linux/amd64. Require identical nonempty package/name multisets, five positive arm-a counts then only lib and libc zero in b (D:20). Record runner class, cores, load, run/job IDs, all terminal package times, failures and skips. Measure pre-leg start through W:406 and suite delta on both heads. Keep added suite time under 60s, parallelize if >15s. Preserve 600 ≥ 5×110 and check measured pre-leg ×5 ≤600 (prior max 108.56s, design_docs/planned/w-daemon-race-package-timeout-headroom.md:780).",
+            "- Gate S1 on green race then warm scope within 90s (V9e, D:30,105). If exceeded stop, rederive S and pins within L+S+600+10 ≤4200 without increasing L/J or sacrificing margin. Require green slow-class arm b and AWS reading after S2 (M8, D:106), identical ordinary names and either both daemon/worldd ≤400s AWS or every binary ≤750s on slowest measured runner. Reopen sharding if still above 750s. Keep limits fixed."
+          ]
+        }
+      ],
+      "tests": [
+        "TestRaceBoundsAreOrdered",
+        "TestRaceLegRunsInItsOwnJob",
+        "TestVerifyGoRefusesUnknownLegs",
+        "R1 default",
+        "R1 upper boundary",
+        "R2 boundary accept",
+        "R3 boundary refuse",
+        "R4 malformed",
+        "TestVerifyGoProductCheckSequence",
+        "TestRaceControlFloorStaysBelowRootToolchain",
+        "TestWorldRaceControlLocal",
+        "TestWorldRaceControlBlob",
+        "R12 good",
+        "R12 compile",
+        "R12 empty",
+        "R12 double",
+        "R12 wrong",
+        "R12 driver",
+        "membership",
+        "L",
+        "R5 passthrough",
+        "R6 hang",
+        "R7 stalled ps",
+        "R11 list",
+        "R12 Local",
+        "R12 Blob",
+        "R12 timeout",
+        "names",
+        "objdump",
+        "go-race-verify"
+      ],
+      "mutants": [
+        {
+          "id": "third",
+          "criterion": "AC1",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Append -gcflags=fmt=-race=false inside the array",
+          "branch_group": "AC1",
+          "kill_test": "TestRaceBoundsAreOrdered",
+          "assertion": "unique declaration",
+          "test_file": "host/verifygate/race_job_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRaceBoundsAreOrdered$' ./host/verifygate"
+        },
+        {
+          "id": "lib",
+          "criterion": "AC1",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Replace modernc.org/sqlite/lib by all in the array",
+          "branch_group": "AC1",
+          "kill_test": "TestRaceBoundsAreOrdered",
+          "assertion": "unique declaration",
+          "test_file": "host/verifygate/race_job_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRaceBoundsAreOrdered$' ./host/verifygate"
+        },
+        {
+          "id": "libc",
+          "criterion": "AC1",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Replace modernc.org/libc by all in the array",
+          "branch_group": "AC1",
+          "kill_test": "TestRaceBoundsAreOrdered",
+          "assertion": "unique declaration",
+          "test_file": "host/verifygate/race_job_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRaceBoundsAreOrdered$' ./host/verifygate"
+        },
+        {
+          "id": "duplicate",
+          "criterion": "AC1",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Repeat the readonly declaration verbatim",
+          "branch_group": "AC1",
+          "kill_test": "TestRaceBoundsAreOrdered",
+          "assertion": "exactly one declaration",
+          "test_file": "host/verifygate/race_job_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRaceBoundsAreOrdered$' ./host/verifygate"
+        },
+        {
+          "id": "reset",
+          "criterion": "AC1",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Insert race_gcflags=() below declaration",
+          "branch_group": "AC1",
+          "kill_test": "TestRaceBoundsAreOrdered",
+          "assertion": "three references",
+          "test_file": "host/verifygate/race_job_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRaceBoundsAreOrdered$' ./host/verifygate"
+        },
+        {
+          "id": "filter",
+          "criterion": "AC1",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Append -run Foo to full call",
+          "branch_group": "AC1",
+          "kill_test": "TestRaceBoundsAreOrdered",
+          "assertion": "whole call equality",
+          "test_file": "host/verifygate/race_job_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRaceBoundsAreOrdered$' ./host/verifygate"
+        },
+        {
+          "id": "leg",
+          "criterion": "AC1",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Delete final array expansion from full call",
+          "branch_group": "AC1",
+          "kill_test": "TestRaceBoundsAreOrdered",
+          "assertion": "whole call equality",
+          "test_file": "host/verifygate/race_job_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRaceBoundsAreOrdered$' ./host/verifygate"
+        },
+        {
+          "id": "short",
+          "criterion": "AC1",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Change S=90 to 89",
+          "branch_group": "AC1",
+          "kill_test": "TestRaceBoundsAreOrdered",
+          "assertion": "S pin",
+          "test_file": "host/verifygate/race_job_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRaceBoundsAreOrdered$' ./host/verifygate"
+        },
+        {
+          "id": "long",
+          "criterion": "AC1",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Change S=90 to 101",
+          "branch_group": "AC1",
+          "kill_test": "TestRaceBoundsAreOrdered",
+          "assertion": "S pin and ordering",
+          "test_file": "host/verifygate/race_job_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRaceBoundsAreOrdered$' ./host/verifygate"
+        },
+        {
+          "id": "upper",
+          "criterion": "AC1",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Change 70*60 to 70*60+1 in upper check",
+          "branch_group": "AC1",
+          "kill_test": "R1 upper boundary",
+          "assertion": "3501 refused",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "scope",
+          "criterion": "AC2",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Drop array expansion after \"$scope_dir\"",
+          "branch_group": "AC2",
+          "kill_test": "TestRaceBoundsAreOrdered",
+          "assertion": "scope footer",
+          "test_file": "host/verifygate/race_job_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRaceBoundsAreOrdered$' ./host/verifygate"
+        },
+        {
+          "id": "args",
+          "criterion": "AC2",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Drop \"$@\" from inner test",
+          "branch_group": "AC2",
+          "kill_test": "TestRaceBoundsAreOrdered",
+          "assertion": "test command",
+          "test_file": "host/verifygate/race_job_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRaceBoundsAreOrdered$' ./host/verifygate"
+        },
+        {
+          "id": "omit",
+          "criterion": "AC2",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Delete bare check_race_scope",
+          "branch_group": "AC2",
+          "kill_test": "TestVerifyGoProductCheckSequence",
+          "assertion": "adjacency",
+          "test_file": "host/verifygate/mission_config_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestVerifyGoProductCheckSequence$' ./host/verifygate"
+        },
+        {
+          "id": "early",
+          "criterion": "AC2",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Swap bare check_race_scope with full call",
+          "branch_group": "AC2",
+          "kill_test": "TestVerifyGoProductCheckSequence",
+          "assertion": "adjacency",
+          "test_file": "host/verifygate/mission_config_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestVerifyGoProductCheckSequence$' ./host/verifygate"
+        },
+        {
+          "id": "conditional",
+          "criterion": "AC2",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Prefix bare check_race_scope with true && ",
+          "branch_group": "AC2",
+          "kill_test": "TestVerifyGoProductCheckSequence",
+          "assertion": "adjacency",
+          "test_file": "host/verifygate/mission_config_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestVerifyGoProductCheckSequence$' ./host/verifygate"
+        },
+        {
+          "id": "all",
+          "criterion": "AC3",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Use only -gcflags=all=-race=false in array",
+          "branch_group": "AC3",
+          "kill_test": "TestWorldRaceControlLocal",
+          "assertion": "no report",
+          "test_file": "host/store/race_scope_control_test.go",
+          "command": "time /bin/bash scripts/verify_go.sh --race-scope-check"
+        },
+        {
+          "id": "store",
+          "criterion": "AC3",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Append -gcflags=github.com/sunholo-data/ailang-world/host/store=-race=false inside array",
+          "branch_group": "AC3",
+          "kill_test": "TestWorldRaceControlLocal",
+          "assertion": "no report",
+          "test_file": "host/store/race_scope_control_test.go",
+          "command": "time /bin/bash scripts/verify_go.sh --race-scope-check"
+        },
+        {
+          "id": "driver",
+          "criterion": "AC3",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Append -gcflags=modernc.org/sqlite=-race=false inside array",
+          "branch_group": "AC3",
+          "kill_test": "TestWorldRaceControlBlob",
+          "assertion": "no Blob report after Local",
+          "test_file": "host/store/race_scope_control_test.go",
+          "command": "time /bin/bash scripts/verify_go.sh --race-scope-check"
+        },
+        {
+          "id": "safeL",
+          "criterion": "AC3",
+          "file": "host/store/race_scope_control_test.go",
+          "kind": "test",
+          "mutation": "Change for range 2 to for range 1",
+          "branch_group": "AC3",
+          "kill_test": "TestWorldRaceControlLocal",
+          "assertion": "no report",
+          "test_file": "host/store/race_scope_control_test.go",
+          "command": "time /bin/bash scripts/verify_go.sh --race-scope-check"
+        },
+        {
+          "id": "safeB",
+          "criterion": "AC3",
+          "file": "host/store/race_scope_control_test.go",
+          "kind": "test",
+          "mutation": "Change blob[0]++ to _ = blob[0]",
+          "branch_group": "AC3",
+          "kill_test": "TestWorldRaceControlBlob",
+          "assertion": "no report",
+          "test_file": "host/store/race_scope_control_test.go",
+          "command": "time /bin/bash scripts/verify_go.sh --race-scope-check"
+        },
+        {
+          "id": "renameL",
+          "criterion": "AC3",
+          "file": "host/store/race_scope_control_test.go",
+          "kind": "test",
+          "mutation": "Suffix Local function name with Gone",
+          "branch_group": "AC3",
+          "kill_test": "TestWorldRaceControlLocal",
+          "assertion": "no tests, rc 0",
+          "test_file": "host/store/race_scope_control_test.go",
+          "command": "time /bin/bash scripts/verify_go.sh --race-scope-check"
+        },
+        {
+          "id": "renameB",
+          "criterion": "AC3",
+          "file": "host/store/race_scope_control_test.go",
+          "kind": "test",
+          "mutation": "Suffix Blob function name with Gone",
+          "branch_group": "AC3",
+          "kill_test": "TestWorldRaceControlBlob",
+          "assertion": "no tests, rc 0",
+          "test_file": "host/store/race_scope_control_test.go",
+          "command": "time /bin/bash scripts/verify_go.sh --race-scope-check"
+        },
+        {
+          "id": "count",
+          "criterion": "AC3",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Replace report count = 1 with -ge 1",
+          "branch_group": "AC3",
+          "kill_test": "R12 double",
+          "assertion": "two reports refused",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "stack",
+          "criterion": "AC3",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Replace named stack grep with true",
+          "branch_group": "AC3",
+          "kill_test": "R12 wrong",
+          "assertion": "wrong name refused",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "bind",
+          "criterion": "AC3",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Replace bindBlob grep with true",
+          "branch_group": "AC3",
+          "kill_test": "R12 driver",
+          "assertion": "missing driver frame refused",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "dependency",
+          "criterion": "AC4",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Replace modernc.org/libc with modernc.org/absent in dep loop only",
+          "branch_group": "AC4",
+          "kill_test": "membership",
+          "assertion": "missing dependency: modernc.org/absent",
+          "test_file": "scripts/verify_go.sh",
+          "command": "time /bin/bash scripts/verify_go.sh --race-scope-check"
+        },
+        {
+          "id": "tag",
+          "criterion": "AC4",
+          "file": "host/store/race_scope_control_test.go",
+          "kind": "test",
+          "mutation": "Remove && world_race_control from build line",
+          "branch_group": "AC4",
+          "kill_test": "L",
+          "assertion": "ordinary file set grows",
+          "test_file": "scripts/verify_go.sh",
+          "command": "for mode in race both tag; do\n  case \"$mode\" in\n    race) set -- -race ;;\n    both) set -- -race -tags world_race_control ;;\n    tag) set -- -tags world_race_control ;;\n  esac\n  out=$(go list \"$@\" -f '{{range .TestGoFiles}}{{println .}}{{end}}' ./host/store) || exit 1\n  grep -Fx credentials_binding_test.go <<<\"$out\" || exit 1\n  if [ \"$mode\" = both ]; then\n    grep -Fx race_scope_control_test.go <<<\"$out\" || exit 1\n  elif grep -Fx race_scope_control_test.go <<<\"$out\"; then exit 1; fi\ndone"
+        },
+        {
+          "id": "unbounded",
+          "criterion": "AC6",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Remove run_race_leg \"$VERIFY_GO_RACE_SCOPE_TIMEOUT_S\" prefix",
+          "branch_group": "AC6",
+          "kill_test": "R11 list",
+          "assertion": "watchdog instead of 124 and reaped child",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "late",
+          "criterion": "AC6",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Insert if [ \"${HANG:-}\" = Blob ]; then VERIFY_GO_RACE_SCOPE_TIMEOUT_S=10; fi inside check_race_scope before launch",
+          "branch_group": "AC6",
+          "kill_test": "R12 Blob",
+          "assertion": "8s ceiling, run Blob alone",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "rc124",
+          "criterion": "AC6",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Delete inner [ \"$rc\" != 124 ] guard",
+          "branch_group": "AC6",
+          "kill_test": "R12 timeout",
+          "assertion": "124 must survive",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "names",
+          "criterion": "AC7",
+          "file": "design_docs/planned/sprint_w-race-package-cost-cure.json",
+          "kind": "instrument",
+          "mutation": "In Q append -skip '^TestCredentialsBindingNeedsProjectAndDigest$' only to b invocation",
+          "branch_group": "AC7",
+          "kill_test": "names",
+          "assertion": "missing store name (host/store/credentials_binding_test.go:179)",
+          "test_file": "scripts/verify_go.sh",
+          "command": "set -euo pipefail\nflags=(-gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc=-race=false)\ngo test ./... -race -count=1 -timeout 1500s -list . >\"$iso/a\"\ngo test ./... -race -count=1 -timeout 1500s -list . -skip '^TestCredentialsBindingNeedsProjectAndDigest$' \"${flags[@]}\" >\"$iso/b\"\nfor arm in a b; do\n  awk '/^ok[[:space:]]/{print $2; for(i=1;i<=n;i++)print $2, names[i]; n=0; next} /^\\?[[:space:]]/{print $2;next} /^(Test|Example|Benchmark|Fuzz)/{names[++n]=$1;total++} END{if(n||!total) exit 1}' \"$iso/$arm\" | LC_ALL=C sort >\"$iso/$arm.names\"\ndone\ndiff -u \"$iso/a.names\" \"$iso/b.names\""
+        },
+        {
+          "id": "coverage",
+          "criterion": "AC7",
+          "file": "design_docs/planned/sprint_w-race-package-cost-cure.json",
+          "kind": "instrument",
+          "mutation": "Drop both -gcflags arguments in E arm b only",
+          "branch_group": "AC7",
+          "kill_test": "objdump",
+          "assertion": "translated packages must have zero sites",
+          "test_file": "scripts/verify_go.sh",
+          "command": "set -euo pipefail\nfor arm in a b; do\n  if [ \"$arm\" = a ]; then set --; else set --; fi\n  go test -race -c \"$@\" -o \"$iso/$arm.test\" ./host/daemon\n  go tool objdump -s 'modernc.org/(sqlite|libc)|ailang-world/host/(store|daemon)' \"$iso/$arm.test\" | awk -v arm=\"$arm\" '/^TEXT /{pkg=$2;sub(/\\..*$/,\"\",pkg);for(i=1;i<=5;i++)if(index($2,keys[i])==1){pkg=keys[i];break}} BEGIN{split(\"modernc.org/sqlite/lib. modernc.org/libc. modernc.org/sqlite. github.com/sunholo-data/ailang-world/host/store. github.com/sunholo-data/ailang-world/host/daemon.\",keys)} /(CALL|BL).*runtime\\.race(read|write)/{counts[pkg]++} END{for(i=1;i<=5;i++){n=counts[keys[i]]+0; print keys[i],n; if((arm==\"b\" && i<=2) ? n!=0 : n==0) bad=1} exit bad}'\ndone"
+        }
+      ],
+      "verify_commands": [
+        "/bin/bash -n scripts/verify_go.sh && /bin/bash -n scripts/test_race_leg_bounds.sh && /bin/bash scripts/verify_go.sh --race-bounds-check",
+        "deps=$(go list -deps -race modernc.org/sqlite) || exit 1\nfor dep in modernc.org/libc modernc.org/sqlite/lib modernc.org/sqlite; do grep -Fx \"$dep\" <<<\"$deps\" || exit 1; done",
+        "for mode in race both tag; do\n  case \"$mode\" in\n    race) set -- -race ;;\n    both) set -- -race -tags world_race_control ;;\n    tag) set -- -tags world_race_control ;;\n  esac\n  out=$(go list \"$@\" -f '{{range .TestGoFiles}}{{println .}}{{end}}' ./host/store) || exit 1\n  grep -Fx credentials_binding_test.go <<<\"$out\" || exit 1\n  if [ \"$mode\" = both ]; then\n    grep -Fx race_scope_control_test.go <<<\"$out\" || exit 1\n  elif grep -Fx race_scope_control_test.go <<<\"$out\"; then exit 1; fi\ndone",
+        "gofmt -l host/verifygate/{race_job,mission_config}_gate_test.go",
+        "gofmt -l host/store/race_scope_control_test.go",
+        "go vet ./host/store ./host/verifygate && go vet -race -tags world_race_control ./host/store",
+        "go test -count=1 -timeout 60s -v -run '^Test(RaceBoundsAreOrdered|RaceLegRunsInItsOwnJob|VerifyGoProductCheckSequence|RaceControlFloorStaysBelowRootToolchain|P1NeedleSetIsInertUnderRenameAndCatchesReversal|MissionConfigBashSyntax|ActiveWiringHasNoDriverConsumers|RetirementCompleteness|EvidenceNamedManifestRejectsUnpinnedTest|GoToolchainPinsAgreeAndMatchJobList|Z3PinDeclaredOnceAndInstalledInBothJobs|MiscompileInstrumentStepIsGatedInCI|OnBlockTriggerParserShapes|OnBlockControlNeedle|EveryWorkflowDeclaresDispatchLever)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^Test(MissionConfig(RealCharter|RejectsBadLedger|BlockingTimeoutClassified)|VerifyGoRefusesUnknownLegs)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^Test(ProductionContextRoots|ProductionGoSurface|StoreSurfaceTakesContext|StoreDeadlineGuardDynamic|NoDurableCompatibilityWrappers)$' ./host/store",
+        "go test -count=1 -timeout 60s -v -run '^Test(SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|VerifygateTestWritesAreForkLocked)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^Test(ApprovalTestIsTestOnly|DaemonConstructorCallerInventory|NoNewDeadlineFreeStoreReads)$' ./host/approval/approvaltest ./host/daemon ./host/store",
+        "go test -count=1 -timeout 60s -v -run '^Test(ReleaseLiteralsExplainedByManifest|ReleaseLiteralScanCatchesInjectedLiterals|CIInstallsMatchManifest|NoCIStepOrScriptReachesThePublishEntrypoint|LawRatchetHoldsAtHEAD)$' ./host/pins ./host/runbook ./host/lawratchet",
+        "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh",
+        "go test -race -count=1 -timeout 60s -run '^$' -gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc=-race=false ./host/store",
+        "time /bin/bash scripts/test_race_leg_bounds.sh",
+        "time /bin/bash scripts/verify_go.sh --race-scope-check"
+      ],
+      "controller_command_ids": [
+        "Z",
+        "O",
+        "I",
+        "Q",
+        "E"
+      ],
+      "instructions": [
+        "Use file keys, corrections and commands in design_docs/planned/w-race-package-cost-cure-sprint-plan.md. Apply the following source blocks below their labels. W +55/−2, C +61, J +23/−3, M +6/−1, R +88/−2. **241/250** (+233/−8). Run B D L F X V G U T A N P H K R S and controller gates below. No parser dependency.",
+        "- **AC4** Create C from JSON S1 verbatim. Under L require credentials_binding_test.go three times and race_scope_control_test.go only in the second list. Also check tag alone without -race excludes C. Keep SQL preflight n=2 and joins. Local must detect shared++ beside SQLite. Blob must detect a writer against driver binding a 4096-byte slice.",
+        "- **AC1** After W:165 add `VERIFY_GO_RACE_SCOPE_TIMEOUT_S=90` and `readonly -a race_gcflags=(-gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc=-race=false)`. After :171 refuse effective L above `$((70*60 - VERIFY_GO_RACE_SCOPE_TIMEOUT_S - 600 - 10))` with rc 2 and `verify_go.sh: FATAL: leg + scope + 600s + 10s exceeds 4200s`. Append `, scope ${VERIFY_GO_RACE_SCOPE_TIMEOUT_S}s` before closing quote at :230. Keep numeric, lower and default-flow checks.",
+        "- **AC2–4** Insert the following before W:240. The inner single quotes keep the end anchor literal until Bash receives the script. Save each status immediately, print the files after return even on 124 and fail on scratch errors.",
+        "- Replace W:407 with `run_race_leg \"$VERIFY_GO_RACE_TIMEOUT_S\" go test ./... -count=1 -race -timeout \"${VERIFY_GO_RACE_PKG_TIMEOUT_S}s\" \"${race_gcflags[@]}\"` and on the **very next line** bare `check_race_scope`, then original `fi`. Keep both commands unguarded under W:21,403. A failed leg must stop immediately. Warm-cache scope success alone permits the final banner.",
+        "- J:51 set raceLegCall to that entire first line as a raw string. Keep J:109–112. Insert JSON J block after :108 for exact declaration, consumer, shift, loop, command, reference and bound pins. At :131 use `if j*60 < ciLeg+s+stepMarginS+10 || stepMarginS < 5*preLegMaxS {` and update error values. Retain all other checks including P+60+A=3460. In M:485 add `\"check_race_scope\",` after raceLegCall, extend :525 with `|| needle == \"check_race_scope\"` inside repaired condition and require `strings.Contains(src, \"\\n\"+raceLegCall+\"\\ncheck_race_scope\\nfi\\n\")` at :487.",
+        "- **AC6** R:20 append `, scope 90s` inside expected. Keep R1 default 3500, R2 accept 3460, R3 reject 3459, R4 reject 15m, R5 exit 3, R6 group listing/reap and R7 stalled ps/reap (R:31–135). Replace :136 with JSON R block and S1 footer. Require 3501 rejection, then PATH stub success and refusals for 124, compile rc 1, empty rc 0, double, wrong stack and missing bindBlob. In a copy reducing only S to 3, hang list, Local and Blob in independent subshells. For each demand exact call prefix, readiness, partial line, scope diagnostic, rc 124 within 8s and grandchild gone. Keep separate PID files, cleanup, 12s watchdog and join every PID.",
+        "C · create exactly, including final newline\n//go:build race && world_race_control\n\npackage store\n\nimport (\n\t\"database/sql\"\n\t\"sync\"\n\t\"testing\"\n)\n\nfunc raceControlDB(t *testing.T) *sql.DB {\n\tt.Helper()\n\tdb, err := sql.Open(\"sqlite\", \":memory:\")\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tt.Cleanup(func() { _ = db.Close() })\n\tvar n int\n\tif err := db.QueryRow(\"SELECT length(?)\", []byte(\"ok\")).Scan(&n); err != nil || n != 2 {\n\t\tt.Fatalf(\"preflight: n=%d err=%v\", n, err)\n\t}\n\treturn db\n}\n\nfunc TestWorldRaceControlLocal(t *testing.T) {\n\tdb := raceControlDB(t)\n\tshared := 0\n\tvar wg sync.WaitGroup\n\tfor range 2 {\n\t\twg.Add(1)\n\t\tgo func() {\n\t\t\tdefer wg.Done()\n\t\t\tfor range 1000 {\n\t\t\t\tshared++\n\t\t\t}\n\t\t\t_, _ = db.Exec(\"SELECT 1\")\n\t\t}()\n\t}\n\twg.Wait()\n\tt.Log(shared)\n}\n\nfunc TestWorldRaceControlBlob(t *testing.T) {\n\tdb := raceControlDB(t)\n\tblob := make([]byte, 4096)\n\tvar wg sync.WaitGroup\n\twg.Add(1)\n\tgo func() {\n\t\tdefer wg.Done()\n\t\tfor range 100000 {\n\t\t\tblob[0]++\n\t\t}\n\t}()\n\tfor range 50 {\n\t\tvar n int\n\t\tif err := db.QueryRow(\"SELECT length(?)\", blob).Scan(&n); err != nil {\n\t\t\tt.Fatal(err)\n\t\t}\n\t}\n\twg.Wait()\n}\n",
+        "W · after :165, before check_race_bounds\nVERIFY_GO_RACE_SCOPE_TIMEOUT_S=90\nreadonly -a race_gcflags=(-gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc=-race=false)\n",
+        "W · after :171\n  if ! [ \"$VERIFY_GO_RACE_TIMEOUT_S\" -le \"$((70*60 - VERIFY_GO_RACE_SCOPE_TIMEOUT_S - 600 - 10))\" ]; then\n    echo \"verify_go.sh: FATAL: leg + scope + 600s + 10s exceeds 4200s\" >&2\n    return 2\n  fi\n",
+        "W · insert before :240\ncheck_race_scope() {\n  local scope_dir rc=0 f\n  scope_dir=$(mktemp -d \"${TMPDIR:-/tmp}/race-scope.XXXXXX\") || return 1\n  run_race_leg \"$VERIFY_GO_RACE_SCOPE_TIMEOUT_S\" /bin/bash -c '\n    set -euo pipefail\n    d=$1\n    shift\n    rc=0\n    go list -deps -race modernc.org/sqlite >\"$d/list.out\" 2>\"$d/list.err\" || rc=$?\n    echo \"$rc\" >\"$d/list.rc\"\n    [ \"$rc\" = 0 ] || exit \"$rc\"\n    for dep in modernc.org/sqlite/lib modernc.org/libc; do\n      grep -Fx \"$dep\" \"$d/list.out\" || { echo \"missing dependency: $dep\" >&2; exit 1; }\n    done\n    for test in TestWorldRaceControlLocal TestWorldRaceControlBlob; do\n      out=\"$d/$test.out\"\n      rc=0\n      GORACE=\"halt_on_error=1 exitcode=66\" go test ./host/store -race -count=1 -tags world_race_control -timeout 30s \"$@\" -run \"^${test}$\" >\"$out\" 2>&1 || rc=$?\n      echo \"$rc\" >\"$d/$test.rc\"\n      [ \"$rc\" != 124 ] || exit 124\n      [ \"$rc\" = 1 ] && [ \"$(grep -Fxc \"WARNING: DATA RACE\" \"$out\")\" = 1 ] &&\n        grep -Fq \"/host/store.$test\" \"$out\" || { echo \"invalid race report: $test\" >&2; exit 1; }\n      if grep -Eq \"^panic:|^--- FAIL:|\\[build failed\\]|\\[no tests to run\\]\" \"$out\"; then exit 1; fi\n      if [ \"$test\" = TestWorldRaceControlBlob ]; then\n        grep -Fq \"modernc.org/sqlite.(*conn).bindBlob\" \"$out\" || exit 1\n      fi\n    done\n  ' scope \"$scope_dir\" \"${race_gcflags[@]}\" || rc=$?\n  for f in list.out list.err TestWorldRaceControlLocal.out TestWorldRaceControlBlob.out; do\n    if [ -f \"$scope_dir/$f\" ]; then cat \"$scope_dir/$f\" || { [ \"$rc\" != 0 ] || rc=1; }; fi\n  done\n  rm -rf \"$scope_dir\" || { [ \"$rc\" != 0 ] || rc=1; }\n  if [ \"$rc\" = 124 ]; then echo \"verify_go.sh: FATAL: race scope timed out\" >&2; fi\n  return \"$rc\"\n}\nif [ \"${1:-}\" = \"--race-scope-check\" ]; then\n  [ \"$#\" = 1 ] || exit 2\n  check_race_scope || exit $?\n  exit 0\nfi\n",
+        "W · replace :407\nrun_race_leg \"$VERIFY_GO_RACE_TIMEOUT_S\" go test ./... -count=1 -race -timeout \"${VERIFY_GO_RACE_PKG_TIMEOUT_S}s\" \"${race_gcflags[@]}\"\ncheck_race_scope\n",
+        "J · replace :51\nconst raceLegCall = `run_race_leg \"$VERIFY_GO_RACE_TIMEOUT_S\" go test ./... -count=1 -race -timeout \"${VERIFY_GO_RACE_PKG_TIMEOUT_S}s\" \"${race_gcflags[@]}\"`\n",
+        "J · after :108 before the existing call check\n\ts := seconds(gate, `(?m)^VERIFY_GO_RACE_SCOPE_TIMEOUT_S=(\\d+)$`)\n\tif s != 90 || j != 70 || l != 3500 || p != 1500 || a != 1900 {\n\t\tt.Errorf(\"race bounds changed: P=%d A=%d L=%d S=%d J=%d\", p, a, l, s, j)\n\t}\n\tfor _, line := range []string{\n\t\t`readonly -a race_gcflags=(-gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc=-race=false)`,\n\t\t`  run_race_leg \"$VERIFY_GO_RACE_SCOPE_TIMEOUT_S\" /bin/bash -c '`,\n\t\t`    shift`,\n\t\t`    for test in TestWorldRaceControlLocal TestWorldRaceControlBlob; do`,\n\t\t`      GORACE=\"halt_on_error=1 exitcode=66\" go test ./host/store -race -count=1 -tags world_race_control -timeout 30s \"$@\" -run \"^${test}$\" >\"$out\" 2>&1 || rc=$?`,\n\t\t`  ' scope \"$scope_dir\" \"${race_gcflags[@]}\" || rc=$?`,\n\t} {\n\t\tone(gate, \"(?m)^\"+regexp.QuoteMeta(line)+\"$\")\n\t}\n\tif strings.Count(gate, \"race_gcflags\") != 3 || strings.Count(gate, \"-gcflags=\") != 2 {\n\t\tt.Error(\"race flags must have exactly two exclusions and two consumers\")\n\t}\n",
+        "J · replace :131–132\n\tif j*60 < ciLeg+s+stepMarginS+10 || stepMarginS < 5*preLegMaxS {\n\t\tt.Errorf(\"step %dmin must cover leg %ds + scope %ds + margin %ds + 10s, with margin at least 5 × %ds\", j, ciLeg, s, stepMarginS, preLegMaxS)\n",
+        "M · add after :485 the anchor \"check_race_scope\", and replace :525 with\n\t\t\t(repaired && (needle == `check_mission_config` || needle == `check_race_bounds || exit $?` || needle == raceArmsCall || needle == \"check_race_scope\"))\n",
+        "M · before :487 in repaired branch\n\t\tif !strings.Contains(src, \"\\n\"+raceLegCall+\"\\ncheck_race_scope\\nfi\\n\") {\n\t\t\tt.Error(\"scope must immediately follow the full race call\")\n\t\t}\n",
+        "R · replace :136 including S1 footer\narm='R1 upper boundary'\nrun env VERIFY_GO_RACE_TIMEOUT_S=3501 \"${gate[@]}\" --race-bounds-check\n[ \"$rc\" = 2 ] && grep -Fq 'leg + scope + 600s + 10s exceeds 4200s' \"$tmp/err\" || fail 'upper order'\nok\nmkdir \"$tmp/scripts\" \"$tmp/bin\"\nsed 's/^VERIFY_GO_RACE_SCOPE_TIMEOUT_S=90$/VERIFY_GO_RACE_SCOPE_TIMEOUT_S=3/' scripts/verify_go.sh >\"$tmp/scripts/verify_go.sh\"\ncat >\"$tmp/bin/go\" <<'STUB'\n#!/bin/bash\nset -eu\nname=list\nif [ \"$1\" = test ]; then\n  case \"${!#}\" in\n    '^TestWorldRaceControlLocal$') name=Local ;;\n    '^TestWorldRaceControlBlob$') name=Blob ;;\n    *) exit 2 ;;\n  esac\nfi\necho \"$name\" >>\"$RACE_PROBE_DIR/calls\"\nif [ \"$name\" = \"$HANG\" ]; then\n  echo \"partial-$name\"\n  echo \"$PPID\" >\"$RACE_PROBE_DIR/group.pid\"\n  sleep 300 &\n  echo \"$!\" >\"$RACE_PROBE_DIR/gc.pid\"\n  : >\"$RACE_PROBE_DIR/ready\"\n  wait\n  exit 2\nfi\nif [ \"$name\" = list ]; then\n  printf '%s\\n' modernc.org/sqlite/lib modernc.org/libc\n  exit 0\nfi\nif [ \"$name\" = Local ]; then\n  case \"$HANG\" in\n    timeout) exit 124 ;;\n    compile) echo \"FAIL pkg [build failed]\"; exit 1 ;;\n    empty) echo \"ok pkg 0.001s [no tests to run]\"; exit 0 ;;\n    double) echo 'WARNING: DATA RACE' ;;\n    wrong) name=Elsewhere ;;\n  esac\nfi\nif [ \"$name\" = Blob ] && [ \"$HANG\" = driver ]; then\n  echo 'WARNING: DATA RACE'\n  echo '  github.com/sunholo-data/ailang-world/host/store.TestWorldRaceControlBlob()'\n  exit 1\nfi\necho 'WARNING: DATA RACE'\necho \"  github.com/sunholo-data/ailang-world/host/store.TestWorldRaceControl$name.func1()\"\necho '  modernc.org/sqlite.(*conn).bindBlob()'\nexit 1\nSTUB\nchmod +x \"$tmp/bin/go\"\nfor mode in good timeout compile empty double wrong driver; do\n  arm=\"R12 $mode\"\n  want=1\n  case \"$mode\" in good) want=0 ;; timeout) want=124 ;; esac\n  run watchdog 12 env PATH=\"$tmp/bin:$PATH\" HANG=\"$mode\" bash \"$tmp/scripts/verify_go.sh\" --race-scope-check\n  [ \"$rc\" = \"$want\" ] || fail \"expected $want\"\n  if [ \"$want\" = 124 ]; then grep -Fq 'FATAL: race scope timed out' \"$tmp/err\" || fail '124'; fi\n  ok\ndone\ncalls=\npids=()\nfor name in list Local Blob; do\n  arm=\"R12 $name\"\n  if [ \"$name\" = list ]; then arm='R11 list'; fi\n  calls=\"$calls$name \"\n  (\n  base=$tmp\n  tmp=\"$base/$name\"\n  mkdir \"$tmp\"\n  trap cleanup_probe EXIT\n  export RACE_PROBE_DIR=\"$tmp\" TMPDIR=\"$tmp\"\n  run watchdog 12 env PATH=\"$base/bin:$PATH\" HANG=\"$name\" bash \"$base/scripts/verify_go.sh\" --race-scope-check\n  [ \"$rc\" = 124 ] && [ \"$SECONDS\" -le 8 ] && [ -f \"$tmp/ready\" ] &&\n    grep -Fxq \"partial-$name\" \"$tmp/out\" && grep -Fq 'FATAL: race scope timed out' \"$tmp/err\" &&\n    [ \"$(tr '\\n' ' ' <\"$tmp/calls\")\" = \"$calls\" ] || fail 'scope timeout'\n  check_reaped\n  ok\n  ) &\n  pids+=(\"$!\")\ndone\nbad=0\nfor pid in \"${pids[@]}\"; do wait \"$pid\" || bad=1; done\n[ \"$bad\" = 0 ] || exit 1\necho 'PASS R1–R7, R11–R12'\n"
+      ]
+    },
+    {
+      "id": "S2",
+      "design_milestone": "S2",
+      "title": "Report cost while preserving the gate verdict",
+      "status": "planned",
+      "files": 5,
+      "changed_files": [
+        "scripts/verify_go.sh",
+        "scripts/race_cost.py",
+        "scripts/test_race_cost.py",
+        "scripts/test_race_leg_bounds.sh",
+        "host/verifygate/race_job_gate_test.go"
+      ],
+      "file_budgets": {
+        "scripts/verify_go.sh": {
+          "added": 63,
+          "deleted": 6,
+          "increment": 69
+        },
+        "scripts/race_cost.py": {
+          "added": 36,
+          "deleted": 0,
+          "increment": 36
+        },
+        "scripts/test_race_cost.py": {
+          "added": 40,
+          "deleted": 0,
+          "increment": 40
+        },
+        "scripts/test_race_leg_bounds.sh": {
+          "added": 70,
+          "deleted": 1,
+          "increment": 71
+        },
+        "host/verifygate/race_job_gate_test.go": {
+          "added": 2,
+          "deleted": 2,
+          "increment": 4
+        }
+      },
+      "mutation_only_files": [],
+      "added": 211,
+      "deleted": 9,
+      "increment": 220,
+      "changed_lines_cumulative": 461,
+      "acceptance_criteria": [
+        {
+          "id": "AC1",
+          "tests": [
+            "TestRaceBoundsAreOrdered",
+            "TestRaceLegRunsInItsOwnJob",
+            "TestVerifyGoProductCheckSequence"
+          ],
+          "assertions": [
+            "- Insert cost dispatch before W:240, shift and invoke the same wrapper. At W:407 and J:51,109 replace only `run_race_leg` by `run_race_leg_with_cost`, retain anchors, arguments and adjacency. R:13–16 add detached PID cleanup on EXIT. Replace S1 footer with JSON S2 R block. Use watchdog and files throughout."
+          ]
+        },
+        {
+          "id": "AC5",
+          "tests": [
+            "cached",
+            "absent",
+            "empty",
+            "build",
+            "noRun",
+            "limits"
+          ],
+          "assertions": [
+            "- **AC5** Use JSON P and Y. Read a fixed binary snapshot with replacement decoding for parsing only. Match complete terminal fields under `github.com/sunholo-data/ailang-world/` (go.mod:1). Print daemon, worldd, broker and verifygate in that order. Print other timed rows above 70%. Use Decimal on raw seconds, independent strict >70% and heavy >750s warnings before display rounding. Keep FAIL timing even after panic.",
+            "- Y must compare whole ordered output for full paths and tabs. Require `race-cost host/daemon ok 1050.000s 70.0% of 1500s` plus only row warning, worldd FAIL 1050.001s and broker panic then FAIL 1500.113s with both warnings. Check verifygate cached, absent with near miss, no files, build failed, timed no-run and exactly 750s. Require `::warning::race-cost <pkg> <status> unavailable` for unusable heavy rows, status missing when absent. Check other 1051s warning and ignore other no files."
+          ]
+        },
+        {
+          "id": "AC6",
+          "tests": [
+            "R8 stream",
+            "R8 parser 0",
+            "R8 parser 3",
+            "R9",
+            "R10",
+            "R13 no capture",
+            "R5 passthrough",
+            "R6 hang",
+            "R7 stalled ps"
+          ],
+          "assertions": [
+            "- **AC6** Replace W:179–208 with JSON wrapper. Initialize empty race_log, shadow locally in cost function. Pass `python3 - \"$race_log\" \"$@\" <<'PYTHON'` with path, bound and child argv from indexes 1,2,3 onward. Keep W:234–238 and R5–R7 unchanged. Empty path inherits both streams and retains bounded wait. On capture failure print `::warning::race-cost capture unavailable`, still run the child and warn for all four missing rows.",
+            "- Print nproc then launch in a new session. Use getconf _NPROCESSORS_ONLN then unavailable as fallbacks. Send both streams to one regular file, read through a separate binary handle. Wait up to min(0.1s, monotonic remaining), copy to snapshot size in 65536-byte chunks and flush stdout.buffer. Copy once more on exit and after group SIGKILL with ≤2s direct-child reap. Never follow a detached writer. Save rc before parser, warn on parser error even after rc 0, unlink and return original rc.",
+            "- Insert cost dispatch before W:240, shift and invoke the same wrapper. At W:407 and J:51,109 replace only `run_race_leg` by `run_race_leg_with_cost`, retain anchors, arguments and adjacency. R:13–16 add detached PID cleanup on EXIT. Replace S1 footer with JSON S2 R block. Use watchdog and files throughout.",
+            "- R8 requires streamed line before marker release, split UTF-8 intact, 256 KiB burst ending LAST before summary, rc 3 and forced parser rc 7 preserving 0 and 3. R13 forces mktemp failure and checks original warning, missing rows and rc 3. R10 and R9 require readiness, 124 by 9s for bound 2 and four missing warnings. R10 proves a live detached sleep 600 holding stdout. R9 requires KILLTAIL appended by ps stub after polling stops. Never wait for pipe EOF."
+          ]
+        },
+        {
+          "id": "AC7",
+          "tests": [
+            "names",
+            "objdump",
+            "go-race-verify"
+          ],
+          "assertions": [
+            "- **AC7 controller only** Use the unflagged a control against D:21,98–101 (962.324s >750 on slow class, 655.073s >400 AWS). Run JSON Q list comparisons and E instrumentation checks on darwin/arm64 and linux/amd64. Require identical nonempty package/name multisets, five positive arm-a counts then only lib and libc zero in b (D:20). Record runner class, cores, load, run/job IDs, all terminal package times, failures and skips. Measure pre-leg start through W:406 and suite delta on both heads. Keep added suite time under 60s, parallelize if >15s. Preserve 600 ≥ 5×110 and check measured pre-leg ×5 ≤600 (prior max 108.56s, design_docs/planned/w-daemon-race-package-timeout-headroom.md:780).",
+            "- Gate S1 on green race then warm scope within 90s (V9e, D:30,105). If exceeded stop, rederive S and pins within L+S+600+10 ≤4200 without increasing L/J or sacrificing margin. Require green slow-class arm b and AWS reading after S2 (M8, D:106), identical ordinary names and either both daemon/worldd ≤400s AWS or every binary ≤750s on slowest measured runner. Reopen sharding if still above 750s. Keep limits fixed."
+          ]
+        }
+      ],
+      "tests": [
+        "TestRaceBoundsAreOrdered",
+        "TestRaceLegRunsInItsOwnJob",
+        "TestVerifyGoProductCheckSequence",
+        "cached",
+        "absent",
+        "empty",
+        "build",
+        "noRun",
+        "limits",
+        "R8 stream",
+        "R8 parser 0",
+        "R8 parser 3",
+        "R9",
+        "R10",
+        "R13 no capture",
+        "R5 passthrough",
+        "R6 hang",
+        "R7 stalled ps",
+        "names",
+        "objdump",
+        "go-race-verify"
+      ],
+      "mutants": [
+        {
+          "id": "cost",
+          "criterion": "AC1",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Change full call back to run_race_leg",
+          "branch_group": "AC1",
+          "kill_test": "TestRaceBoundsAreOrdered",
+          "assertion": "unique cost call",
+          "test_file": "host/verifygate/race_job_gate_test.go",
+          "command": "go test -count=1 -timeout 60s -v -run '^TestRaceBoundsAreOrdered$' ./host/verifygate"
+        },
+        {
+          "id": "round",
+          "criterion": "AC5",
+          "file": "scripts/race_cost.py",
+          "kind": "production",
+          "mutation": "Change seconds * 10 > bound * 7 to seconds * 10 >= bound * 7",
+          "branch_group": "AC5",
+          "kill_test": "cached",
+          "assertion": "no daemon 70% warning",
+          "test_file": "scripts/test_race_cost.py",
+          "command": "python3 scripts/test_race_cost.py"
+        },
+        {
+          "id": "fail",
+          "criterion": "AC5",
+          "file": "scripts/race_cost.py",
+          "kind": "production",
+          "mutation": "Remove \"FAIL\", from allowed statuses",
+          "branch_group": "AC5",
+          "kill_test": "cached",
+          "assertion": "both FAIL durations",
+          "test_file": "scripts/test_race_cost.py",
+          "command": "python3 scripts/test_race_cost.py"
+        },
+        {
+          "id": "cache",
+          "criterion": "AC5",
+          "file": "scripts/race_cost.py",
+          "kind": "production",
+          "mutation": "Replace (cached) duration with 0.000s before storing row",
+          "branch_group": "AC5",
+          "kill_test": "cached",
+          "assertion": "unavailable",
+          "test_file": "scripts/test_race_cost.py",
+          "command": "python3 scripts/test_race_cost.py"
+        },
+        {
+          "id": "empty",
+          "criterion": "AC5",
+          "file": "scripts/race_cost.py",
+          "kind": "production",
+          "mutation": "Set rows[pkg[len(prefix):]] = (\"ok\",\"0.000s\",3) for status ? after assignment",
+          "branch_group": "AC5",
+          "kill_test": "empty",
+          "assertion": "unavailable",
+          "test_file": "scripts/test_race_cost.py",
+          "command": "python3 scripts/test_race_cost.py"
+        },
+        {
+          "id": "build",
+          "criterion": "AC5",
+          "file": "scripts/race_cost.py",
+          "kind": "production",
+          "mutation": "Skip lines containing [build failed]",
+          "branch_group": "AC5",
+          "kill_test": "build",
+          "assertion": "FAIL unavailable",
+          "test_file": "scripts/test_race_cost.py",
+          "command": "python3 scripts/test_race_cost.py"
+        },
+        {
+          "id": "omit",
+          "criterion": "AC5",
+          "file": "scripts/race_cost.py",
+          "kind": "production",
+          "mutation": "Insert if pkg not in rows: continue before status unpack",
+          "branch_group": "AC5",
+          "kill_test": "absent",
+          "assertion": "missing warning",
+          "test_file": "scripts/test_race_cost.py",
+          "command": "python3 scripts/test_race_cost.py"
+        },
+        {
+          "id": "row",
+          "criterion": "AC5",
+          "file": "scripts/race_cost.py",
+          "kind": "production",
+          "mutation": "Change seconds > 750 to seconds >= 750",
+          "branch_group": "AC5",
+          "kill_test": "limits",
+          "assertion": "no gate warning",
+          "test_file": "scripts/test_race_cost.py",
+          "command": "python3 scripts/test_race_cost.py"
+        },
+        {
+          "id": "other",
+          "criterion": "AC5",
+          "file": "scripts/race_cost.py",
+          "kind": "production",
+          "mutation": "Drop or high from print condition",
+          "branch_group": "AC5",
+          "kill_test": "limits",
+          "assertion": "other 1051.000s row",
+          "test_file": "scripts/test_race_cost.py",
+          "command": "python3 scripts/test_race_cost.py"
+        },
+        {
+          "id": "buffer",
+          "criterion": "AC6",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Replace periodic copy_new() with pass",
+          "branch_group": "AC6",
+          "kill_test": "R8 stream",
+          "assertion": "release before exit",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "burst",
+          "criterion": "AC6",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Delete copy_new() immediately before sys.exit(rc)",
+          "branch_group": "AC6",
+          "kill_test": "R8 stream",
+          "assertion": "LAST before summary",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "green",
+          "criterion": "AC6",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Prefix parser invocation with [ \"$rc\" = 0 ] && ",
+          "branch_group": "AC6",
+          "kill_test": "R8 stream",
+          "assertion": "cost after exit 3",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "status",
+          "criterion": "AC6",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Replace final cost return \"$rc\" with return 0",
+          "branch_group": "AC6",
+          "kill_test": "R8 stream",
+          "assertion": "rc 3",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "parser",
+          "criterion": "AC6",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Replace parser failure echo with return 7",
+          "branch_group": "AC6",
+          "kill_test": "R8 parser 0",
+          "assertion": "rc 0",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "mask",
+          "criterion": "AC6",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Replace parser failure echo with { echo \"::warning::race-cost parser failed\"; rc=0; }",
+          "branch_group": "AC6",
+          "kill_test": "R8 parser 3",
+          "assertion": "rc 3",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "drain",
+          "criterion": "AC6",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Delete copy_new() after p.wait(timeout=2)",
+          "branch_group": "AC6",
+          "kill_test": "R9",
+          "assertion": "KILLTAIL",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "pipe",
+          "criterion": "AC6",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Replace cost launch with (race_log=; run_race_leg \"$@\") 2>&1 | tee \"$race_log\" || rc=$? when race_log is nonempty",
+          "branch_group": "AC6",
+          "kill_test": "R10",
+          "assertion": "detached PID and 9s ceiling",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        },
+        {
+          "id": "discard",
+          "criterion": "AC6",
+          "file": "scripts/verify_go.sh",
+          "kind": "production",
+          "mutation": "Insert exec >/dev/null after capture warning in mktemp failure block",
+          "branch_group": "AC6",
+          "kill_test": "R13 no capture",
+          "assertion": "race warning preserved",
+          "test_file": "scripts/test_race_leg_bounds.sh",
+          "command": "time /bin/bash scripts/test_race_leg_bounds.sh"
+        }
+      ],
+      "verify_commands": [
+        "/bin/bash -n scripts/verify_go.sh && /bin/bash -n scripts/test_race_leg_bounds.sh && /bin/bash scripts/verify_go.sh --race-bounds-check",
+        "deps=$(go list -deps -race modernc.org/sqlite) || exit 1\nfor dep in modernc.org/libc modernc.org/sqlite/lib modernc.org/sqlite; do grep -Fx \"$dep\" <<<\"$deps\" || exit 1; done",
+        "for mode in race both tag; do\n  case \"$mode\" in\n    race) set -- -race ;;\n    both) set -- -race -tags world_race_control ;;\n    tag) set -- -tags world_race_control ;;\n  esac\n  out=$(go list \"$@\" -f '{{range .TestGoFiles}}{{println .}}{{end}}' ./host/store) || exit 1\n  grep -Fx credentials_binding_test.go <<<\"$out\" || exit 1\n  if [ \"$mode\" = both ]; then\n    grep -Fx race_scope_control_test.go <<<\"$out\" || exit 1\n  elif grep -Fx race_scope_control_test.go <<<\"$out\"; then exit 1; fi\ndone",
+        "gofmt -l host/verifygate/{race_job,mission_config}_gate_test.go",
+        "gofmt -l host/store/race_scope_control_test.go",
+        "go vet ./host/store ./host/verifygate && go vet -race -tags world_race_control ./host/store",
+        "go test -count=1 -timeout 60s -v -run '^Test(RaceBoundsAreOrdered|RaceLegRunsInItsOwnJob|VerifyGoProductCheckSequence|RaceControlFloorStaysBelowRootToolchain|P1NeedleSetIsInertUnderRenameAndCatchesReversal|MissionConfigBashSyntax|ActiveWiringHasNoDriverConsumers|RetirementCompleteness|EvidenceNamedManifestRejectsUnpinnedTest|GoToolchainPinsAgreeAndMatchJobList|Z3PinDeclaredOnceAndInstalledInBothJobs|MiscompileInstrumentStepIsGatedInCI|OnBlockTriggerParserShapes|OnBlockControlNeedle|EveryWorkflowDeclaresDispatchLever)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^Test(MissionConfig(RealCharter|RejectsBadLedger|BlockingTimeoutClassified)|VerifyGoRefusesUnknownLegs)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^Test(ProductionContextRoots|ProductionGoSurface|StoreSurfaceTakesContext|StoreDeadlineGuardDynamic|NoDurableCompatibilityWrappers)$' ./host/store",
+        "go test -count=1 -timeout 60s -v -run '^Test(SubprocessSinkGate|NoParallelWriteForkPackagesOutsideVerifygate|VerifygateTestWritesAreForkLocked)$' ./host/verifygate",
+        "go test -count=1 -timeout 60s -v -run '^Test(ApprovalTestIsTestOnly|DaemonConstructorCallerInventory|NoNewDeadlineFreeStoreReads)$' ./host/approval/approvaltest ./host/daemon ./host/store",
+        "go test -count=1 -timeout 60s -v -run '^Test(ReleaseLiteralsExplainedByManifest|ReleaseLiteralScanCatchesInjectedLiterals|CIInstallsMatchManifest|NoCIStepOrScriptReachesThePublishEntrypoint|LawRatchetHoldsAtHEAD)$' ./host/pins ./host/runbook ./host/lawratchet",
+        "bash scripts/semantic_share.sh --check && bash scripts/semantic_share.sh",
+        "go test -race -count=1 -timeout 60s -run '^$' -gcflags=modernc.org/sqlite/lib=-race=false -gcflags=modernc.org/libc=-race=false ./host/store",
+        "time /bin/bash scripts/test_race_leg_bounds.sh",
+        "time /bin/bash scripts/verify_go.sh --race-scope-check",
+        "python3 scripts/test_race_cost.py"
+      ],
+      "controller_command_ids": [
+        "Z",
+        "O",
+        "I",
+        "Q",
+        "E"
+      ],
+      "instructions": [
+        "Use file keys, corrections and commands in design_docs/planned/w-race-package-cost-cure-sprint-plan.md. Apply the following source blocks below their labels. W +63/−6, P +36, Y +40, R +70/−1, J +2/−2. **220/250** (+211/−9). Run all S1 commands plus Y and repeat controller gates. Implement P/Y before enabling capture.",
+        "- **AC5** Use JSON P and Y. Read a fixed binary snapshot with replacement decoding for parsing only. Match complete terminal fields under `github.com/sunholo-data/ailang-world/` (go.mod:1). Print daemon, worldd, broker and verifygate in that order. Print other timed rows above 70%. Use Decimal on raw seconds, independent strict >70% and heavy >750s warnings before display rounding. Keep FAIL timing even after panic.",
+        "- Y must compare whole ordered output for full paths and tabs. Require `race-cost host/daemon ok 1050.000s 70.0% of 1500s` plus only row warning, worldd FAIL 1050.001s and broker panic then FAIL 1500.113s with both warnings. Check verifygate cached, absent with near miss, no files, build failed, timed no-run and exactly 750s. Require `::warning::race-cost <pkg> <status> unavailable` for unusable heavy rows, status missing when absent. Check other 1051s warning and ignore other no files.",
+        "- **AC6** Replace W:179–208 with JSON wrapper. Initialize empty race_log, shadow locally in cost function. Pass `python3 - \"$race_log\" \"$@\" <<'PYTHON'` with path, bound and child argv from indexes 1,2,3 onward. Keep W:234–238 and R5–R7 unchanged. Empty path inherits both streams and retains bounded wait. On capture failure print `::warning::race-cost capture unavailable`, still run the child and warn for all four missing rows.",
+        "- Print nproc then launch in a new session. Use getconf _NPROCESSORS_ONLN then unavailable as fallbacks. Send both streams to one regular file, read through a separate binary handle. Wait up to min(0.1s, monotonic remaining), copy to snapshot size in 65536-byte chunks and flush stdout.buffer. Copy once more on exit and after group SIGKILL with ≤2s direct-child reap. Never follow a detached writer. Save rc before parser, warn on parser error even after rc 0, unlink and return original rc.",
+        "- Insert cost dispatch before W:240, shift and invoke the same wrapper. At W:407 and J:51,109 replace only `run_race_leg` by `run_race_leg_with_cost`, retain anchors, arguments and adjacency. R:13–16 add detached PID cleanup on EXIT. Replace S1 footer with JSON S2 R block. Use watchdog and files throughout.",
+        "- R8 requires streamed line before marker release, split UTF-8 intact, 256 KiB burst ending LAST before summary, rc 3 and forced parser rc 7 preserving 0 and 3. R13 forces mktemp failure and checks original warning, missing rows and rc 3. R10 and R9 require readiness, 124 by 9s for bound 2 and four missing warnings. R10 proves a live detached sleep 600 holding stdout. R9 requires KILLTAIL appended by ps stub after polling stops. Never wait for pipe EOF.",
+        "P · create\nimport os\nimport re\nimport sys\nfrom decimal import Decimal\n\npath, limit = sys.argv[1:]\nheavy = (\"host/daemon\", \"cmd/ailang-worldd\", \"host/broker\", \"host/verifygate\")\nprefix = \"github.com/sunholo-data/ailang-world/\"\nrows = {}\nif path:\n    with open(path, \"rb\") as stream:\n        data = stream.read(os.fstat(stream.fileno()).st_size)\n    for line in data.decode(errors=\"replace\").splitlines():\n        fields = line.split()\n        if len(fields) < 3 or fields[0] not in (\"ok\", \"FAIL\", \"?\"):\n            continue\n        status, pkg, duration = fields[:3]\n        if pkg.startswith(prefix):\n            rows[pkg[len(prefix):]] = (status, duration, len(fields))\n\nfor pkg in (*heavy, *sorted(rows.keys() - set(heavy))):\n    status, sec, count = rows.get(pkg, (\"missing\", \"\", 0))\n    if count != 3 or status == \"?\" or not re.fullmatch(r\"[0-9]+(?:\\.[0-9]+)?s\", sec):\n        if pkg in heavy:\n            print(f\"::warning::race-cost {pkg} {status} unavailable\")\n        continue\n    seconds, bound = Decimal(sec[:-1]), Decimal(limit)\n    high = seconds * 10 > bound * 7\n    if pkg in heavy or high:\n        print(f\"race-cost {pkg} {status} {sec} {seconds*100/bound:.1f}% of {limit}s\")\n    if high:\n        print(f\"::warning::race-cost {pkg} above 70%\")\n    if pkg in heavy and seconds > 750:\n        print(f\"::warning::race-cost {pkg} above 750s (row 323e)\")\n",
+        "Y · create\nimport subprocess\nimport sys\nimport tempfile\n\nprefix = \"github.com/sunholo-data/ailang-world/\"\ndaemon, cli, broker, gate = \"host/daemon\", \"cmd/ailang-worldd\", \"host/broker\", \"host/verifygate\"\ndef check(name, data, expected):\n    with tempfile.NamedTemporaryFile() as f:\n        f.write(data.replace(\"@\", prefix).encode())\n        f.flush()\n        out = subprocess.check_output([sys.executable, \"scripts/race_cost.py\", f.name, \"1500\"], text=True)\n    if out.splitlines() != expected:\n        raise SystemExit(f\"{name}: {out!r} != {expected!r}\")\n    print(\"ok\", name)\n\nbase = (f\"ok  \\t@{daemon}\\t1050.000s\\nFAIL\\t@{cli}\\t1050.001s\\n\"\n        f\"panic: test timed out after 25m0s\\nFAIL\\t@{broker}\\t1500.113s\\n\"\n        f\"?\\t@other\\t[no test files]\\nok\\t@{gate}x\\t2.000s\\n\")\nexpected = [\n    f\"race-cost {daemon} ok 1050.000s 70.0% of 1500s\",\n    f\"::warning::race-cost {daemon} above 750s (row 323e)\",\n    f\"race-cost {cli} FAIL 1050.001s 70.0% of 1500s\",\n    f\"::warning::race-cost {cli} above 70%\",\n    f\"::warning::race-cost {cli} above 750s (row 323e)\",\n    f\"race-cost {broker} FAIL 1500.113s 100.0% of 1500s\",\n    f\"::warning::race-cost {broker} above 70%\",\n    f\"::warning::race-cost {broker} above 750s (row 323e)\",\n]\nfor name, status, suffix in [\n        (\"cached\", \"ok\", \"(cached)\"), (\"absent\", \"missing\", \"\"),\n        (\"empty\", \"?\", \"[no test files]\"), (\"build\", \"FAIL\", \"[build failed]\"),\n        (\"noRun\", \"ok\", \"0.001s [no tests to run]\")]:\n    row = f\"{status}\\t@{gate}\\t{suffix}\\n\" if suffix else \"\"\n    check(name, base + row, expected + [f\"::warning::race-cost {gate} {status} unavailable\"])\ncheck(\"limits\", base + f\"ok\\t@{gate}\\t750.000s\\nok\\t@other\\t1051.000s\\n\",\n      expected + [f\"race-cost {gate} ok 750.000s 50.0% of 1500s\",\n                  \"race-cost other ok 1051.000s 70.1% of 1500s\",\n                  \"::warning::race-cost other above 70%\"])\n",
+        "W · replace :179–208, including cost mode before other dispatches\nrace_log=\nrun_race_leg() {\n  python3 - \"$race_log\" \"$@\" <<'PYTHON'\nimport os, signal, subprocess, sys, time\nfrom contextlib import suppress\n\npath, bound = sys.argv[1], int(sys.argv[2])\nsink = None\nif path:\n    try:\n        reader = open(path, \"rb\")\n        sink = open(path, \"wb\")\n    except OSError:\n        print(\"::warning::race-cost capture unavailable\", flush=True)\n        path = \"\"\ndef copy_new():\n    end = os.fstat(reader.fileno()).st_size\n    while reader.tell() < end:\n        data = reader.read(min(65536, end - reader.tell()))\n        if not data:\n            break\n        sys.stdout.buffer.write(data)\n    sys.stdout.buffer.flush()\n\np = subprocess.Popen(sys.argv[3:], start_new_session=True, stdout=sink, stderr=sink)\ndeadline = time.monotonic() + bound\ntry:\n    if not path:\n        sys.exit(p.wait(timeout=bound))\n    while True:\n        left = deadline - time.monotonic()\n        if left <= 0:\n            raise subprocess.TimeoutExpired(p.args, bound)\n        try:\n            rc = p.wait(timeout=min(0.1, left))\n            break\n        except subprocess.TimeoutExpired:\n            copy_new()\n    copy_new()\n    sys.exit(rc)\nexcept subprocess.TimeoutExpired:\n    try:\n        try:\n            # Diagnostics have at most two seconds of grace before SIGKILL.\n            listing = subprocess.run(\n                [\"ps\", \"-ww\", \"-eo\", \"pgid=,etime=,args=\"],\n                capture_output=True, text=True, errors=\"replace\", check=True, timeout=2,\n            )\n            for line in listing.stdout.splitlines():\n                fields = line.split(None, 2)\n                if len(fields) == 3 and fields[0] == str(p.pid):\n                    print(f\"verify_go.sh: still running at the leg bound (elapsed {fields[1]}): {fields[2]}\", file=sys.stderr)\n        finally:\n            with suppress(ProcessLookupError):\n                os.killpg(p.pid, signal.SIGKILL)\n    except (OSError, subprocess.SubprocessError) as exc:\n        print(f\"verify_go.sh: could not list race leg processes: {exc}\", file=sys.stderr)\n    print(f\"verify_go.sh: FATAL: -race leg timed out after {bound}s\", file=sys.stderr)\n    if path:\n        with suppress(subprocess.TimeoutExpired):\n            p.wait(timeout=2)\n        copy_new()\n    sys.exit(124)\nPYTHON\n}\nrun_race_leg_with_cost() {\n  local race_log rc=0 cores\n  cores=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo unavailable)\n  echo \"race-cost nproc $cores\"\n  race_log=$(mktemp \"${TMPDIR:-/tmp}/race-cost.XXXXXX\") || {\n    race_log=\n    echo \"::warning::race-cost capture unavailable\"\n  }\n  run_race_leg \"$@\" || rc=$?\n  python3 scripts/race_cost.py \"$race_log\" \"$VERIFY_GO_RACE_PKG_TIMEOUT_S\" || echo \"::warning::race-cost parser failed\"\n  if [ -n \"$race_log\" ]; then rm -f \"$race_log\" || :; fi\n  return \"$rc\"\n}\n\nif [ \"${1:-}\" = \"--race-cost-wrapper-check\" ]; then\n  shift\n  run_race_leg_with_cost \"$@\"\n  exit $?\nfi\n",
+        "W · replace S1 full call only\nrun_race_leg_with_cost \"$VERIFY_GO_RACE_TIMEOUT_S\" go test ./... -count=1 -race -timeout \"${VERIFY_GO_RACE_PKG_TIMEOUT_S}s\" \"${race_gcflags[@]}\"\n",
+        "J · replace S1 constant and call selector respectively at base :51 and :109\nconst raceLegCall = `run_race_leg_with_cost \"$VERIFY_GO_RACE_TIMEOUT_S\" go test ./... -count=1 -race -timeout \"${VERIFY_GO_RACE_PKG_TIMEOUT_S}s\" \"${race_gcflags[@]}\"`\n\tcall := one(gate, `(?m)^run_race_leg_with_cost \"\\$VERIFY_GO_RACE_TIMEOUT_S\" .*$`)[0]\n",
+        "R · add inside cleanup before cleanup_probe\n  if [ -s \"$tmp/detached\" ]; then kill -KILL \"$(cat \"$tmp/detached\")\" 2>/dev/null || :; fi\n",
+        "R · replace S1 footer only\npython3 scripts/test_race_cost.py\ncost=(bash scripts/verify_go.sh --race-cost-wrapper-check)\narm='R8 stream'\nline=$'ok  \\tgithub.com/sunholo-data/ailang-world/host/daemon\\t1.000s'\nwatchdog 18 \"${cost[@]}\" 12 python3 -c '\nimport os, sys, time\nprint(sys.argv[1], flush=True)\nsys.stdout.buffer.write(b\"\\xe2\")\nsys.stdout.buffer.flush()\nwhile not os.path.exists(sys.argv[2]):\n    time.sleep(.02)\nsys.stdout.buffer.write(b\"\\x82\\xac\\n\"+b\"x\"*262144+b\"\\nLAST\\n\")\nsys.exit(3)' \"$line\" \"$tmp/release\" >\"$tmp/out\" 2>\"$tmp/err\" &\nreader=$!\nrc=0\nfor ((i=0; i<250; i++)); do\n  if grep -Fxq \"$line\" \"$tmp/out\"; then touch \"$tmp/release\"; break; fi\n  sleep .02\ndone\nwait \"$reader\" || rc=$?\n[ \"$rc\" = 3 ] && [ -f \"$tmp/release\" ] && grep -Fxq '€' \"$tmp/out\" &&\n  grep -Eq '^race-cost nproc ([1-9][0-9]*|unavailable)$' \"$tmp/out\" &&\n  awk '/^LAST$/{n++} /^race-cost host\\/daemon ok 1.000s 0.1% of 1500s$/{if(n==1) good++} END{exit !(good==1 && n==1)}' \"$tmp/out\" || fail 'stream, tail or rc'\nok\necho 'raise SystemExit(7)' >\"$tmp/scripts/race_cost.py\"\nfor code in 0 3; do\n  arm=\"R8 parser $code\"\n  run watchdog 10 bash \"$tmp/scripts/verify_go.sh\" --race-cost-wrapper-check 5 sh -c \"exit $code\"\n  [ \"$rc\" = \"$code\" ] && grep -Fq '::warning::race-cost parser failed' \"$tmp/out\" || fail 'parser changed rc'\n  ok\ndone\narm='R13 no capture'\nprintf '#!/bin/sh\\nexit 1\\n' >\"$tmp/bin/mktemp\"\nchmod +x \"$tmp/bin/mktemp\"\nrun watchdog 10 env PATH=\"$tmp/bin:$PATH\" \"${cost[@]}\" 5 sh -c 'echo \"WARNING: DATA RACE\"; exit 3'\n[ \"$rc\" = 3 ] && grep -Fxq 'WARNING: DATA RACE' \"$tmp/out\" &&\n  grep -Fxq '::warning::race-cost capture unavailable' \"$tmp/out\" &&\n  [ \"$(grep -c ' missing unavailable$' \"$tmp/out\")\" = 4 ] || fail 'lost fallback'\nok\ncat >\"$tmp/ps\" <<'STUB'\n#!/bin/bash\nfor log in \"$RACE_PROBE_DIR\"/race-cost.*; do\n  [ -f \"$log\" ] && echo KILLTAIL >>\"$log\"\ndone\nSTUB\nchmod +x \"$tmp/ps\"\nfor arm in R10 R9; do\n  run watchdog 13 env TMPDIR=\"$tmp\" PATH=\"$tmp:$PATH\" \"${cost[@]}\" 2 python3 -c '\nimport os, subprocess, sys, time\nif sys.argv[1]==\"R10\":\n    p=subprocess.Popen([\"sleep\",\"600\"], start_new_session=True)\n    with open(os.environ[\"RACE_PROBE_DIR\"]+\"/detached\", \"w\") as f:\n        print(p.pid, file=f)\nprint(\"ready\", flush=True)\ntime.sleep(300)' \"$arm\"\n  [ \"$rc\" = 124 ] && [ \"$SECONDS\" -le 9 ] && grep -Fxq ready \"$tmp/out\" &&\n    [ \"$(grep -c ' missing unavailable$' \"$tmp/out\")\" = 4 ] || fail 'timeout, missing or wall'\n  if [ \"$arm\" = R10 ]; then\n    kill -0 \"$(cat \"$tmp/detached\")\" || fail 'no detached writer'\n  else\n    grep -Fxq KILLTAIL \"$tmp/out\" || fail 'lost timeout tail'\n  fi\n  ok\ndone\necho 'PASS R1–R13'\n"
+      ]
+    }
+  ],
+  "baseline": [
+    "- `git log -2 --format=%H` (shortened) ec5c13c6 over 2081b479. Go 1.26.6 darwin/arm64. B → 1500/1900/3500, D → libc, sqlite/lib and sqlite, L (base expects C absent in all modes) → credentials_binding_test.go only ×3, K → ok 1.539s [no tests to run]. F/V silent rc 0. G 15 PASS 4.218s, U 4 PASS 10.492s, T 5 PASS 1.590s (71/0/7, 67 roots, 519 files), A ok 4.521s (1438 files, 60 starts, zero violations), N 3 PASS, P 5 PASS (76 policy files, 101 exemptions, zero problems), H 214/0/0 and 248416 Go test lines.",
+    "- R → R1–5 ok, R6 rc 124 and reaped but ps denied, suite rc 1 at 10.357s, R7 unreached. Isolated Bash 3.2 rehearsal with proposed blocks, timing new arms only via `time ( … )` after R5, omitting R6/7. S1 4.609s, combined 10.213s, all new arms green (initial sequential subset with R1–5 took 15.649s). No full-suite timing, Bash 5, installed C, real scope, mutation campaign or CI certification here."
+  ],
+  "planned_changed_lines": 461,
+  "cap_changed_lines": 500
+}
