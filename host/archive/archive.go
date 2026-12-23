@@ -43,6 +43,11 @@ import (
 // executableName is the fixed leaf filename of every archived interpreter.
 const executableName = "ailang"
 
+// opsExecutableName is the companion binary shipped beside `ailang` since
+// AILANG v1.5.0 (required by `ailang policy-tool`). When present beside the
+// source binary, Archive copies it atomically into the same artifact slot.
+const opsExecutableName = "ailang-ops"
+
 // manifestName is the fixed leaf filename of the sidecar manifest written next
 // to each archived executable.
 const manifestName = "manifest.json"
@@ -336,6 +341,9 @@ func (a *Archive) Archive(execPath string) (hashref.HashRef, error) {
 				}
 			}
 		}
+		if err := a.archiveCompanionOps(execPath, ref); err != nil {
+			return hashref.HashRef{}, err
+		}
 		return ref, nil
 	}
 
@@ -354,6 +362,9 @@ func (a *Archive) Archive(execPath string) (hashref.HashRef, error) {
 	}
 	if err := os.Rename(tmpPath, finalPath); err != nil {
 		return hashref.HashRef{}, fmt.Errorf("archive: atomic rename into %q: %w", finalPath, err)
+	}
+	if err := a.archiveCompanionOps(execPath, ref); err != nil {
+		return hashref.HashRef{}, err
 	}
 
 	// Step 5: probe --version and write the sidecar manifest. The version probe
@@ -380,6 +391,59 @@ func (a *Archive) Archive(execPath string) (hashref.HashRef, error) {
 		return hashref.HashRef{}, err
 	}
 	return ref, nil
+}
+
+// archiveCompanionOps copies a sibling `ailang-ops` binary (introduced in
+// AILANG v1.5.0 for `ailang policy-tool`) into the same artifact slot as the
+// archived `ailang` binary. It is a no-op when no sibling `ailang-ops` exists
+// beside execPath or when the companion is already archived.
+func (a *Archive) archiveCompanionOps(execPath string, ref hashref.HashRef) error {
+	srcPath := filepath.Join(filepath.Dir(execPath), opsExecutableName)
+	info, err := os.Stat(srcPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("archive: stat companion %q: %w", srcPath, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	finalOps := filepath.Join(a.dirFor(ref), opsExecutableName)
+	if _, err := os.Stat(finalOps); err == nil {
+		return nil
+	}
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return fmt.Errorf("archive: open companion %q: %w", srcPath, err)
+	}
+	defer func() { _ = src.Close() }()
+
+	tmp, err := os.CreateTemp(a.dirFor(ref), ".ailang-ops-*.tmp")
+	if err != nil {
+		return fmt.Errorf("archive: create companion temp file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}()
+	if _, err := io.Copy(tmp, src); err != nil {
+		return fmt.Errorf("archive: copy companion %q: %w", srcPath, err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fmt.Errorf("archive: fsync companion temp file: %w", err)
+	}
+	if err := tmp.Chmod(archivedPerm); err != nil {
+		return fmt.Errorf("archive: chmod companion: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("archive: close companion temp file: %w", err)
+	}
+	if err := os.Rename(tmpPath, finalOps); err != nil {
+		return fmt.Errorf("archive: atomic rename companion into %q: %w", finalOps, err)
+	}
+	return nil
 }
 
 // Resolve maps an interpreter HashRef to the archived executable path, used by
