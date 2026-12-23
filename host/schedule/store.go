@@ -32,6 +32,15 @@ const (
 	OutcomeOK      = "ok"
 	OutcomeFailed  = "failed"
 	OutcomeSkipped = "skipped"
+
+	// Harm grade levels recorded in RunRecord.HarmGrade (Issue #1210).
+	HarmH0 = "H0"
+	HarmH1 = "H1"
+	HarmH2 = "H2"
+	HarmH3 = "H3"
+
+	// DefaultAutonomyWindowDays is the default rolling window for AutonomySummary.
+	DefaultAutonomyWindowDays = 30
 )
 
 var (
@@ -70,6 +79,52 @@ type RunRecord struct {
 	Outcome        string  `json:"outcome"`
 	CostUSD        float64 `json:"cost_usd,omitempty"`
 	Reason         string  `json:"reason,omitempty"`
+	HarmGrade      string  `json:"harm_grade,omitempty"`
+	HarmReason     string  `json:"harm_reason,omitempty"`
+}
+
+// AutonomySummary aggregates rolling harm-grade evidence for a schedule's
+// (preset, action_type) pair to inform promotion and demotion on the autonomy ladder.
+type AutonomySummary struct {
+	Preset        string `json:"preset"`
+	ActionType    string `json:"action_type"`
+	CleanStreakH0 int    `json:"clean_streak_h0"`
+	CountH0       int    `json:"h0"`
+	CountH1       int    `json:"h1"`
+	CountH2       int    `json:"h2"`
+	CountH3       int    `json:"h3"`
+	WindowDays    int    `json:"window_days"`
+	Hint          string `json:"hint,omitempty"`
+}
+
+// TotalRuns returns the total number of graded runs in the summary window.
+func (a AutonomySummary) TotalRuns() int {
+	return a.CountH0 + a.CountH1 + a.CountH2 + a.CountH3
+}
+
+// ComputeHarmGrade classifies a completed or skipped scheduled run into H0..H3.
+//   - H3: circuit breaker tripped (or repeated breaker pause)
+//   - H2: delivery review friction (downgraded_to_draft, failed, delivery_failed)
+//   - H1: contained episode failure
+//   - H0: clean run or clean skip
+func ComputeHarmGrade(outcome, deliveryStatus, reason string, breakerTripped bool) (grade, harmReason string) {
+	if breakerTripped {
+		return HarmH3, "circuit breaker tripped"
+	}
+	switch deliveryStatus {
+	case "downgraded_to_draft", "failed", "delivery_failed":
+		return HarmH2, "delivery review friction (" + deliveryStatus + ")"
+	}
+	switch outcome {
+	case OutcomeFailed:
+		return HarmH1, "contained episode failure"
+	case OutcomeOK:
+		return HarmH0, "clean run"
+	case OutcomeSkipped:
+		return HarmH0, "clean skip"
+	default:
+		return "", ""
+	}
 }
 
 type storeFile struct {
@@ -387,6 +442,95 @@ func (s *Store) RecordDelivery(id, commitSHA, status string, prNumber int, prURL
 	return s.saveLocked()
 }
 
+// RecordHarmGrade updates the harm grade and reason on the matching RunRecord
+// (latest run for scheduleID, optionally matched by episodeID) and persists atomically.
+func (s *Store) RecordHarmGrade(scheduleID, episodeID, grade, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return err
+	}
+	if _, ok := s.data.Schedules[scheduleID]; !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
+	}
+	for i := len(s.data.Runs) - 1; i >= 0; i-- {
+		r := &s.data.Runs[i]
+		if r.ScheduleID == scheduleID && (episodeID == "" || r.EpisodeID == episodeID) {
+			r.HarmGrade = grade
+			r.HarmReason = reason
+			return s.saveLocked()
+		}
+	}
+	return nil
+}
+
+// AutonomySummary computes rolling harm-grade counts and consecutive H0 streak
+// for scheduleID over windowDays (defaulting to 30 when <= 0).
+func (s *Store) AutonomySummary(scheduleID string, now time.Time, windowDays int) AutonomySummary {
+	if windowDays <= 0 {
+		windowDays = DefaultAutonomyWindowDays
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloadIfChangedLocked()
+
+	rec := s.data.Schedules[scheduleID]
+	actionType := rec.Spec.DeliveryMode
+	if actionType == "" {
+		actionType = approval.DeliveryModeWorktreeOnly
+	}
+	summary := AutonomySummary{
+		Preset:     rec.Spec.Preset,
+		ActionType: actionType,
+		WindowDays: windowDays,
+	}
+
+	cutoff := now.UTC().Add(-time.Duration(windowDays) * 24 * time.Hour).Unix()
+	for _, r := range s.data.Runs {
+		if r.ScheduleID != scheduleID || r.Outcome == OutcomeRunning || r.StartedAtUnix < cutoff {
+			continue
+		}
+		grade := r.HarmGrade
+		if grade == "" {
+			grade, _ = ComputeHarmGrade(r.Outcome, "", r.Reason, false)
+		}
+		switch grade {
+		case HarmH0:
+			summary.CountH0++
+		case HarmH1:
+			summary.CountH1++
+		case HarmH2:
+			summary.CountH2++
+		case HarmH3:
+			summary.CountH3++
+		}
+	}
+
+	for i := len(s.data.Runs) - 1; i >= 0; i-- {
+		r := s.data.Runs[i]
+		if r.ScheduleID != scheduleID || r.Outcome == OutcomeRunning || r.StartedAtUnix < cutoff {
+			continue
+		}
+		grade := r.HarmGrade
+		if grade == "" {
+			grade, _ = ComputeHarmGrade(r.Outcome, "", r.Reason, false)
+		}
+		if grade == HarmH0 {
+			summary.CleanStreakH0++
+		} else {
+			break
+		}
+	}
+
+	switch {
+	case summary.CountH3 > 0 || summary.CountH2 >= 2:
+		summary.Hint = "demote_watch"
+	case summary.ActionType == approval.DeliveryModeAutoDraftPR && summary.CleanStreakH0 >= 10 && summary.CountH2 == 0 && summary.CountH3 == 0:
+		summary.Hint = "promote_ready"
+	}
+	return summary
+}
+
 // Usage computes rolling UTC daily (since 00:00 UTC today), 7-day weekly, and
 // 30-day monthly run counts and USD spend for scheduleID, ignoring skipped runs.
 func (s *Store) Usage(scheduleID string, now time.Time) approval.QuotaUsage {
@@ -565,12 +709,15 @@ func (s *Store) RecordSkip(scheduleID, reason string, now time.Time) error {
 	rec.UpdatedAtUnix = nowUnix
 	s.data.Schedules[scheduleID] = rec
 
+	grade, harmReason := ComputeHarmGrade(OutcomeSkipped, "", reason, false)
 	s.data.Runs = append(s.data.Runs, RunRecord{
 		ScheduleID:     scheduleID,
 		StartedAtUnix:  nowUnix,
 		FinishedAtUnix: nowUnix,
 		Outcome:        OutcomeSkipped,
 		Reason:         reason,
+		HarmGrade:      grade,
+		HarmReason:     harmReason,
 	})
 	s.pruneRunsLocked()
 	return s.saveLocked()
@@ -601,6 +748,7 @@ func (s *Store) RecordQuotaFailover(scheduleID, episodeID, reason string, now ti
 	rec.UpdatedAtUnix = nowUnix
 	s.data.Schedules[scheduleID] = rec
 
+	grade, harmReason := ComputeHarmGrade(OutcomeSkipped, "", reason, false)
 	updated := false
 	for i := len(s.data.Runs) - 1; i >= 0; i-- {
 		r := &s.data.Runs[i]
@@ -608,6 +756,8 @@ func (s *Store) RecordQuotaFailover(scheduleID, episodeID, reason string, now ti
 			r.FinishedAtUnix = nowUnix
 			r.Outcome = OutcomeSkipped
 			r.Reason = reason
+			r.HarmGrade = grade
+			r.HarmReason = harmReason
 			updated = true
 			break
 		}
@@ -620,6 +770,8 @@ func (s *Store) RecordQuotaFailover(scheduleID, episodeID, reason string, now ti
 			FinishedAtUnix: nowUnix,
 			Outcome:        OutcomeSkipped,
 			Reason:         reason,
+			HarmGrade:      grade,
+			HarmReason:     harmReason,
 		})
 	}
 	s.pruneRunsLocked()
@@ -657,6 +809,8 @@ func (s *Store) RecordFinish(scheduleID, episodeID string, succeeded bool, costU
 	rec.UpdatedAtUnix = nowUnix
 	s.data.Schedules[scheduleID] = rec
 
+	breakerTripped := !succeeded && rec.Breaker.Paused
+	grade, harmReason := ComputeHarmGrade(outcome, "", reason, breakerTripped)
 	updated := false
 	for i := len(s.data.Runs) - 1; i >= 0; i-- {
 		r := &s.data.Runs[i]
@@ -665,6 +819,8 @@ func (s *Store) RecordFinish(scheduleID, episodeID string, succeeded bool, costU
 			r.Outcome = outcome
 			r.CostUSD = costUSD
 			r.Reason = reason
+			r.HarmGrade = grade
+			r.HarmReason = harmReason
 			updated = true
 			break
 		}
@@ -678,6 +834,8 @@ func (s *Store) RecordFinish(scheduleID, episodeID string, succeeded bool, costU
 			Outcome:        outcome,
 			CostUSD:        costUSD,
 			Reason:         reason,
+			HarmGrade:      grade,
+			HarmReason:     harmReason,
 		})
 	}
 	s.pruneRunsLocked()

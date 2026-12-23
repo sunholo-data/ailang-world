@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/toolprobe"
 )
@@ -201,14 +202,15 @@ type assistantReposSnapshot struct {
 }
 
 type assistantScheduleSnapshot struct {
-	ID                 string `json:"id"`
-	Preset             string `json:"preset"`
-	Paused             bool   `json:"paused"`
-	PauseReason        string `json:"pause_reason,omitempty"`
-	LastOutcome        string `json:"last_outcome,omitempty"`
-	LastDeliveryStatus string `json:"last_delivery_status,omitempty"`
-	LastPRNumber       int    `json:"last_pr_number,omitempty"`
-	ActiveEpisode      string `json:"active_episode,omitempty"`
+	ID                 string                   `json:"id"`
+	Preset             string                   `json:"preset"`
+	Paused             bool                     `json:"paused"`
+	PauseReason        string                   `json:"pause_reason,omitempty"`
+	LastOutcome        string                   `json:"last_outcome,omitempty"`
+	LastDeliveryStatus string                   `json:"last_delivery_status,omitempty"`
+	LastPRNumber       int                      `json:"last_pr_number,omitempty"`
+	ActiveEpisode      string                   `json:"active_episode,omitempty"`
+	Autonomy           schedule.AutonomySummary `json:"autonomy"`
 }
 
 type assistantStaleAllowance struct {
@@ -1019,6 +1021,7 @@ func (d *Daemon) collectAssistantSnapshot(ctx context.Context) AssistantSnapshot
 				LastDeliveryStatus: rec.LastDeliveryStatus,
 				LastPRNumber:       rec.LastPRNumber,
 				ActiveEpisode:      rec.ActiveEpisode,
+				Autonomy:           st.AutonomySummary(rec.Spec.ID, nowTime, schedule.DefaultAutonomyWindowDays),
 			})
 		}
 	}
@@ -1446,7 +1449,7 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 	var a2uiCards []AssistantA2UICard
 	wantsFullStatus := promptMatchesAny(lower, "status", "health", "summary", "summarize", "overview", "warning", "attention")
 	wantsView := promptMatchesAny(lower, "looking at", "this page", "this screen", "current view", "what am i", "screenshot", "capture", "screen")
-	wantsSchedules := wantsFullStatus || promptMatchesAny(lower, "schedule", "paused", "cron", "catch up", "catch-up", "trigger", "nightly")
+	wantsSchedules := wantsFullStatus || promptMatchesAny(lower, "schedule", "paused", "cron", "catch up", "catch-up", "trigger", "nightly", "harm", "autonomy", "promote", "demote")
 	wantsAllowances := wantsFullStatus || promptMatchesAny(lower, "allowance", "stale", "passkey", "grant", "renew")
 	wantsPresets := promptMatchesAny(lower, "preset", "launch", "episode", "session", "start", "fix")
 	wantsRepos := wantsFullStatus || promptMatchesAny(lower, "repo", "refused", "follow", "git")
@@ -1589,6 +1592,15 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 			}
 			if s.LastPRNumber > 0 {
 				extra += fmt.Sprintf(" (PR #%d)", s.LastPRNumber)
+			}
+			if s.Autonomy.TotalRuns() > 0 {
+				extra += fmt.Sprintf(" · harm(%dd): H0:%d/H1:%d/H2:%d/H3:%d (streak %d)",
+					s.Autonomy.WindowDays,
+					s.Autonomy.CountH0, s.Autonomy.CountH1, s.Autonomy.CountH2, s.Autonomy.CountH3,
+					s.Autonomy.CleanStreakH0)
+				if s.Autonomy.Hint != "" {
+					extra += " · `" + s.Autonomy.Hint + "`"
+				}
 			}
 			md.WriteString(fmt.Sprintf("- **`%s`** (`%s`): %s%s\n", s.ID, s.Preset, state, extra))
 		}

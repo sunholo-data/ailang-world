@@ -1129,3 +1129,52 @@ printf success
 		t.Fatal("wrapped remedy truncated")
 	}
 }
+
+func TestSurfaceAssistantSnapshotIncludesScheduleAutonomy(t *testing.T) {
+	d := newAppRunsTestDaemon(t)
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	d.approveNow = func() int64 { return now.Unix() }
+
+	st, err := d.scheduleStore()
+	if err != nil {
+		t.Fatalf("scheduleStore: %v", err)
+	}
+	spec := approval.ScheduleSpec{
+		Schema:          approval.ScheduleSchema,
+		ID:              "nightly-docs",
+		Name:            "Nightly Docs",
+		Preset:          "world-agy",
+		Task:            "Update docs",
+		TriggerKind:     approval.TriggerInterval,
+		EverySeconds:    3600,
+		DeliveryMode:    approval.DeliveryModeAutoDraftPR,
+		AllowAutonomous: true,
+	}
+	if _, err := st.Upsert(spec, now.Add(-24*time.Hour)); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	for i := 0; i < 10; i++ {
+		ts := now.Add(-time.Duration(11-i) * time.Hour)
+		ep := fmt.Sprintf("ep-doc-%d", i)
+		if err := st.RecordStart("nightly-docs", ep, ts); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.RecordFinish("nightly-docs", ep, true, 0.1, "ok", ts.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	snap := d.collectAssistantSnapshot(boundedTestContext(t))
+	if len(snap.Schedules) != 1 {
+		t.Fatalf("expected 1 schedule in snapshot, got %+v", snap.Schedules)
+	}
+	aut := snap.Schedules[0].Autonomy
+	if aut.CountH0 != 10 || aut.CleanStreakH0 != 10 || aut.Hint != "promote_ready" || aut.ActionType != approval.DeliveryModeAutoDraftPR {
+		t.Fatalf("unexpected assistant snapshot autonomy: %+v", aut)
+	}
+
+	md, _, _, _ := synthesizeAssistantResponse("check harm grades and autonomy readiness", snap, nil, nil)
+	if !strings.Contains(md, "harm(30d): H0:10/H1:0/H2:0/H3:0 (streak 10)") || !strings.Contains(md, "promote_ready") {
+		t.Fatalf("assistant instant markdown missing harm summary/hint:\n%s", md)
+	}
+}

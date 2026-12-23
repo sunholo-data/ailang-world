@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/schedule"
 )
 
 func testScheduleEnv(now int64) sessionEnv {
@@ -244,5 +247,66 @@ func TestScheduleCLIFallbackPresetsAndMinFreeMemory(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "  admission: min_free_memory_mb=2048\n") {
 		t.Fatalf("expected admission line in list output, got:\n%s", out.String())
+	}
+}
+
+func TestScheduleCLIListHarmSummary(t *testing.T) {
+	dir := t.TempDir()
+	schedFile := filepath.Join(dir, "schedules.json")
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+
+	st, err := schedule.Open(schedFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := approval.ScheduleSpec{
+		Schema:          approval.ScheduleSchema,
+		ID:              "world-mission",
+		Name:            "World Mission",
+		Preset:          "world-agy",
+		Task:            "Run mission",
+		TriggerKind:     approval.TriggerInterval,
+		EverySeconds:    3600,
+		DeliveryMode:    approval.DeliveryModeAutoDraftPR,
+		AllowAutonomous: true,
+	}
+	if _, err := st.Upsert(spec, now.Add(-24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1 H0, then 1 H2, then 3 H0 -> H0:4/H1:0/H2:1/H3:0 streak=3.
+	_ = st.RecordStart("world-mission", "ep-1", now.Add(-6*time.Hour))
+	_ = st.RecordFinish("world-mission", "ep-1", true, 0, "ok", now.Add(-5*time.Hour))
+	_ = st.RecordStart("world-mission", "ep-2", now.Add(-4*time.Hour))
+	_ = st.RecordFinish("world-mission", "ep-2", true, 0, "ok", now.Add(-4*time.Hour+time.Minute))
+	_ = st.RecordHarmGrade("world-mission", "ep-2", schedule.HarmH2, "delivery review friction (downgraded_to_draft)")
+	for i := 3; i <= 5; i++ {
+		ts := now.Add(-time.Duration(6-i) * time.Hour)
+		ep := "ep-" + string(rune('0'+i))
+		_ = st.RecordStart("world-mission", ep, ts)
+		_ = st.RecordFinish("world-mission", ep, true, 0, "ok", ts.Add(time.Minute))
+	}
+
+	var out, errBuf bytes.Buffer
+	env := testScheduleEnv(now.Unix())
+	if code := runSchedule([]string{"list", "--schedules-file", schedFile}, &out, &errBuf, env); code != exitOK {
+		t.Fatalf("list exit=%d stderr=%s", code, errBuf.String())
+	}
+	wantSuffix := "harm(30d)=H0:4/H1:0/H2:1/H3:0 streak=3"
+	if !strings.Contains(out.String(), wantSuffix) {
+		t.Fatalf("schedule list output missing %q:\n%s", wantSuffix, out.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := runSchedule([]string{"list", "--schedules-file", schedFile, "--json"}, &out, &errBuf, env); code != exitOK {
+		t.Fatalf("list --json exit=%d stderr=%s", code, errBuf.String())
+	}
+	var items []scheduleCLIItem
+	if err := json.Unmarshal(out.Bytes(), &items); err != nil {
+		t.Fatalf("unmarshal list --json: %v", err)
+	}
+	if len(items) != 1 || items[0].Autonomy.CountH0 != 4 || items[0].Autonomy.CountH2 != 1 || items[0].Autonomy.CleanStreakH0 != 3 {
+		t.Fatalf("unexpected CLI JSON autonomy: %+v", items)
 	}
 }
