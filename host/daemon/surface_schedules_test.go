@@ -306,7 +306,7 @@ func TestSchedulerTickBehavior(t *testing.T) {
 	// Run tick at dueAt: only due-ok should launch.
 	a.d.runSchedulerTick(boundedTestContext(t), dueAt)
 	if len(launched) != 1 {
-		t.Fatalf("launched = %d, want 1 (only due-ok); got %+v", len(launched), launched)
+		t.Fatalf("launched = %d, want 1 (only due-ok)", len(launched))
 	}
 	for id, want := range map[string]schedule.BlockState{
 		"quota-hit":     {Kind: "quota", Detail: "daily", SinceUnix: dueAt.Unix()},
@@ -1253,6 +1253,7 @@ func TestSchedulerTickBlocksOnExcludedExecProfile(t *testing.T) {
 					return err
 				})
 			}
+			d.claudeTokenLookup = func() (string, string) { t.Fatal("profile or allowance must decide first"); return "", "" }
 			ctx := boundedTestContext(t)
 			d.runSchedulerTick(ctx, due)
 			d.runSchedulerTick(ctx, due.Add(time.Second))
@@ -1267,6 +1268,7 @@ func TestSchedulerTickBlocksOnExcludedExecProfile(t *testing.T) {
 			if mode == "allowance" {
 				return
 			}
+			d.claudeTokenLookup = fixtureClaudeToken
 			e.excluded = nil
 			e.excludedWhy = nil
 			e.retryLoads = nil
@@ -2043,6 +2045,7 @@ func TestSchedulerMemoryAdmissionGate(t *testing.T) {
 	}
 
 	due := base.Add(15 * time.Minute)
+	a.d.claudeTokenLookup = func() (string, string) { t.Fatal("memory must decide first"); return "", "" }
 	ctx := boundedTestContext(t)
 	a.d.runSchedulerTick(ctx, due)
 
@@ -2068,6 +2071,7 @@ func TestSchedulerMemoryAdmissionGate(t *testing.T) {
 	}
 
 	// Once memory recovers, next tick launches cleanly and clears block.
+	a.d.claudeTokenLookup = fixtureClaudeToken
 	availMB = 4096
 	a.d.runSchedulerTick(ctx, due.Add(time.Minute))
 	if len(launched) != 1 {
@@ -2198,7 +2202,7 @@ func TestSchedulerFallbackPresetChain(t *testing.T) {
 
 	a.d.runSchedulerTick(ctx, due.Add(time.Minute))
 	if len(launched) != 1 || launched[0].Preset != "backup-two" {
-		t.Fatalf("expected fallback launch with backup-two, got %+v", launched)
+		t.Fatalf("expected fallback launch with backup-two, got %d launches", len(launched))
 	}
 	runs = a.d.schedules.Runs("fallback-mission")
 	if len(runs) != 2 || runs[1].Outcome != schedule.OutcomeRunning || runs[1].PresetUsed != "backup-two" {
@@ -2874,5 +2878,202 @@ func TestUnreadablePresetNeedsToken(t *testing.T) {
 	}
 	if env, err := d.launchEnv(agent); env != nil || err != nil {
 		t.Fatal("known codex refused")
+	}
+}
+
+const primaryTokenAllowance = "sa-1111111111111111"
+const fallbackTokenAllowance = "sa-2222222222222222"
+
+func tokenSchedule(t *testing.T, agent, override, fallback string) (approvalRig, time.Time, *lockedLog, *[]episodeLaunchExec) {
+	t.Helper()
+	a, due, _, log := blockedTickRig(t)
+	d := a.d
+	d.approveNow = func() int64 { return due.Unix() }
+	rec, _ := d.schedules.Get("s")
+	for i, entry := range []struct{ name, agent, id string }{{"demo-preset", agent, primaryTokenAllowance}, {"backup", fallback, fallbackTokenAllowance}} {
+		if entry.agent == "" {
+			continue
+		}
+		raw := strings.Replace(testLaunchPresetJSON, `"claude"`, `"`+strings.TrimSuffix(entry.agent, "/profile")+`"`, 1)
+		raw = strings.Replace(raw, `"demo-preset"`, `"`+entry.name+`"`, 1)
+		if strings.HasSuffix(entry.agent, "/profile") {
+			raw = strings.Replace(raw, `"daemon": "service"`, `"daemon": "service", "profile":"proj"`, 1)
+		}
+		writeFile(t, filepath.Join(d.presetsDir, entry.name+".json"), raw)
+		sha := d.presetSHA256(entry.name)
+		seedStandingAllowanceWithID(t, a, entry.id, entry.name, sha, 5, due.Unix()+86400)
+		if i == 0 {
+			rec.Spec.PresetSHA256 = sha
+		} else {
+			rec.Spec.FallbackPresets = []string{entry.name}
+		}
+	}
+	rec.Spec.Agent = override
+	rec.Spec.CircuitBreaker.MaxConsecutiveFailures = 2
+	_, err := d.schedules.Upsert(rec.Spec, due.Add(-600*time.Second))
+	scheduleTestOK(t, err)
+	d.claudeTokenLookup = func() (string, string) { return "", "absent" }
+	calls := new([]episodeLaunchExec)
+	d.episodeLauncher = func(req episodeLaunchExec) error { *calls = append(*calls, req); return nil }
+	return a, due, log, calls
+}
+
+func assertTokenRefused(t *testing.T, a approvalRig, calls *[]episodeLaunchExec) {
+	t.Helper()
+	if len(*calls) != 0 {
+		t.Fatal("refusal launched process")
+	}
+	for _, dir := range []string{"sessions", "launch"} {
+		entries, err := os.ReadDir(filepath.Join(filepath.Dir(a.d.cfg.DBPath), dir))
+		if len(entries) != 0 || (err != nil && !os.IsNotExist(err)) {
+			t.Fatal("refusal created launch files")
+		}
+	}
+	ctx := boundedTestContext(t)
+	ro, err := store.OpenCredentialsReadOnlyContext(ctx, a.d.credentialsPath)
+	scheduleTestOK(t, err)
+	defer ro.Close()
+	sessions, err := ro.ListSessions(ctx, "", 1)
+	scheduleTestOK(t, err)
+	if len(sessions) != 0 {
+		t.Fatal("refusal minted session")
+	}
+	for _, id := range []string{primaryTokenAllowance, fallbackTokenAllowance} {
+		n, err := ro.CountAllowanceDraws(ctx, id, approval.AllowanceDayKey(a.d.approveNow()))
+		scheduleTestOK(t, err)
+		if n != 0 {
+			t.Fatal("refusal drew allowance")
+		}
+	}
+}
+
+func TestSchedulerClaudeTokenAbsent(t *testing.T) {
+	a, due, log, calls := tokenSchedule(t, "claude", "", "")
+	d := a.d
+	ctx := boundedTestContext(t)
+	var before []byte
+	for i := 0; i < 2; i++ {
+		d.runSchedulerTick(ctx, due.Add(time.Duration(i)*30*time.Second))
+		assertTokenRefused(t, a, calls)
+		reopened, err := schedule.Open(d.schedules.Path())
+		scheduleTestOK(t, err)
+		rec, _ := reopened.Get("s")
+		if rec.Blocked != (schedule.BlockState{Kind: "claude_token", Detail: absentClaudeRemedy, SinceUnix: due.Unix()}) || rec.NextRunAtUnix != due.Unix() || rec.Breaker.ConsecutiveFailures != 0 || len(reopened.Runs("s")) != 0 {
+			t.Fatal("refusal state mismatch")
+		}
+		raw, err := os.ReadFile(d.schedules.Path())
+		scheduleTestOK(t, err)
+		if i == 1 && !bytes.Equal(before, raw) {
+			t.Fatal("duplicate tick rewrote block")
+		}
+		before = raw
+		if strings.Count(log.String(), "not launched: claude_token "+absentClaudeRemedy) != 1 {
+			t.Fatal("refusal log repeated or missing")
+		}
+	}
+	d.claudeTokenLookup = fixtureClaudeToken
+	d.runSchedulerTick(ctx, due.Add(time.Minute))
+	rec, _ := d.schedules.Get("s")
+	if len(*calls) != 1 || !reflect.DeepEqual((*calls)[0].Env, []string{claudeTokenKey + "=fake-token.fixture"}) || rec.LastOutcome != schedule.OutcomeRunning || rec.NextRunAtUnix <= due.Unix() || rec.Blocked != (schedule.BlockState{}) {
+		t.Fatal("token recovery did not launch")
+	}
+}
+
+func revokeTokenAllowance(t *testing.T, a approvalRig, preset string) {
+	t.Helper()
+	a.write(func(ctx context.Context, c *store.Credentials) error {
+		_, err := c.RevokeAllowance(ctx, preset, a.d.approveNow(), "tty", "fixture")
+		return err
+	})
+}
+
+func TestSchedulerClaudeTokenFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name, agent, override, fallback, revoke, kind, detail string
+		spawnError                                            bool
+	}{
+		{"fallback", "claude", "", "codex", "", "", "", false},
+		{"override", "claude", "claude", "codex", "", "claude_token", "demo-preset: " + absentClaudeRemedy + "; backup: " + absentClaudeRemedy, false},
+		{"allowance-first", "claude", "", "claude", "demo-preset", "allowance", "demo-preset: AllowanceRequired; backup: " + absentClaudeRemedy, false},
+		{"profile-first", "codex/profile", "", "claude", "", "allowance", "demo-preset: exec_profile(proj); backup: " + absentClaudeRemedy, false},
+		{"legacy", "codex/profile", "", "codex", "backup", "allowance", "demo-preset: exec_profile(proj); backup: AllowanceRequired", false},
+		{"spawn-error", "codex", "", "claude", "", "", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, due, _, calls := tokenSchedule(t, tc.agent, tc.override, tc.fallback)
+			d := a.d
+			if tc.revoke != "" {
+				revokeTokenAllowance(t, a, tc.revoke)
+			}
+			if strings.HasSuffix(tc.agent, "/profile") {
+				pendingProfileForTick(d, "proj", due.Unix()+100)
+			}
+			if tc.spawnError {
+				d.episodeLauncher = func(req episodeLaunchExec) error {
+					*calls = append(*calls, req)
+					return errors.New("fixture spawn error")
+				}
+			}
+			ctx := boundedTestContext(t)
+			d.runSchedulerTick(ctx, due)
+			rec, _ := d.schedules.Get("s")
+			if tc.spawnError {
+				if len(*calls) != 1 || (*calls)[0].Preset != "demo-preset" || rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 1 {
+					t.Fatal("launch failure lost priority")
+				}
+				return
+			}
+			if tc.kind == "" {
+				if len(*calls) != 1 || (*calls)[0].Preset != "backup" || (*calls)[0].Env != nil {
+					t.Fatal("fallback did not launch codex")
+				}
+				return
+			}
+			d.runSchedulerTick(ctx, due.Add(30*time.Second))
+			assertTokenRefused(t, a, calls)
+			rec, _ = d.schedules.Get("s")
+			runs := d.schedules.Runs("s")
+			if rec.Blocked != (schedule.BlockState{Kind: tc.kind, Detail: tc.detail, SinceUnix: due.Unix()}) || rec.Breaker.ConsecutiveFailures != 0 || rec.NextRunAtUnix != due.Unix() || len(runs) != 1 || runs[0].Outcome != schedule.OutcomeSkipped || runs[0].Reason != "all presets unavailable: "+tc.detail {
+				t.Fatal("combined refusal mismatch")
+			}
+		})
+	}
+}
+
+const tokenRunNow = `{"v":1,"action":"run-now","id":"s"}`
+
+func TestCodexLaunchNeverReadsToken(t *testing.T) {
+	for _, httpRun := range []bool{false, true} {
+		for _, tc := range []struct {
+			agent, override string
+			missing         bool
+		}{{"codex", "", false}, {"agy", "", false}, {"claude", "codex", false}, {"claude", "codex", true}, {"claude", "agy", true}} {
+			a, due, _, calls := tokenSchedule(t, tc.agent, tc.override, "")
+			a.d.claudeTokenLookup = func() (string, string) { t.Fatal("non-Claude read token"); return "", "" }
+			if tc.missing {
+				scheduleTestOK(t, os.Remove(filepath.Join(a.d.presetsDir, "demo-preset.json")))
+			}
+			if httpRun {
+				if r := postSurfaceSchedules(a, []byte(tokenRunNow)); r.Code != 202 {
+					t.Fatal("run-now refused")
+				}
+			} else {
+				a.d.runSchedulerTick(boundedTestContext(t), due)
+			}
+			if len(*calls) != 1 || (*calls)[0].Env != nil || (*calls)[0].Preset != "demo-preset" {
+				t.Fatal("non-Claude launch mismatch")
+			}
+			if tc.override != "" && !strings.Contains(strings.Join((*calls)[0].Args, " "), "--agent "+tc.override) {
+				t.Fatal("override missing")
+			}
+		}
+	}
+	a, due, _, calls := tokenSchedule(t, "claude", "", "")
+	scheduleTestOK(t, os.Remove(filepath.Join(a.d.presetsDir, "demo-preset.json")))
+	a.d.runSchedulerTick(boundedTestContext(t), due)
+	assertTokenRefused(t, a, calls)
+	rec, _ := a.d.schedules.Get("s")
+	if rec.Blocked.Kind != "claude_token" || rec.Blocked.Detail != absentClaudeRemedy+" (the preset's agent could not be read)" {
+		t.Fatal("missing preset must be unknown")
 	}
 }

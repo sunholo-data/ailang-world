@@ -408,10 +408,15 @@ func scheduleTargetsSurfaceUI(spec approval.ScheduleSpec) bool {
 }
 
 func (d *Daemon) spawnScheduledEpisode(ctx context.Context, rec schedule.ScheduleRecord, now time.Time) (episodeID, taskPath string, err error) {
-	return d.spawnScheduledEpisodeWithPreset(ctx, rec, rec.Spec.Preset, now)
+	raw, sha := d.readSchedulePreset(rec.Spec.Preset)
+	env, err := d.launchEnv(presetAgent(rec.Spec.Agent, raw, sha))
+	if err != nil {
+		return "", "", err
+	}
+	return d.spawnScheduledEpisodeWithPreset(ctx, rec, rec.Spec.Preset, now, env)
 }
 
-func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedule.ScheduleRecord, presetOverride string, now time.Time) (episodeID, taskPath string, err error) {
+func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedule.ScheduleRecord, presetOverride string, now time.Time, env []string) (episodeID, taskPath string, err error) {
 	spec := rec.Spec
 	preset := strings.TrimSpace(presetOverride)
 	if preset == "" {
@@ -511,6 +516,7 @@ func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedu
 	if err := launcher(episodeLaunchExec{
 		Binary:   bin,
 		Args:     args,
+		Env:      env,
 		LogPath:  logPath,
 		TaskFile: taskPath,
 		Preset:   preset,
@@ -1051,7 +1057,15 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				skipReasons = append(skipReasons, fmt.Sprintf("%s: exec_profile(%s)", cand, project))
 				continue
 			}
-			episodeID, _, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, cand, nowUTC)
+			env, tokenErr := d.launchEnv(presetAgent(rec.Spec.Agent, raw, candSHA))
+			if tokenErr != nil {
+				if singleBlockKind == "" {
+					singleBlockKind, singleBlockDetail = "claude_token", tokenErr.Error()
+				}
+				skipReasons = append(skipReasons, fmt.Sprintf("%s: %s", cand, tokenErr.Error()))
+				continue
+			}
+			episodeID, _, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, cand, nowUTC, env)
 			if err != nil {
 				fmt.Fprintf(d.errLog, "ailang-worldd: scheduler launch %s (preset %s) failed: %v\n", rec.Spec.ID, cand, err)
 				lastLaunchErr = err
@@ -1074,7 +1088,11 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				d.recordScheduleBlock(ctx, rec, singleBlockKind, singleBlockDetail, nowUTC)
 			} else {
 				combined := strings.Join(skipReasons, "; ")
-				if d.recordScheduleBlock(ctx, rec, "allowance", combined, nowUTC) {
+				kind := "allowance"
+				if singleBlockKind == "claude_token" {
+					kind = "claude_token"
+				}
+				if d.recordScheduleBlock(ctx, rec, kind, combined, nowUTC) {
 					_ = d.schedules.RecordSkip(rec.Spec.ID, "all presets unavailable: "+combined, nowUTC)
 				}
 			}
@@ -1318,22 +1336,35 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 		candidates := schedulePresetCandidates(rec.Spec)
 		var (
 			selectedPreset string
+			selectedEnv    []string
+			firstToken     string
 			lastStatus     int
 			lastClass      string
 			lastReason     string
 			skipReasons    []string
 		)
 		for _, cand := range candidates {
-			candSHA := d.presetSHA256(cand)
+			raw, candSHA := d.readSchedulePreset(cand)
 			status, class, reason, allowed := d.checkStandingAllowanceForPreset(ctx, cand, candSHA, nowUnix)
 			if allowed {
-				selectedPreset = cand
-				break
+				env, tokenErr := d.launchEnv(presetAgent(rec.Spec.Agent, raw, candSHA))
+				if tokenErr == nil {
+					selectedPreset, selectedEnv = cand, env
+					break
+				}
+				status, class, reason = http.StatusConflict, "ClaudeTokenUnavailable", tokenErr.Error()
+				if len(skipReasons) == 0 {
+					firstToken = reason
+				}
 			}
 			lastStatus, lastClass, lastReason = status, class, reason
 			skipReasons = append(skipReasons, fmt.Sprintf("%s: %s", cand, class))
 		}
 		if selectedPreset == "" {
+			if firstToken != "" {
+				writeApprovalRefusal(w, http.StatusConflict, "ClaudeTokenUnavailable", firstToken)
+				return
+			}
 			if len(rec.Spec.FallbackPresets) == 0 {
 				if lastStatus == http.StatusInternalServerError {
 					d.approvalInternal(w, r, errors.New(lastReason))
@@ -1346,7 +1377,7 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 			return
 		}
 
-		episodeID, taskFile, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, selectedPreset, now)
+		episodeID, taskFile, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, selectedPreset, now, selectedEnv)
 		if err != nil {
 			d.approvalInternal(w, r, err)
 			return
