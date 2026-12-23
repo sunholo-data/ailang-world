@@ -63,7 +63,7 @@ func obFixture(t *testing.T) obFS {
 	base, err := os.Open(at)
 	obMust(t, err)
 	t.Cleanup(func() { obMust(t, base.Close()) })
-	return obFS{Base: base, At: at, UID: uint64(os.Geteuid()), Open: unix.Openat, Stat: unix.Fstat, Entry: unix.Fstatat, Hit: func(string, int) error { return nil }}
+	return newObFS(base, at, uint64(os.Geteuid()))
 }
 
 func TestOnboardingPaths(t *testing.T) {
@@ -175,7 +175,7 @@ func obClosed(t *testing.T, fd int) {
 func testObRace(t *testing.T) {
 	t.Run("anchor", testObAnchor)
 	t.Run("descent", testObDescent)
-	for _, variant := range []string{"normal", "flags", "link", "substitute", "late", "rename-parent", "before-error", "after-error", "pre-error", "stat-error", "post-error", "pre-spelling", "post-spelling", "mode", "inode", "owner"} {
+	for _, variant := range []string{"normal", "flags", "link", "substitute", "chmod", "late", "rename-parent", "before-error", "after-error", "pre-error", "stat-error", "post-error", "pre-spelling", "post-spelling", "mode", "inode", "owner"} {
 		t.Run(variant, func(t *testing.T) {
 			f := obFixture(t)
 			parent := int(f.Base.Fd())
@@ -208,6 +208,10 @@ func testObRace(t *testing.T) {
 			}
 			f.Hit = func(op string, fd int) error {
 				switch {
+				case variant == "chmod" && op == "before-open":
+					obMust(t, os.Chmod(repo, 0500))
+				case variant == "chmod" && op == "after-stat":
+					obMust(t, os.Chmod(repo, 0700))
 				case variant == "late" && op == "after-stat":
 					obMust(t, os.Rename(repo, repo+".old"))
 					obMust(t, os.Mkdir(repo, 0700))

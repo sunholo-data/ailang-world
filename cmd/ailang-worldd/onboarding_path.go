@@ -40,6 +40,12 @@ type obFS struct {
 	Entry func(int, string, *unix.Stat_t, int) error
 }
 
+// newObFS fills every seam with the real call, so no field is nil outside a test.
+func newObFS(base *os.File, at string, uid uint64) obFS {
+	return obFS{Base: base, At: at, UID: uid, Open: unix.Openat, Stat: unix.Fstat, Entry: unix.Fstatat,
+		Hit: func(string, int) error { return nil }}
+}
+
 const obDirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
 
 func (f obFS) names(parent int) ([]string, error) {
@@ -215,6 +221,9 @@ func (f obFS) dir(path string) (obHeld, error) {
 	return f.walk(f.Base, parts[len(anchor):], []obID{obIdentity(st)}, path)
 }
 
+// checkout returns the held root and leaf with the leaf's identities below the root.
+// A directory above the root renamed after its own step is not noticed here: callers
+// compare a second checkout before they act.
 func (f obFS) checkout(root obDir, path string, prior []approval.OnboardingFileID) (obHeld, obHeld, []approval.OnboardingFileID, error) {
 	rootParts, rootOK := obParts(root.Path)
 	parts, pathOK := obParts(path)
