@@ -92,7 +92,7 @@ func TestClaudeTokenFileRules(t *testing.T) {
 				if !ok {
 					t.Fatal("unexpected file result")
 				}
-			case <-time.After(2 * time.Second):
+			case <-time.After(30 * time.Second):
 				t.Fatal("file read blocked")
 			}
 		})

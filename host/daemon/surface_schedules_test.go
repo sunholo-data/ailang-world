@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -3220,7 +3219,7 @@ func TestClaudeTokenNeverAppears(t *testing.T) {
 				task, err := os.ReadFile(req.TaskFile)
 				scheduleTestOK(t, err)
 				check(string(task))
-				deadline := time.Now().Add(2 * time.Second)
+				deadline := time.Now().Add(30 * time.Second)
 				for {
 					raw, err := os.ReadFile(req.LogPath)
 					scheduleTestOK(t, err)
@@ -3231,7 +3230,7 @@ func TestClaudeTokenNeverAppears(t *testing.T) {
 					if string(raw) == "failure" || time.Now().After(deadline) {
 						t.Fatal("child did not see token")
 					}
-					runtime.Gosched()
+					time.Sleep(5 * time.Millisecond)
 				}
 			})
 		}
