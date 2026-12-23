@@ -163,6 +163,7 @@ if [ "$name" = "$HANG" ]; then
 fi
 if [ "$name" = list ]; then
   printf '%s\n' modernc.org/sqlite/lib modernc.org/libc
+  if [ "$HANG" = listrc ]; then exit 1; fi
   exit 0
 fi
 if [ "$name" = Local ]; then
@@ -183,10 +184,11 @@ echo 'WARNING: DATA RACE'
 echo "  github.com/sunholo-data/ailang-world/host/store.TestWorldRaceControl$name.func1()"
 echo '  modernc.org/sqlite.(*conn).bindBlob()'
 if [ "$HANG" = fail ]; then echo '--- FAIL: control'; fi
+if [ "$HANG" = green ]; then exit 0; fi
 exit 1
 STUB
 chmod +x "$tmp/bin/go"
-for mode in good timeout compile empty double wrong driver fail; do
+for mode in good timeout compile empty double wrong driver fail green listrc; do
   arm="R12 $mode"
   want=1
   case "$mode" in good) want=0 ;; timeout) want=124 ;; esac
@@ -276,6 +278,26 @@ run watchdog 10 env PATH="$tmp/bin:$PATH" "${cost[@]}" 5 sh -c 'echo "WARNING: D
 ok
 ) &
 pids+=("$!")
+(
+tmp="$tmp/broken"; mkdir "$tmp"
+trap cleanup EXIT
+export TMPDIR="$tmp"
+arm='R14 stdout closed'
+SECONDS=0
+rc=0
+watchdog 12 "${cost[@]}" 9 python3 -c '
+import os, sys, time
+with open(sys.argv[1], "w") as f:
+    print(os.getpid(), file=f)
+while True:
+    print("line", flush=True)
+    time.sleep(.05)' "$tmp/group.pid" 2>"$tmp/err" | head -2 >"$tmp/out" || rc=$?
+[ "$rc" != 0 ] && [ "$SECONDS" -le 7 ] && [ -s "$tmp/group.pid" ] || fail 'closed stdout'
+for ((i=0; i<100; i++)); do kill -0 "$(cat "$tmp/group.pid")" 2>/dev/null || break; sleep .02; done
+if kill -0 "$(cat "$tmp/group.pid")" 2>/dev/null; then fail 'child outlived the closed stdout'; fi
+ok
+) &
+pids+=("$!")
 for arm in R10 R9; do
   (
   tmp="$tmp/$arm"; mkdir "$tmp"
@@ -315,4 +337,4 @@ done
 bad=0
 for pid in "${pids[@]}"; do wait "$pid" || bad=1; done
 [ "$bad" = 0 ] || exit 1
-echo 'PASS R1–R13'
+echo 'PASS R1–R14'
