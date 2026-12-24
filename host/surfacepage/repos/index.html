@@ -202,6 +202,19 @@
     flex-wrap: wrap;
     gap: 6px;
   }
+  #repo-shortcuts:not([hidden]) {
+    position: relative;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 4px;
+    margin: 0 -4px 10px;
+  }
+  #repo-shortcuts button {
+    flex: none;
+    white-space: nowrap;
+  }
+  #repo-shortcuts button[aria-pressed="true"],
   #repo-views button[aria-pressed="true"] {
     background: var(--accent);
     border-color: var(--accent);
@@ -444,7 +457,7 @@
   </div>
   <section id="presets-view">
     <div class="section-head">
-      <h2>Launch Presets &amp; Standing Allowances</h2>
+      <h2>Presets &amp; allowances</h2>
       <div class="presets-toolbar" role="search" aria-label="Filter and sort presets">
         <select id="repo-filter" class="sort-select" aria-label="Filter by repository">
           <option value="">All repositories</option>
@@ -458,6 +471,7 @@
         </select>
       </div>
     </div>
+    <div id="repo-shortcuts" role="group" aria-label="Browse repositories by allowance priority" hidden></div>
     <div id="preset-focus-banner" class="preset-focus-banner" hidden></div>
     <div id="presets" class="grid"></div>
   </section>

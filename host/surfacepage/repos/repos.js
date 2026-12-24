@@ -11,6 +11,7 @@
   const presetFocusBannerEl = document.getElementById('preset-focus-banner');
 
   const repoFilterEl = document.getElementById('repo-filter');
+  const shortcuts = document.getElementById('repo-shortcuts');
   const views = document.getElementById('repo-views');
   for (const button of views.children) {
     button.addEventListener('click', () => {
@@ -62,6 +63,42 @@
       repoFilterEl.appendChild(option);
     }
     repoFilterEl.value = repos.has(previous) ? previous : '';
+
+    shortcuts.textContent = '';
+    shortcuts.hidden = names.length < 2;
+    if (!shortcuts.hidden) {
+      for (const option of repoFilterEl.childNodes) {
+        const button = el('button', '', option.textContent);
+        button.type = 'button';
+        button.value = option.value;
+        button.addEventListener('click', () => {
+          repoFilterEl.value = button.value;
+          selectRepo();
+        });
+        shortcuts.appendChild(button);
+      }
+    }
+    syncShortcuts();
+  }
+
+  function syncShortcuts() {
+    for (const button of shortcuts.childNodes) {
+      const selected = button.value === repoFilterEl.value;
+      button.setAttribute('aria-pressed', String(selected));
+      if (selected) {
+        // Reveal the choice without scrolling the page vertically.
+        const offset = button.offsetLeft;
+        if (offset < shortcuts.scrollLeft) shortcuts.scrollLeft = offset;
+        else if (offset + button.offsetWidth > shortcuts.scrollLeft + shortcuts.clientWidth) {
+          shortcuts.scrollLeft = offset + button.offsetWidth - shortcuts.clientWidth;
+        }
+      }
+    }
+  }
+
+  function selectRepo() {
+    syncShortcuts();
+    rerenderLastPresets();
   }
 
   function cmpStr(a, b) {
@@ -883,7 +920,7 @@
     );
   }
 
-  repoFilterEl.addEventListener('change', rerenderLastPresets);
+  repoFilterEl.addEventListener('change', selectRepo);
   if (presetFilterEl) presetFilterEl.addEventListener('input', rerenderLastPresets);
   if (presetSortEl) presetSortEl.addEventListener('change', rerenderLastPresets);
   if (refreshBtn) refreshBtn.addEventListener('click', load);
