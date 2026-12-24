@@ -733,7 +733,10 @@ jq '.messages_store = {"backend":"gcp","project":"YOUR-PROJECT-ID"} | .tools.sen
 
 For the SQLite store under `~/.ailang/state` use `{"backend":"local"}`. Opening it can create the
 file or migrate its schema. Drop the `send_message` part if the agent needs no drafts. `gcp` uses
-the Google credentials in the daemon user's home directory.
+the Google credentials in the daemon user's home directory. On AILANG `v1.6.1+` (where `ailang-ops`
+is packaged separately from the language binary), optionally set `"messages_bin"` to an absolute
+path to `ailang-ops` in `ailang-messages.json` so the connector invokes it directly instead of
+relying on `--tool-ailang-bin` finding a sibling `ailang-ops` binary.
 
 **2. Check the store before granting reads.** `TOOL` is the daemon's `--tool-ailang-bin`, the
 `tool` release in `pins/ailang-releases.json`. This runs it with the store selection the daemon

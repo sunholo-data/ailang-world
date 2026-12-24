@@ -172,11 +172,15 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 		return "", fmt.Errorf("connector %s/%s: %w", cfg.Name, toolName, err)
 	}
 
-	if !filepath.IsAbs(bin) {
+	effectiveBin := bin
+	if cfg.MessagesBinary != "" {
+		effectiveBin = cfg.MessagesBinary
+	}
+	if !filepath.IsAbs(effectiveBin) {
 		log.Print("ailang-messages: archived tool binary unavailable")
 		return "", MessagesBinaryUnavailable
 	}
-	out, err := runner(callCtx, bin, cliArgs)
+	out, err := runner(callCtx, effectiveBin, cliArgs)
 	if errors.Is(err, MessagesOutputTooLarge) {
 		return "", MessagesOutputTooLarge
 	}
