@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AILANG World — Repos, Presets &amp; Exec Profiles</title>
+<title>AILANG World — Repositories</title>
 <style>
   @font-face { font-family: 'Montserrat'; src: url('/surface/fonts/Montserrat-Variable.ttf') format('truetype'); font-weight: 100 900; font-style: normal; font-display: swap; }
   @font-face { font-family: 'IBM Plex Mono'; src: url('/surface/fonts/IBMPlexMono-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
@@ -195,6 +195,18 @@
     display: grid;
     gap: 32px;
   }
+  main > section, .presets-toolbar { min-width: 0; }
+  .presets-toolbar > * { max-width: 100%; }
+  #repo-views {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  #repo-views button[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+  }
   section h2 {
     margin: 0 0 12px;
     font-family: var(--display);
@@ -232,7 +244,7 @@
     transition: border-color 140ms ease, box-shadow 140ms ease;
   }
   .filter-input {
-    min-width: 210px;
+    width: 250px; min-width: 0;
   }
   .filter-input::placeholder {
     color: var(--faint);
@@ -414,7 +426,7 @@
       <span class="brand-name">World</span>
     </a>
     <span class="hdr-sep" aria-hidden="true"></span>
-    <h1>Repos, Presets &amp; Exec Profiles</h1>
+    <h1>Repositories</h1>
   </div>
   <div class="nav">
     <span id="status" class="status">Loading…</span>
@@ -423,36 +435,46 @@
   </div>
 </header>
 <main>
-  <section>
-    <h2>System &amp; Storage</h2>
-    <div id="resources" class="grid"></div>
-  </section>
-  <section>
-    <h2>Directory (Apps, Connectors &amp; Packages)</h2>
-    <div id="directory" class="grid"></div>
-  </section>
-  <section>
-    <h2>Scheduled Tasks &amp; Multi-Window Quotas</h2>
-    <div id="schedules" class="grid"></div>
-  </section>
-  <section>
+  <div id="repo-views" role="group" aria-label="Show section">
+    <button type="button" aria-controls="presets-view" aria-pressed="true">Repositories</button>
+    <button type="button" aria-controls="schedules-view" aria-pressed="false">Schedules</button>
+    <button type="button" aria-controls="profiles-view" aria-pressed="false">Exec profiles</button>
+    <button type="button" aria-controls="directory-view" aria-pressed="false">Directory</button>
+    <button type="button" aria-controls="resources-view" aria-pressed="false">Storage</button>
+  </div>
+  <section id="presets-view">
     <div class="section-head">
       <h2>Launch Presets &amp; Standing Allowances</h2>
       <div class="presets-toolbar" role="search" aria-label="Filter and sort presets">
-        <input id="preset-filter" class="filter-input" type="search" placeholder="Filter presets..." aria-label="Filter presets" autocomplete="off" spellcheck="false">
+        <select id="repo-filter" class="sort-select" aria-label="Filter by repository">
+          <option value="">All repositories</option>
+        </select>
+        <input id="preset-filter" class="filter-input" type="search" placeholder="Search repo, preset, agent or profile" aria-label="Search repo, preset, agent or profile" autocomplete="off" spellcheck="false">
         <select id="preset-sort" class="sort-select" aria-label="Sort presets">
           <option value="alpha">A–Z</option>
           <option value="status">Stale &amp; Active first</option>
-          <option value="repo">By repo</option>
+          <option value="repo" selected>By repo</option>
         </select>
       </div>
     </div>
     <div id="preset-focus-banner" class="preset-focus-banner" hidden></div>
     <div id="presets" class="grid"></div>
   </section>
-  <section>
+  <section id="schedules-view" hidden>
+    <h2>Scheduled Tasks &amp; Multi-Window Quotas</h2>
+    <div id="schedules" class="grid"></div>
+  </section>
+  <section id="profiles-view" hidden>
     <h2>Exec Profiles</h2>
     <div id="profiles" class="grid"></div>
+  </section>
+  <section id="directory-view" hidden>
+    <h2>Directory (Apps, Connectors &amp; Packages)</h2>
+    <div id="directory" class="grid"></div>
+  </section>
+  <section id="resources-view" hidden>
+    <h2>System &amp; Storage</h2>
+    <div id="resources" class="grid"></div>
   </section>
 </main>
 <script src="/surface/repos.js"></script>

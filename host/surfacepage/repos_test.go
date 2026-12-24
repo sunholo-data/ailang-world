@@ -150,11 +150,16 @@ class FakeElement extends FakeNode {
 }
 
 const byId = new Map();
-for (const id of ['resources', 'directory', 'schedules', 'presets', 'profiles', 'status', 'refresh', 'preset-filter', 'preset-sort', 'preset-focus-banner']) {
+for (const id of ['repo-filter', 'repo-views', 'presets-view', 'profiles-view', 'resources', 'directory', 'schedules', 'presets', 'profiles', 'status', 'refresh', 'preset-filter', 'preset-sort', 'preset-focus-banner']) {
   const tag = id === 'refresh' ? 'button' : id === 'preset-filter' ? 'input' : id === 'preset-sort' ? 'select' : 'div';
   byId.set(id, new FakeElement(tag));
 }
-byId.get('preset-sort').value = 'alpha';
+byId.get('repo-views').children = ['presets-view', 'profiles-view'].map((id) => {
+  const button = new FakeElement('button');
+  button.setAttribute('aria-controls', id);
+  return button;
+});
+byId.get('preset-sort').value = 'repo';
 
 globalThis.Node = FakeNode;
 globalThis.document = {
@@ -296,7 +301,10 @@ func TestReposPageSortFilterAndPresetDeepLink(t *testing.T) {
 	page := string(ReposPage)
 	for _, want := range []string{
 		`id="preset-filter"`,
-		`placeholder="Filter presets..."`,
+		`id="repo-filter"`,
+		`id="presets-view">`,
+		`id="profiles-view" hidden`,
+		`value="repo" selected`,
 		`id="preset-sort"`,
 		`value="alpha"`,
 		`value="status"`,
@@ -330,7 +338,28 @@ const allowances = new Map([
 
 const cardNames = () => byId.get('presets').childNodes.map((c) => c.childNodes[0].childNodes[0].textContent);
 
-// 1. Default sort is alphabetical A-Z.
+// Repository order matches the picker. Changing sections preserves filters.
+api.renderPresets(presets, profiles, allowances, null);
+assert.deepEqual(cardNames(), ['mid-ui', 'alpha-core', 'zeta-docs']);
+const picker = byId.get('repo-filter');
+assert.deepEqual(picker.childNodes.map(o => o.value), ['', 'sunholo-data/alpha-ui', 'sunholo-data/world', 'sunholo-data/zeta']);
+picker.value = 'sunholo-data/world';
+picker.trigger('change');
+assert.deepEqual(cardNames(), ['alpha-core']);
+const [reposButton, profilesButton] = byId.get('repo-views').children;
+profilesButton.trigger('click');
+assert.equal(byId.get('presets-view').hidden, true);
+assert.equal(byId.get('profiles-view').hidden, false);
+reposButton.trigger('click');
+assert.equal(reposButton.getAttribute('aria-pressed'), 'true');
+assert.equal(byId.get('presets-view').hidden, false);
+api.renderPresets(presets.slice(), profiles, allowances, null);
+assert.deepEqual(cardNames(), ['alpha-core']);
+picker.value = '';
+picker.trigger('change');
+
+// 1. Alphabetical A-Z.
+byId.get('preset-sort').value = 'alpha';
 api.renderPresets(presets, profiles, allowances, null);
 assert.deepEqual(cardNames(), ['alpha-core', 'mid-ui', 'zeta-docs']);
 
