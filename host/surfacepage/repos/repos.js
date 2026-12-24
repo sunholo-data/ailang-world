@@ -22,22 +22,46 @@
     });
   }
 
-  function updateRepoFilter(presets) {
-    const previous = repoFilterEl.value;
-    const counts = new Map();
-    for (const { repo } of presets) {
-      if (repo) counts.set(repo, (counts.get(repo) || 0) + 1);
+  function allowanceRank(preset, allowances) {
+    const allowance = allowances.get(preset.name);
+    return allowance ? (allowance.stale ? 0 : 1) : 2;
+  }
+
+  // Keep each repository together, ranked by its most urgent preset.
+  function summarizeRepos(presets, allowances) {
+    const repos = new Map();
+    for (const p of presets) {
+      const summary = repos.get(p.repo) || { count: 0, rank: 2, stale: 0 };
+      const rank = allowanceRank(p, allowances);
+      summary.count++;
+      summary.rank = Math.min(summary.rank, rank);
+      if (rank === 0) summary.stale++;
+      repos.set(p.repo, summary);
     }
+    return repos;
+  }
+
+  function compareRepos(repos, a, b) {
+    return repos.get(a).rank - repos.get(b).rank || cmpStr(a, b) ||
+      String(a).localeCompare(String(b));
+  }
+
+  function updateRepoFilter(presets, allowances) {
+    const previous = repoFilterEl.value;
+    const repos = summarizeRepos(presets, allowances);
+    const names = Array.from(repos.keys()).filter(Boolean);
     repoFilterEl.textContent = '';
-    const all = el('option', '', 'All repositories (' + counts.size + ')');
+    const all = el('option', '', 'All repositories (' + names.length + ')');
     all.value = '';
     repoFilterEl.appendChild(all);
-    for (const repo of Array.from(counts.keys()).sort(cmpStr)) {
-      const option = el('option', '', repo + ' (' + counts.get(repo) + ')');
+    for (const repo of names.sort((a, b) => compareRepos(repos, a, b))) {
+      const { count, rank, stale } = repos.get(repo);
+      const status = stale ? ' · ' + stale + ' stale' : rank === 1 ? ' · active' : '';
+      const option = el('option', '', repo + ' (' + count + ')' + status);
       option.value = repo;
       repoFilterEl.appendChild(option);
     }
-    repoFilterEl.value = counts.has(previous) ? previous : '';
+    repoFilterEl.value = repos.has(previous) ? previous : '';
   }
 
   function cmpStr(a, b) {
@@ -60,14 +84,14 @@
     const mode = sortMode || 'alpha';
     const list = Array.isArray(presets) ? presets.slice() : [];
     const byPreset = allowanceByPreset instanceof Map ? allowanceByPreset : new Map();
-    const statusRank = (p) => {
-      const al = byPreset.get(p && p.name);
-      if (al && al.stale) return 0;
-      if (al) return 1;
-      return 2;
-    };
+    const priority = mode === 'priority' ? summarizeRepos(list, byPreset) : null;
+    const statusRank = (p) => allowanceRank(p, byPreset);
     list.sort((a, b) => {
-      if (mode === 'status') {
+      if (priority) {
+        const diff = compareRepos(priority, a.repo, b.repo);
+        if (diff) return diff;
+      }
+      if (priority || mode === 'status') {
         const diff = statusRank(a) - statusRank(b);
         if (diff !== 0) return diff;
         return cmpStr(a && a.name, b && b.name);
@@ -301,7 +325,10 @@
       ? String(options.focusedPreset || '').trim()
       : focusedPreset;
 
-    if (!lastPresetsState || lastPresetsState.presets !== presets) updateRepoFilter(presets);
+    if (!lastPresetsState || lastPresetsState.presets !== presets ||
+        lastPresetsState.allowanceByPreset !== allowanceByPreset) {
+      updateRepoFilter(presets, allowanceByPreset);
+    }
     lastPresetsState = { presets, profileByName, allowanceByPreset, passkeyGroup };
     renderFocusBanner(highlightName);
 

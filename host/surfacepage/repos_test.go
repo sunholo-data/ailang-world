@@ -159,7 +159,7 @@ byId.get('repo-views').children = ['presets-view', 'profiles-view'].map((id) => 
   button.setAttribute('aria-controls', id);
   return button;
 });
-byId.get('preset-sort').value = 'repo';
+byId.get('preset-sort').value = 'priority';
 
 globalThis.Node = FakeNode;
 globalThis.document = {
@@ -304,7 +304,7 @@ func TestReposPageSortFilterAndPresetDeepLink(t *testing.T) {
 		`id="repo-filter"`,
 		`id="presets-view">`,
 		`id="profiles-view" hidden`,
-		`value="repo" selected`,
+		`value="priority" selected`,
 		`id="preset-sort"`,
 		`value="alpha"`,
 		`value="status"`,
@@ -338,11 +338,15 @@ const allowances = new Map([
 
 const cardNames = () => byId.get('presets').childNodes.map((c) => c.childNodes[0].childNodes[0].textContent);
 
-// Repository order matches the picker. Changing sections preserves filters.
-api.renderPresets(presets, profiles, allowances, null);
-assert.deepEqual(cardNames(), ['mid-ui', 'alpha-core', 'zeta-docs']);
+// Stale repositories lead, then active, then ungranted. Keep siblings together.
+const sibling = { ...presets[0], name: 'another-preset' };
+api.renderPresets([sibling, ...presets], profiles, allowances, null);
+assert.deepEqual(cardNames(), ['zeta-docs', 'another-preset', 'mid-ui', 'alpha-core']);
 const picker = byId.get('repo-filter');
-assert.deepEqual(picker.childNodes.map(o => o.value), ['', 'sunholo-data/alpha-ui', 'sunholo-data/world', 'sunholo-data/zeta']);
+assert.deepEqual(picker.childNodes.map(o => o.value), ['', 'sunholo-data/zeta', 'sunholo-data/alpha-ui', 'sunholo-data/world']);
+assert.equal(picker.childNodes[1].textContent, 'sunholo-data/zeta (2) · 1 stale');
+assert.equal(picker.childNodes[2].textContent, 'sunholo-data/alpha-ui (1) · active');
+api.renderPresets(presets, profiles, allowances, null);
 picker.value = 'sunholo-data/world';
 picker.trigger('change');
 assert.deepEqual(cardNames(), ['alpha-core']);

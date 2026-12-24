@@ -451,9 +451,10 @@
         </select>
         <input id="preset-filter" class="filter-input" type="search" placeholder="Search repo, preset, agent or profile" aria-label="Search repo, preset, agent or profile" autocomplete="off" spellcheck="false">
         <select id="preset-sort" class="sort-select" aria-label="Sort presets">
-          <option value="alpha">A–Z</option>
-          <option value="status">Stale &amp; Active first</option>
-          <option value="repo" selected>By repo</option>
+          <option value="priority" selected>By repo · stale allowances first</option>
+          <option value="repo">Repository A–Z</option>
+          <option value="alpha">Preset A–Z</option>
+          <option value="status">By preset · stale &amp; active first</option>
         </select>
       </div>
     </div>
