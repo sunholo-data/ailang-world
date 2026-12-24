@@ -36,13 +36,30 @@ type ProjectedTool struct {
 }
 
 // DraftProposal is returned instead of invoking upstream when a tool has
-// mode == "draft", ready to be surfaced in #review/<id> (Row 295).
+// mode == "draft", ready to be surfaced in #review/<id> (Row 295 / Row 273 S3).
 type DraftProposal struct {
 	Connector       string         `json:"connector"`
 	ConnectorDigest string         `json:"connector_sha256"`
 	Tool            string         `json:"tool"`
 	EffectiveArgs   map[string]any `json:"args_effective"`
 	EpisodeID       string         `json:"episode_id"`
+	DraftRef        string         `json:"draft_ref,omitempty"`
+	TitleSHA256     string         `json:"title_sha256,omitempty"`
+	BodySHA256      string         `json:"body_sha256,omitempty"`
+	CreatedAt       int64          `json:"created_at,omitempty"`
+	ExpiresAt       int64          `json:"expires_at,omitempty"`
+}
+
+// MessagesCallPreview summarizes a TransportAilangMessages call before budget
+// debit or runner dispatch so the daemon can persist a world/messages-call/v1
+// intent first (Row 273 Phase 3 S3).
+type MessagesCallPreview struct {
+	Connector       string
+	ConnectorDigest string
+	Tool            string
+	Mode            string
+	Scope           string
+	RequestSHA256   string
 }
 
 // CallRecord is the redacted provenance record of one connector invocation.
@@ -226,6 +243,57 @@ func (g *Gateway) matchingScopeLocked(connName, toolName, mode string) string {
 
 // ErrBudgetExhausted is returned when a connector scope's call budget reaches 0.
 var ErrBudgetExhausted = errors.New("connector: grant budget exhausted")
+
+// PreviewMessagesCall inspects a candidate connector call without mutating
+// budgets or running any subprocess. It returns ok=true only when connName is a
+// configured TransportAilangMessages connector.
+func (g *Gateway) PreviewMessagesCall(epCtx EpisodeContext, connName, toolName string, rawArgs map[string]any) (MessagesCallPreview, bool) {
+	g.mu.Lock()
+	cfg, ok := g.connectors[connName]
+	if !ok || cfg.Transport != TransportAilangMessages {
+		g.mu.Unlock()
+		return MessagesCallPreview{}, false
+	}
+	spec := cfg.Tools[toolName]
+	prefix := namedMessagesPrefix(cfg, toolName, spec.Mode)
+	var broadScope string
+	if prefix == "" {
+		broadScope = g.matchingScopeLocked(connName, toolName, spec.Mode)
+	}
+	g.mu.Unlock()
+
+	effectiveArgs, err := cfg.ResolveArgs(toolName, epCtx, rawArgs)
+	if err != nil {
+		effectiveArgs = make(map[string]any, len(rawArgs))
+		for k, v := range rawArgs {
+			effectiveArgs[k] = v
+		}
+	} else if prefix != "" && spec.Mode == ModeDraft && validateMessagesDraftFields(effectiveArgs) == nil {
+		effectiveArgs["from"] = SenderStamp(epCtx.EpisodeID)
+	}
+
+	reqJSON, err := json.Marshal(effectiveArgs)
+	if err != nil {
+		reqJSON = []byte("{}")
+	}
+	reqSum := sha256.Sum256(reqJSON)
+	reqHash := "sha256:" + hex.EncodeToString(reqSum[:])
+
+	scope := broadScope
+	if prefix != "" {
+		if inbox, ok := effectiveArgs["inbox"].(string); ok && inbox != "" {
+			scope = prefix + inbox
+		}
+	}
+	return MessagesCallPreview{
+		Connector:       cfg.Name,
+		ConnectorDigest: cfg.Digest,
+		Tool:            toolName,
+		Mode:            spec.Mode,
+		Scope:           scope,
+		RequestSHA256:   reqHash,
+	}, true
+}
 
 // Call enforces allowlist, grant, budget, pin_args (D-CONN-1 = A), blind secret
 // loading, and response redaction for a single connector tool invocation.
