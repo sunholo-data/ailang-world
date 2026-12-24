@@ -192,4 +192,32 @@ func TestDaemonMessagesUsesPinnedToolBinary(t *testing.T) {
 			t.Fatalf("empty archive path: record = %v, error = %v, calls = %d, want MessagesBinaryUnavailable and no run", rec, err, calls)
 		}
 	})
+	t.Run("config messages_bin overrides tool binary", func(t *testing.T) {
+		opsBin := filepath.Join(t.TempDir(), "ailang-ops")
+		for _, wsBin := range []string{bin, ""} {
+			dc := newDaemonConnectors("", &workspaceTools{bin: wsBin}, nil)
+			dc.store = newMessagesTestStore(t)
+			dc.configs = []*connector.Config{{
+				Name:           name,
+				Transport:      connector.TransportAilangMessages,
+				MessagesStore:  &connector.MessagesStore{Backend: "local"},
+				MessagesBinary: opsBin,
+				Tools:          map[string]connector.ToolSpec{"list_inboxes": {Mode: connector.ModeRead}},
+			}}
+			binding := &authority.SessionBinding{EpisodeID: "ep-ops-override", Caps: []broker.Capability{
+				{Effect: EffectMcpCall, Scope: "connector:" + name + ":read", Budget: 1},
+			}}
+			calls := 0
+			dc.gatewayFor(binding).SetMessagesRunner(func(_ context.Context, got string, args []string) (string, error) {
+				calls++
+				if got != opsBin || !slices.Equal(args, []string{"messages", "inboxes", "--json"}) {
+					t.Fatalf("runner binary = %q, want %q, args = %v", got, opsBin, args)
+				}
+				return "[]", nil
+			})
+			if rec, err := dc.Call(context.Background(), binding, name, "list_inboxes", nil); err != nil || rec == nil || rec.Response != "[]" || calls != 1 {
+				t.Fatalf("wsBin=%q: record = %v, error = %v, calls = %d", wsBin, rec, err, calls)
+			}
+		}
+	})
 }

@@ -58,6 +58,13 @@ type Config struct {
 	// (D-WORLD-148 = A). Unset loads, and every tool that opens the store refuses.
 	MessagesStore *MessagesStore `json:"messages_store,omitempty"`
 
+	// MessagesBinary optionally names an explicit absolute path to the binary
+	// implementing `messages` (e.g. `ailang-ops`) for the built-in
+	// ailang-messages connector. When set, it overrides the daemon's pinned
+	// `--tool-ailang-bin` so language-only AILANG v1.6.1+ pins stay decoupled
+	// from the private `ailang-ops` binary.
+	MessagesBinary string `json:"messages_bin,omitempty"`
+
 	// Repo optionally configures a default/pinned "owner/name" repository for
 	// built-in gh-triage connectors.
 	Repo string `json:"repo,omitempty"`
@@ -162,6 +169,14 @@ func ParseConfig(raw []byte) (*Config, error) {
 	}
 	if cfg.MessagesStore != nil && cfg.Transport != TransportAilangMessages {
 		return nil, fmt.Errorf("messages_store is only valid with transport %q", TransportAilangMessages)
+	}
+	if cfg.MessagesBinary != "" {
+		if cfg.Transport != TransportAilangMessages {
+			return nil, fmt.Errorf("messages_bin is only valid with transport %q", TransportAilangMessages)
+		}
+		if !filepath.IsAbs(cfg.MessagesBinary) {
+			return nil, fmt.Errorf("messages_bin %q must be an absolute path", cfg.MessagesBinary)
+		}
 	}
 	if (cfg.Repo != "" || len(cfg.AllowedRepos) > 0) && cfg.Transport != TransportGHTriage {
 		return nil, fmt.Errorf("repo/allowed_repos is only valid with transport %q", TransportGHTriage)

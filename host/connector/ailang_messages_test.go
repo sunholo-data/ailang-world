@@ -962,3 +962,100 @@ func TestPreviewMessagesCallMatchesEffectiveRequestAndLeavesBudgetsUntouched(t *
 		t.Fatalf("preview RequestSHA256 = %q, Call RequestSHA256 = %q", preview.RequestSHA256, rec.RequestSHA256)
 	}
 }
+
+func TestAilangMessagesBinaryConfigAndOverride(t *testing.T) {
+	const overrideBin = "/opt/ailang/ailang-ops"
+	const toolBin = "/opt/ailang/pinned/ailang"
+
+	t.Run("parse valid absolute messages_bin", func(t *testing.T) {
+		cfg, err := ParseConfig([]byte(`{
+			"schema": "world/connector/v1",
+			"name": "ailang-messages",
+			"transport": "ailang-messages",
+			"messages_store": {"backend": "local"},
+			"messages_bin": "` + overrideBin + `",
+			"tools": {"list_inboxes": {"mode": "read"}}
+		}`))
+		if err != nil {
+			t.Fatalf("ParseConfig: %v", err)
+		}
+		if cfg.MessagesBinary != overrideBin {
+			t.Fatalf("MessagesBinary = %q, want %q", cfg.MessagesBinary, overrideBin)
+		}
+	})
+
+	t.Run("reject relative messages_bin", func(t *testing.T) {
+		_, err := ParseConfig([]byte(`{
+			"schema": "world/connector/v1",
+			"name": "ailang-messages",
+			"transport": "ailang-messages",
+			"messages_store": {"backend": "local"},
+			"messages_bin": "bin/ailang-ops",
+			"tools": {"list_inboxes": {"mode": "read"}}
+		}`))
+		if err == nil || !strings.Contains(err.Error(), "messages_bin") || !strings.Contains(err.Error(), "absolute") {
+			t.Fatalf("err = %v, want absolute-path refusal for messages_bin", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name      string
+		transport string
+		extra     string
+	}{
+		{"gh-read", TransportGHRead, ""},
+		{"stdio", TransportStdio, `"command": ["/bin/false"],`},
+		{"http", TransportHTTP, `"url": "https://mcp.example.com/",`},
+	} {
+		t.Run("reject messages_bin on "+tc.name, func(t *testing.T) {
+			raw := fmt.Sprintf(`{
+				"schema": "world/connector/v1",
+				"name": "other",
+				"transport": %q,
+				%s
+				"messages_bin": %q,
+				"tools": {"list_issues": {"mode": "read"}}
+			}`, tc.transport, tc.extra, overrideBin)
+			if _, err := ParseConfig([]byte(raw)); err == nil || !strings.Contains(err.Error(), "messages_bin is only valid") {
+				t.Fatalf("transport %s: err = %v, want transport refusal", tc.transport, err)
+			}
+		})
+	}
+
+	t.Run("override takes precedence over gateway binary including empty", func(t *testing.T) {
+		for _, gwBin := range []string{toolBin, ""} {
+			cfg := messagesTestConfig(t)
+			cfg.MessagesBinary = overrideBin
+			gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + "read", Budget: 1})
+			gw.SetMessagesBinary(gwBin)
+			var gotBin string
+			gw.SetMessagesRunner(func(_ context.Context, bin string, _ []string) (string, error) {
+				gotBin = bin
+				return "[]", nil
+			})
+			rec, err := gw.Call(t.Context(), EpisodeContext{}, cfg.Name, "list_inboxes", nil)
+			if err != nil || rec == nil || rec.Response != "[]" {
+				t.Fatalf("gwBin=%q: record=%v err=%v", gwBin, rec, err)
+			}
+			if gotBin != overrideBin {
+				t.Fatalf("gwBin=%q: runner binary = %q, want %q", gwBin, gotBin, overrideBin)
+			}
+		}
+	})
+
+	t.Run("relative messages_bin bypassing ParseConfig is refused", func(t *testing.T) {
+		cfg := messagesTestConfig(t)
+		cfg.MessagesBinary = "relative/ailang-ops"
+		gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: messagesScopePrefix + "read", Budget: 1})
+		gw.SetMessagesBinary(toolBin)
+		called := false
+		gw.SetMessagesRunner(func(context.Context, string, []string) (string, error) {
+			called = true
+			return "[]", nil
+		})
+		rec, err := gw.Call(t.Context(), EpisodeContext{}, cfg.Name, "list_inboxes", nil)
+		if rec != nil || !errors.Is(err, MessagesBinaryUnavailable) || called {
+			t.Fatalf("record=%v err=%v called=%v, want MessagesBinaryUnavailable and no run", rec, err, called)
+		}
+	})
+}
