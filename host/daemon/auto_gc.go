@@ -150,8 +150,49 @@ func RunEpisodeGC(ctx context.Context, opts EpisodeGCOptions) EpisodeGCReport {
 		}
 	}
 
-	// 2. Scan exec-cache dir for orphaned startup probe caches (wep-*) and orphaned episode caches.
+	// 2. Scan exec-cache dir for orphaned startup probe caches (wep-*) and
+	// per-episode caches for non-active episodes.
 	if opts.ExecCacheDir != "" {
+		var (
+			credsOpened bool
+			credsRO     *store.Credentials
+			credsErr    error
+		)
+		defer func() {
+			if credsRO != nil {
+				_ = credsRO.Close()
+			}
+		}()
+		hasLiveSession := func(episode string) (bool, error) {
+			if !credsOpened {
+				credsOpened = true
+				canonical, err := store.CanonicalPath(opts.CredentialsPath)
+				if err != nil {
+					credsErr = err
+				} else {
+					credsRO, credsErr = store.OpenCredentialsReadOnlyContext(ctx, canonical)
+				}
+			}
+			if credsErr != nil {
+				return false, credsErr
+			}
+			rows, err := credsRO.ListEpisodeSessions(ctx, episode)
+			if err != nil {
+				return false, err
+			}
+			if err := ctx.Err(); err != nil {
+				return false, err
+			}
+			nowUnix := now.Unix()
+			for _, r := range rows {
+				if r.ExpiresAt > nowUnix {
+					return true, nil
+				}
+			}
+			return false, nil
+		}
+
+		cacheGrace := execCacheGracePeriod(opts.OlderThan)
 		if ents, err := os.ReadDir(opts.ExecCacheDir); err == nil {
 			for _, e := range ents {
 				if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
@@ -186,7 +227,25 @@ func RunEpisodeGC(ctx context.Context, opts EpisodeGCOptions) EpisodeGCReport {
 					continue
 				}
 				if opts.IsActive != nil && opts.IsActive(name) {
+					rep.Skipped = append(rep.Skipped, EpisodeGCItem{
+						Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: "active session",
+					})
 					continue
+				}
+				if opts.CredentialsPath != "" {
+					live, err := hasLiveSession(name)
+					if err != nil {
+						rep.Skipped = append(rep.Skipped, EpisodeGCItem{
+							Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: "live session lookup unavailable",
+						})
+						continue
+					}
+					if live {
+						rep.Skipped = append(rep.Skipped, EpisodeGCItem{
+							Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: "active session",
+						})
+						continue
+					}
 				}
 				wtExists := false
 				if opts.WorkspaceRoot != "" && !removedWorktrees[name] {
@@ -194,8 +253,21 @@ func RunEpisodeGC(ctx context.Context, opts EpisodeGCOptions) EpisodeGCReport {
 						wtExists = true
 					}
 				}
+				reason := "worktree absent"
 				if wtExists {
-					continue
+					if opts.CredentialsPath == "" {
+						rep.Skipped = append(rep.Skipped, EpisodeGCItem{
+							Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: "live session lookup unavailable",
+						})
+						continue
+					}
+					if age := now.Sub(info.ModTime()); age < cacheGrace {
+						rep.Skipped = append(rep.Skipped, EpisodeGCItem{
+							Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: fmt.Sprintf("recent exec-cache (%s < %s)", age.Round(time.Minute), cacheGrace),
+						})
+						continue
+					}
+					reason = "finished episode exec-cache"
 				}
 				if !opts.DryRun {
 					if err := os.RemoveAll(full); err != nil {
@@ -207,7 +279,7 @@ func RunEpisodeGC(ctx context.Context, opts EpisodeGCOptions) EpisodeGCReport {
 				}
 				rep.ReclaimedBytes += size
 				rep.Removed = append(rep.Removed, EpisodeGCItem{
-					Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: "worktree absent",
+					Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: reason,
 				})
 			}
 		}
@@ -216,6 +288,16 @@ func RunEpisodeGC(ctx context.Context, opts EpisodeGCOptions) EpisodeGCReport {
 	sort.Slice(rep.Removed, func(i, j int) bool { return rep.Removed[i].Path < rep.Removed[j].Path })
 	sort.Slice(rep.Skipped, func(i, j int) bool { return rep.Skipped[i].Path < rep.Skipped[j].Path })
 	return rep
+}
+
+func execCacheGracePeriod(olderThan time.Duration) time.Duration {
+	if olderThan <= 0 {
+		return 0
+	}
+	if olderThan < time.Hour {
+		return olderThan
+	}
+	return time.Hour
 }
 
 func collectEpisodeWorktree(ctx context.Context, opts EpisodeGCOptions, now time.Time, name, path string, scanned os.FileInfo) string {

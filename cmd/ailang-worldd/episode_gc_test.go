@@ -283,14 +283,14 @@ func TestEpisodeGCFailSafeAndReclaims(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &dryRep); err != nil {
 		t.Fatalf("decode dry-run: %v\n%s", err, out.String())
 	}
-	if !dryRep.DryRun || len(dryRep.Removed) != 4 || len(dryRep.Skipped) != 2 {
-		t.Fatalf("dry-run = %+v, want 4 removed (clean wt + 3 caches) and 2 skipped (dirty, unmerged)", dryRep)
+	if !dryRep.DryRun || len(dryRep.Removed) != 5 || len(dryRep.Skipped) != 2 {
+		t.Fatalf("dry-run = %+v, want 5 removed (clean wt + 4 caches) and 2 skipped (dirty, unmerged)", dryRep)
 	}
 	if _, err := os.Stat(cleanWT); err != nil {
 		t.Fatalf("dry-run deleted cleanWT: %v", err)
 	}
 
-	// Live run removes ep-clean + 3 caches, preserves ep-dirty, ep-unmerged, and dirtyCache.
+	// Live run removes ep-clean + 4 caches (including finished ep-dirty's exec-cache), preserves ep-dirty and ep-unmerged worktrees.
 	out.Reset()
 	errw.Reset()
 	code = run([]string{"episode", "gc", "--workspace-root", wsRoot, "--exec-cache-dir", cacheDir, "--json"}, &out, &errw)
@@ -315,7 +315,7 @@ func TestEpisodeGCFailSafeAndReclaims(t *testing.T) {
 	if _, err := os.Stat(cleanCache); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("cleanCache still exists")
 	}
-	if _, err := os.Stat(dirtyCache); err != nil {
-		t.Errorf("dirtyCache for surviving worktree was deleted: %v", err)
+	if _, err := os.Stat(dirtyCache); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dirtyCache for finished episode still exists after gc")
 	}
 }
