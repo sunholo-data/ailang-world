@@ -52,6 +52,15 @@ func (e serviceEnv) readOperatorCatalogue(c runnerConfig, src operatorStartSourc
 	if len(raw) > 16*approval.MaxOperatorActionBytes {
 		return []byte("{}")
 	}
+	if pol, err := e.readInstalledOnboardingPolicy(true); err == nil {
+		items[store.OperatorOnboardingCatalogueKey] = store.OperatorOnboardingCapability{
+			Kind:   approval.OnboardingProfilePropose,
+			Policy: pol.Digest,
+		}
+		if withOnb, err := json.Marshal(items); err == nil && len(withOnb) <= 16*approval.MaxOperatorActionBytes {
+			raw = withOnb
+		}
+	}
 	return raw
 }
 

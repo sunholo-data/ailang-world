@@ -522,6 +522,59 @@ func TestOnboardingClaim(t *testing.T) {
 			t.Fatalf("combined cases=%d accepted=%d, want 128 and 4", cases, accepted)
 		}
 	})
+	t.Run("catalogue", func(t *testing.T) {
+		cases, accepted := 0, 0
+		for _, kind := range []string{pp, pc} {
+			for _, capMode := range []string{"absent", "malformed", "wrongKind", "wrongPolicy", "valid"} {
+				refusedK := newConfirmCase(t, kind)
+				refusedK.confirm(t)
+				t.Cleanup(func() { _ = refusedK.w.Close(); _ = refusedK.c.Close() })
+				for _, ready := range []string{"start", "both", "finish", "none"} {
+					for _, age := range []int64{-1, 0, 9, 10} {
+						for _, compat := range []struct {
+							name string
+							edit []string
+						}{{"normal", nil}, {"protocol2", []string{"UPDATE operator_runner_state SET protocol = 2"}}, {"wrongBuild", []string{"UPDATE operator_runner_state SET build = 'other'"}}} {
+							okCase := kind == pp && (ready == "start" || ready == "both") && (age == 0 || age == 9) && compat.name == "normal" && capMode == "valid"
+							k := refusedK
+							if okCase {
+								k = newConfirmCase(t, kind)
+								k.confirm(t)
+							}
+							a, err := approval.DecodeOnboardingAction(k.row.Envelope.V)
+							if err != nil {
+								t.Fatal(err)
+							}
+							cats := map[string]string{
+								"absent": `{}`, "malformed": `{"_onboarding":"bad"}`,
+								"wrongKind":   `{"_onboarding":{"kind":"both","policy":"` + a.Policy + `"}}`,
+								"wrongPolicy": `{"_onboarding":{"kind":"profile-propose","policy":"sha256:` + strings.Repeat("0", 64) + `"}}`,
+								"valid":       `{"_onboarding":{"kind":"profile-propose","policy":"` + a.Policy + `"}}`,
+							}
+							k.exec(t, "DELETE FROM operator_runner_state")
+							if _, err := k.w.PutOperatorHeartbeat(k.ctx, OperatorHeartbeat{Owner: OperatorOwner{Nonce: "runner"}, Protocol: OperatorRunnerProtocol, Build: a.Service.Build, Readiness: ready, SeenAt: 1011 - age, Catalogue: []byte(cats[capMode])}); err != nil {
+								t.Fatal(err)
+							}
+							h, _ := k.w.OperatorHeartbeat(k.ctx)
+							k.exec(t, compat.edit...)
+							cases++
+							if okCase {
+								accepted++
+								k.claim(t, nil, k.cas(), h.Owner, 1011)
+								_ = k.w.Close()
+								_ = k.c.Close()
+							} else {
+								k.claim(t, ErrOperatorRunner, k.cas(), h.Owner, 1011)
+							}
+						}
+					}
+				}
+			}
+		}
+		if cases != 480 || accepted != 4 {
+			t.Fatalf("catalogue cases=%d accepted=%d, want 480 and 4", cases, accepted)
+		}
+	})
 	t.Run("claim", func(t *testing.T) {
 		for _, kind := range []string{pp, pc} {
 			t.Run(kind, func(t *testing.T) {

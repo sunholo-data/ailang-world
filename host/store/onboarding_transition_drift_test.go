@@ -199,6 +199,15 @@ func checkOnboardingWriters(t *testing.T, allowed map[[2]string]bool) {
 		{"onboarding_observe.go", normalize(`UPDATE onboarding_actions SET state = 'succeeded', owner = NULL, owner_generation = NULL,
 			terminal_at = ?, generation = generation + 1
 			WHERE id = ? AND state IN ('running','uncertain') AND generation = ? AND digest = ? AND owner = ? AND owner_generation = ?`), "succeeded", 45, []string{"running", "uncertain"}},
+		{"onboarding_failed.go", normalize(`UPDATE onboarding_actions SET state = 'failed', owner = NULL, owner_generation = NULL,
+			terminal_at = ?, generation = generation + 1
+			WHERE id = ? AND kind = ? AND state IN ('draft','claimed') AND generation = ? AND created_at <= ? AND expires_at > ?`), "failed", 40, []string{"claimed", "draft"}},
+		{"onboarding_expire.go", normalize(`UPDATE onboarding_actions SET state = 'expired', owner = NULL, owner_generation = NULL,
+			terminal_at = expires_at, generation = generation + 1
+			WHERE id = ? AND state = 'claimed' AND generation = ? AND expires_at <= ?`), "expired", 27, []string{"claimed"}},
+		{"onboarding_claimed_cancel.go", normalize(`UPDATE onboarding_actions SET state = 'cancelled', owner = NULL, owner_generation = NULL,
+			terminal_at = ?, generation = generation + 1
+			WHERE id = ? AND state = 'claimed' AND generation = ? AND created_at <= ? AND expires_at > ?`), "cancelled", 29, []string{"claimed"}},
 	}
 	effects := map[string]string{
 		"onboarding_reserve.go": normalize(`INSERT INTO onboarding_effects

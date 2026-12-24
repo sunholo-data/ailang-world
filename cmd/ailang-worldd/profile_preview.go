@@ -187,9 +187,14 @@ func previewGoProposal(c *previewCheck, repo, project string, g pinnedGo) ([]byt
 }
 
 func buildGoPreviewBytes(c *previewCheck, project string, g pinnedGo, rootVersion, gomod []byte) ([]byte, error) {
+	data, _, err := buildGoPreviewProfile(c, project, g, rootVersion, gomod)
+	return data, err
+}
+
+func buildGoPreviewProfile(c *previewCheck, project string, g pinnedGo, rootVersion, gomod []byte) ([]byte, *broker.ExecProfile, error) {
 	changed := func(f *goPreviewFacts) { f.toolSame = false }
 	if first, _, _ := strings.Cut(string(rootVersion), "\n"); strings.TrimSpace(first) != g.version {
-		return nil, c.refuse(changed, "GOROOT VERSION is %q, not --go-version %s", first, g.version)
+		return nil, nil, c.refuse(changed, "GOROOT VERSION is %q, not --go-version %s", first, g.version)
 	}
 	for _, line := range strings.Split(string(gomod), "\n") {
 		line, _, _ := strings.Cut(line, "//")
@@ -199,24 +204,24 @@ func buildGoPreviewBytes(c *previewCheck, project string, g pinnedGo, rootVersio
 		}
 		if f[0] == "toolchain" && (!version.IsValid(f[1]) || f[1] != g.version) ||
 			f[0] == "go" && (!version.IsValid("go"+f[1]) || version.Compare("go"+f[1], g.version) > 0) {
-			return nil, c.refuse(changed, "go.mod says %q; go would not run %s there", strings.TrimSpace(line), g.version)
+			return nil, nil, c.refuse(changed, "go.mod says %q; go would not run %s there", strings.TrimSpace(line), g.version)
 		}
 	}
-	found := []initDetected{{kind: initKindGo, dir: ".", markers: []string{"go.mod"}, commands: []string{"go-test", "go-vet", "gofmt-l"}}}
-	p, _, err := assembleProposal(project, ".", found, nil, func(initDetected) (initResolved, error) {
+	p, _, err := assembleProposal(project, ".", goRootDetected(), nil, func(initDetected) (initResolved, error) {
 		return goResolved(g.goroot, g.modcache, g.version, "pinned facts gave"), nil
 	})
 	var data []byte
+	var parsed *broker.ExecProfile
 	if err == nil {
-		data, _, err = proposalBytes(p)
+		data, parsed, err = proposalBytes(p)
 	}
 	if err != nil {
-		return nil, c.refuse(func(f *goPreviewFacts) { f.parses = false }, "%v", err)
+		return nil, nil, c.refuse(func(f *goPreviewFacts) { f.parses = false }, "%v", err)
 	}
 	if len(data) > previewReadCap {
-		return nil, c.refuse(func(f *goPreviewFacts) { f.outBytes = previewOverCap }, "the proposal is %d bytes, over %d", len(data), previewReadCap)
+		return nil, nil, c.refuse(func(f *goPreviewFacts) { f.outBytes = previewOverCap }, "the proposal is %d bytes, over %d", len(data), previewReadCap)
 	}
-	return data, nil
+	return data, parsed, nil
 }
 
 // previewRead reads a regular file without following a link (O_NOFOLLOW on the last

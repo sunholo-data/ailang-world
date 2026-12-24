@@ -343,3 +343,28 @@ tests [((true,true,1,true,true,true), ""), ((true,true,64,true,true,true), ""),
   else if chainLen < 1 || chainLen > 64 then "depth" else if not directoryOk then "entry"
   else if not exactCase then "case" else if not identityOk then "identity" else ""
 }
+
+-- S3c (design §§2.2–2.3, §4): mixed-runner readiness admits exact-kind or an explicit _onboarding profile capability.
+export func onboardingRunnerAdmits(exactReady: bool, ownerOk: bool, exactAvailable: bool,
+  startAvailable: bool, capValid: bool, actionKind: string, capKind: string, policyOk: bool) -> bool ! {}
+ensures { result == ((exactReady && ownerOk && exactAvailable)
+    || (not exactReady && ownerOk && startAvailable && capValid
+        && actionKind == "profile-propose" && capKind == "profile-propose" && policyOk))
+  && (not result || ownerOk)
+  && (exactReady || not result || (startAvailable && capValid && actionKind == "profile-propose" && capKind == "profile-propose" && policyOk)) }
+tests [((true,true,true,false,false,"profile-propose","",false), true),
+  ((true,true,true,false,false,"preset-create","",false), true),
+  ((true,false,true,true,true,"profile-propose","profile-propose",true), false),
+  ((true,true,false,true,true,"profile-propose","profile-propose",true), false),
+  ((false,true,false,true,true,"profile-propose","profile-propose",true), true),
+  ((false,false,false,true,true,"profile-propose","profile-propose",true), false),
+  ((false,true,false,false,true,"profile-propose","profile-propose",true), false),
+  ((false,true,false,true,false,"profile-propose","profile-propose",true), false),
+  ((false,true,false,true,true,"preset-create","profile-propose",true), false),
+  ((false,true,false,true,true,"profile-propose","preset-create",true), false),
+  ((false,true,false,true,true,"profile-propose","both",true), false),
+  ((false,true,false,true,true,"profile-propose","profile-propose",false), false)]
+{
+  if exactReady then ownerOk && exactAvailable
+  else ownerOk && startAvailable && capValid && actionKind == "profile-propose" && capKind == "profile-propose" && policyOk
+}
