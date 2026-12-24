@@ -647,6 +647,11 @@ func resolveInitGo(ctx context.Context, rootAbs string) (initResolved, error) {
 	return goResolved(filepath.Clean(goroot), filepath.Clean(modcache), version, "go env in the root gave"), nil
 }
 
+// goRootDetected returns the fixed S1/S3 Go root template shapes.
+func goRootDetected() []initDetected {
+	return []initDetected{{kind: initKindGo, dir: ".", markers: []string{"go.mod"}, commands: []string{"go-test", "go-vet", "gofmt-l"}}}
+}
+
 // goResolved is the Go toolchain's share of a proposal, from GOROOT, GOMODCACHE
 // and GOVERSION: go env's answer for init, the operator's pinned facts for the preview generator.
 func goResolved(goroot, modcache, version, source string) initResolved {
