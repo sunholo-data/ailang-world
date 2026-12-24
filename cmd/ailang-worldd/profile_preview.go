@@ -148,7 +148,6 @@ func runProfilePreview(args []string, stdout, stderr io.Writer) int {
 func previewGoProposal(c *previewCheck, repo, project string, g pinnedGo) ([]byte, error) {
 	invalid := func(f *goPreviewFacts) { f.argsValid = false }
 	unpinned := func(f *goPreviewFacts) { f.toolPinned = false }
-	changed := func(f *goPreviewFacts) { f.toolSame = false }
 	if !broker.ExecProjectOk(project) {
 		return nil, c.refuse(invalid, "--project %q is outside %s", project, broker.ExecProjectGrammar)
 	}
@@ -184,6 +183,11 @@ func previewGoProposal(c *previewCheck, repo, project string, g pinnedGo) ([]byt
 			return nil, c.refuse(func(f *goPreviewFacts) { f.otherMarkers = true }, "%s holds %s: preview proposes only a go.mod root", repo, m)
 		}
 	}
+	return buildGoPreviewBytes(c, project, g, rootVersion, gomod)
+}
+
+func buildGoPreviewBytes(c *previewCheck, project string, g pinnedGo, rootVersion, gomod []byte) ([]byte, error) {
+	changed := func(f *goPreviewFacts) { f.toolSame = false }
 	if first, _, _ := strings.Cut(string(rootVersion), "\n"); strings.TrimSpace(first) != g.version {
 		return nil, c.refuse(changed, "GOROOT VERSION is %q, not --go-version %s", first, g.version)
 	}
