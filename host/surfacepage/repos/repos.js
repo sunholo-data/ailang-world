@@ -10,6 +10,36 @@
   const presetSortEl = document.getElementById('preset-sort');
   const presetFocusBannerEl = document.getElementById('preset-focus-banner');
 
+  const repoFilterEl = document.getElementById('repo-filter');
+  const views = document.getElementById('repo-views');
+  for (const button of views.children) {
+    button.addEventListener('click', () => {
+      for (const choice of views.children) {
+        const selected = choice === button;
+        choice.setAttribute('aria-pressed', String(selected));
+        document.getElementById(choice.getAttribute('aria-controls')).hidden = !selected;
+      }
+    });
+  }
+
+  function updateRepoFilter(presets) {
+    const previous = repoFilterEl.value;
+    const counts = new Map();
+    for (const { repo } of presets) {
+      if (repo) counts.set(repo, (counts.get(repo) || 0) + 1);
+    }
+    repoFilterEl.textContent = '';
+    const all = el('option', '', 'All repositories (' + counts.size + ')');
+    all.value = '';
+    repoFilterEl.appendChild(all);
+    for (const repo of Array.from(counts.keys()).sort(cmpStr)) {
+      const option = el('option', '', repo + ' (' + counts.get(repo) + ')');
+      option.value = repo;
+      repoFilterEl.appendChild(option);
+    }
+    repoFilterEl.value = counts.has(previous) ? previous : '';
+  }
+
   function cmpStr(a, b) {
     return String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base' });
   }
@@ -271,6 +301,7 @@
       ? String(options.focusedPreset || '').trim()
       : focusedPreset;
 
+    if (!lastPresetsState || lastPresetsState.presets !== presets) updateRepoFilter(presets);
     lastPresetsState = { presets, profileByName, allowanceByPreset, passkeyGroup };
     renderFocusBanner(highlightName);
 
@@ -279,7 +310,9 @@
       presetsEl.appendChild(el('div', 'status', 'No presets configured. Run ailang-worldd preset init ...'));
       return;
     }
-    const visible = sortPresets(filterPresets(presets, filterQuery), allowanceByPreset, sortMode);
+    const repo = repoFilterEl.value;
+    const scoped = repo ? presets.filter((p) => p.repo === repo) : presets;
+    const visible = sortPresets(filterPresets(scoped, filterQuery), allowanceByPreset, sortMode);
     if (!visible.length) {
       presetsEl.appendChild(el('div', 'status', 'No presets match "' + filterQuery.trim() + '".'));
       return;
@@ -823,6 +856,7 @@
     );
   }
 
+  repoFilterEl.addEventListener('change', rerenderLastPresets);
   if (presetFilterEl) presetFilterEl.addEventListener('input', rerenderLastPresets);
   if (presetSortEl) presetSortEl.addEventListener('change', rerenderLastPresets);
   if (refreshBtn) refreshBtn.addEventListener('click', load);
