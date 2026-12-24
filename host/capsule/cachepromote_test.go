@@ -3,7 +3,8 @@ package capsule
 // Row 153 r2 (judge N5): only a SUCCESSFUL cold run is promoted to a template.
 // The interpreter is a shell fake that writes compile/manifest.json under
 // AILANG_CACHE_DIR (as the real one does) and then exits with a chosen code,
-// so the only variable between the two arms is the run's exit status.
+// so the only variables between the arms are the run's exit status and whether it
+// says that it could not store all it compiled.
 
 import (
 	"context"
@@ -14,13 +15,14 @@ import (
 	"time"
 )
 
-func cacheWritingInterpreter(t *testing.T, exit int) archivedFixture {
+func cacheWritingInterpreter(t *testing.T, exit int, stderr string) archivedFixture {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "cache-writer-"+strconv.Itoa(exit))
 	script := "#!/bin/sh\n" +
 		"if [ \"$1\" = \"--version\" ]; then echo 'CACHE-WRITER v1'; exit 0; fi\n" +
 		"mkdir -p \"$AILANG_CACHE_DIR/compile\" && printf '{}' > \"$AILANG_CACHE_DIR/compile/manifest.json\"\n" +
 		"echo '\"ok\"'\n" +
+		"echo '" + stderr + "' >&2\n" +
 		"exit " + strconv.Itoa(exit) + "\n"
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -33,13 +35,15 @@ func TestFailedColdRunIsNotPromoted(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		exit     int
+		stderr   string
 		wantTmpl bool
 	}{
-		{"success promotes (control: the fake does write a manifest)", 0, true},
-		{"failure does not promote", 3, false},
+		{"success promotes (control: the fake does write a cache)", 0, "", true},
+		{"failure does not promote", 3, "", false},
+		{"an incomplete cache does not promote", 0, "CACHE_WRITE_FAILED module=m stage=publication", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fx := cacheWritingInterpreter(t, tc.exit)
+			fx := cacheWritingInterpreter(t, tc.exit, tc.stderr)
 			runner := New(fx.archive, Config{Log: &syncBuf{}})
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()

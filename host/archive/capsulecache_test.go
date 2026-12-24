@@ -192,10 +192,10 @@ func TestCopyCacheTreeRefusesSymlinks(t *testing.T) {
 	noTemplateTmp(t, a)
 }
 
-// Judge N6 (OWN-7): a template counts as ready only if compile/manifest.json
-// exists as a regular file; a bare directory (or one without the manifest) is
-// not a template.
-func TestCapsuleTemplateReadyNeedsTheManifest(t *testing.T) {
+// Judge N6 (OWN-7): a template counts as ready only if compile/ holds a regular
+// file; empty directories are not a template. Both of AILANG's layouts count:
+// one with compile/manifest.json (up to v1.6.2) and the later one without.
+func TestCapsuleTemplateReadyNeedsCompiledOutput(t *testing.T) {
 	a, interp, source := templateFixture(t)
 	if a.CapsuleTemplateReady(interp, source) {
 		t.Fatal("ready with no template directory")
@@ -205,21 +205,27 @@ func TestCapsuleTemplateReadyNeedsTheManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a.CapsuleTemplateReady(interp, source) {
-		t.Fatal("ready for a directory without compile/manifest.json")
+		t.Fatal("ready for empty directories")
 	}
-	if err := os.Mkdir(filepath.Join(dir, "compile", "manifest.json"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "stray"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if a.CapsuleTemplateReady(interp, source) {
-		t.Fatal("ready when manifest.json is a directory")
+		t.Fatal("ready with a file outside compile/ only")
 	}
-	if err := os.Remove(filepath.Join(dir, "compile", "manifest.json")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "compile", "manifest.json"), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if !a.CapsuleTemplateReady(interp, source) {
-		t.Fatal("not ready with a regular compile/manifest.json")
+	for _, rel := range []string{"compile/manifest.json", "compile/v22/0a1b/artifacts.json"} {
+		file := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if !a.CapsuleTemplateReady(interp, source) {
+			t.Fatalf("not ready with %s", rel)
+		}
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

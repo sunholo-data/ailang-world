@@ -8,8 +8,13 @@ package archive
 // AILANG_CACHE_DIR; `check` at the capsule's own staging path populates it. So
 // publication builds one template per (interpreter, source) pair, stored under
 // the archive root, and every capsule run starts from a COPY of it (never the
-// template itself: the interpreter rewrites manifest.json on a warm run, and a
+// template itself: the interpreter writes to its cache on a warm run too, and a
 // shared directory would let one run corrupt the next).
+//
+// The layout below compile/ is AILANG's own and changes between releases (up to
+// v1.6.2 it has a manifest.json, later ones do not). So World looks only at
+// whether the interpreter wrote anything there, and at the warning it prints
+// when it could not write all of it.
 //
 // This file is file I/O only (no exec.Command*): the subprocess-site gate in
 // host/broker maps every exec site to a driver, and the one that builds a
@@ -41,8 +46,33 @@ const CacheDirEnv = "AILANG_CACHE_DIR"
 const (
 	capsuleCacheDir = "capsule-cache"
 	tmpPrefix       = ".tmp-"
-	manifestRel     = "compile/manifest.json"
+	compiledDir     = "compile"
 )
+
+// cacheWriteWarning is what the interpreter prints, and then succeeds, when it
+// could not store a compiled module: its cache is then incomplete.
+const cacheWriteWarning = "CACHE_WRITE_FAILED"
+
+// CacheIncomplete reports whether the interpreter's output says that it could
+// not store everything it compiled.
+func CacheIncomplete(output string) bool { return strings.Contains(output, cacheWriteWarning) }
+
+// hasCompiledOutput reports whether an interpreter wrote compiled modules under
+// cacheDir: at least one regular file below compile/.
+func hasCompiledOutput(cacheDir string) bool {
+	found := false
+	_ = filepath.WalkDir(filepath.Join(cacheDir, compiledDir), func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type().IsRegular() {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found
+}
 
 // renameDir is the promotion seam: tests substitute a rename that fails with
 // EXDEV across directories.
@@ -77,12 +107,10 @@ func (a *Archive) CapsuleTemplateDir(interpreter hashref.HashRef, source []byte)
 	return filepath.Join(a.CapsuleCacheRoot(), interpreter.Digest(), hashref.SumSHA256(source).Digest())
 }
 
-// CapsuleTemplateReady reports whether the template exists and is complete: a
-// promoted template always holds compile/manifest.json, written last by the
-// interpreter and renamed into place whole.
+// CapsuleTemplateReady reports whether the template exists: a promoted template
+// always holds compiled output, and was renamed into place whole.
 func (a *Archive) CapsuleTemplateReady(interpreter hashref.HashRef, source []byte) bool {
-	info, err := os.Stat(filepath.Join(a.CapsuleTemplateDir(interpreter, source), filepath.FromSlash(manifestRel)))
-	return err == nil && info.Mode().IsRegular()
+	return hasCompiledOutput(a.CapsuleTemplateDir(interpreter, source))
 }
 
 // NewCapsuleTemplateTmp makes a fresh private directory inside capsule-cache/,
@@ -125,13 +153,13 @@ func isRacer(err error) bool {
 // PromoteCopy turns a finished cold run's cache directory into a template: it
 // copies runCacheDir into a fresh tmp INSIDE capsule-cache/ (the run's root may
 // be on another filesystem, where a rename would fail with EXDEV) and promotes
-// that. A run directory without compile/manifest.json is not a template.
+// that. A run directory without compiled output is not a template.
 func (a *Archive) PromoteCopy(runCacheDir string, interpreter hashref.HashRef, source []byte) error {
 	build := func(reason string, err error) error {
 		return &TemplateBuildError{Interpreter: interpreter, Source: hashref.SumSHA256(source), Reason: reason, Err: err}
 	}
-	if info, err := os.Stat(filepath.Join(runCacheDir, filepath.FromSlash(manifestRel))); err != nil || !info.Mode().IsRegular() {
-		return build("run left no compile/manifest.json", err)
+	if !hasCompiledOutput(runCacheDir) {
+		return build("run left no compiled output", nil)
 	}
 	tmp, err := a.NewCapsuleTemplateTmp()
 	if err != nil {

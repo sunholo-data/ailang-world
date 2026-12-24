@@ -65,8 +65,8 @@ type CheckResult struct {
 // pointed at a private cache directory (AILANG_CACHE_DIR, appended last so an
 // ambient value cannot win), and on success that directory is promoted to the
 // (interpreter, source) template every capsule run copies. A pass that wrote
-// no compile/manifest.json (an interpreter that ignores the variable, a full
-// disk) is a *TemplateBuildError: publishing a transition that would run cold
+// no compiled output, or says that it could not store all of it (an interpreter
+// that ignores the variable, a full disk) is a *TemplateBuildError: publishing a transition that would run cold
 // forever is refused rather than silently accepted.
 func (a *Archive) CheckSource(ctx context.Context, interpreter hashref.HashRef, source []byte) (CheckResult, error) {
 	execPath, err := a.Resolve(interpreter)
@@ -117,10 +117,11 @@ func (a *Archive) CheckSource(ctx context.Context, interpreter hashref.HashRef, 
 		}
 		return CheckResult{Output: output, Passed: false}, nil
 	}
-	passed := CheckResult{Output: outputHead(stdout.String() + stderr.String()), Passed: true}
-	if info, err := os.Stat(filepath.Join(tmp, filepath.FromSlash(manifestRel))); err != nil || !info.Mode().IsRegular() {
+	output := stdout.String() + stderr.String()
+	passed := CheckResult{Output: outputHead(output), Passed: true}
+	if CacheIncomplete(output) || !hasCompiledOutput(tmp) {
 		return passed, &TemplateBuildError{Interpreter: interpreter, Source: hashref.SumSHA256(source),
-			Reason: "check passed but wrote no compile/manifest.json"}
+			Reason: "check passed but did not store what it compiled"}
 	}
 	if err := a.PromoteTemplate(tmp, interpreter, source); err != nil {
 		return passed, err

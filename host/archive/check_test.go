@@ -2,6 +2,7 @@ package archive
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -68,6 +69,32 @@ func TestCheckSourceReportsTheArchivedInterpretersVerdict(t *testing.T) {
 	}
 	if _, err := a.CheckSource(context.Background(), hashref.SumSHA256([]byte("never archived")), source); err == nil {
 		t.Fatal("an interpreter that is not archived must be an error, never a verdict")
+	}
+}
+
+// A check that passes but could not store all it compiled builds no template: a
+// partial cache would make every run of that source compile again.
+func TestCheckSourceRefusesAnIncompleteCache(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "check-fake-partial")
+	script := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"--version\" ]; then echo 'CHECK-FAKE v1'; exit 0; fi\n" +
+		writeCacheManifestSh + "echo 'CACHE_WRITE_FAILED module=m stage=publication' >&2\n"
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := New(storeDBPath(t))
+	ref, err := a.Archive(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := []byte("module m\n")
+	res, err := a.CheckSource(context.Background(), ref, source)
+	var build *TemplateBuildError
+	if !res.Passed || !errors.As(err, &build) {
+		t.Fatalf("CheckSource = (%+v, %v), want a pass with a *TemplateBuildError", res, err)
+	}
+	if a.CapsuleTemplateReady(ref, source) {
+		t.Fatal("a template was promoted from an incomplete cache")
 	}
 }
 

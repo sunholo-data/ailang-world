@@ -239,7 +239,7 @@ func (r *Runner) RunContext(parent context.Context, entry Entry) (Result, error)
 	// (host/archive/check.go): a source's module header need not name the
 	// fixed staging path, so what publication checked is what runs.
 	// AILANG_CACHE_DIR is the run's private copy of the compile-cache template
-	// (never the template itself: a warm run rewrites manifest.json).
+	// (never the template itself: a warm run writes to its cache too).
 	cmd.Env = []string{"AILANG_FS_SANDBOX=" + root, "AILANG_RELAX_MODULES=1", archive.CacheDirEnv + "=" + cacheDir}
 	// Same correction as host/broker's runBounded: kill the whole process group,
 	// or a forked grandchild keeps the inherited pipes open and outlives F5/F6.
@@ -287,7 +287,7 @@ func (r *Runner) RunContext(parent context.Context, entry Entry) (Result, error)
 	if runErr != nil {
 		return res, &ExecError{Path: execPath, Stderr: res.Stderr, Err: runErr}
 	}
-	if cold {
+	if cold && !archive.CacheIncomplete(string(res.Stderr)) {
 		r.promoteCold(cacheDir, entry.Interpreter, entry.Source)
 	}
 	return res, nil
