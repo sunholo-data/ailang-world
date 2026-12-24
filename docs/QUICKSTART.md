@@ -744,7 +744,7 @@ passes, asking for a message that does not exist (for `local`,
 set `AILANG_STORAGE_MESSAGING=local` and leave the project out):
 
 ```bash
-export TOOL=$HOME/.pinned-ailang-tools/v1.5.0/ailang
+export TOOL=$HOME/.pinned-ailang-tools/v1.6.1/ailang
 env -i PATH="$PATH" HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" \
   AILANG_STORAGE_MESSAGING=gcp AILANG_MESSAGES_PROJECT=YOUR-PROJECT-ID \
   "$TOOL" messages read --peek --json msg_doesnotexist 2>/tmp/qs-messages.err >/dev/null
@@ -1453,7 +1453,7 @@ protected: not checked — <error>
 protected: none declared
 ```
 
-On the v1.5.0 tool pin (as since v0.54.15; re-run by its compatibility gate), `ailang-write` and `ailang-edit` refuse symlink and hard-link
+On the v1.6.1 tool pin (as since v0.54.15; re-run by its compatibility gate), `ailang-write` and `ailang-edit` refuse symlink and hard-link
 aliases upstream. They refuse any multiply-linked file, even unprotected ones.
 World's own alias pre-check is not built. `ailang-run` FS aliases are unmeasured on this pin;
 a write through one is detected at the next exec call. An episode can end without that call.

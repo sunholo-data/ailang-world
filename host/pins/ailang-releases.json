@@ -1,6 +1,6 @@
 {
   "schema": "world/ailang-releases/v1",
-  "note": "Single source of truth for the AILANG releases World uses (row 139 D1, design_docs/planned/w-interpreter-epoch-upgrade-path.md). host/pins embeds a byte-identical copy (go:embed cannot reach the repo root); TestEmbeddedManifestMatchesCanonical fails on drift. Every digest was copied from a measured site that already existed in the repo, never invented: the four per-platform rows from cmd/ailang-worldd/pins.go (row 138 M3, 2026-10-03), whose v0.41.0 binary digests are the same values scripts/verify_world_package.sh pins. Releases holding only the observed role carry no assets: no digest for them is recorded anywhere in the repo. Roles interpreter, proof, frozen-compiler, gate-primary and tool are exclusive (exactly one release each); observed and retired may be held by many. retired is history: a release that held a binary role and was superseded keeps its row, its since/evidence and its assets (stores still archive and replay it), may not also hold an exclusive role, and still explains its literals to the release-literal scan. The v0.54.15 row's digests were measured by the operator from the published GitHub release and checked against its .sha256 files (row 139 D7, tool half, 2026-10-17). The v0.64.1 row's digests were measured from the published GitHub release and checked against its .sha256 files (row 275 S2, 2026-11-29). The v1.0.0 row's digests were measured from the published GitHub release and checked against its SHA256SUMS and .sha256 files (attended 2026-12-14). The v1.5.0 row's digests were measured from the published GitHub release and checked against its SHA256SUMS and .sha256 files (2026-12-23).",
+  "note": "Single source of truth for the AILANG releases World uses (row 139 D1, design_docs/planned/w-interpreter-epoch-upgrade-path.md). host/pins embeds a byte-identical copy (go:embed cannot reach the repo root); TestEmbeddedManifestMatchesCanonical fails on drift. Every digest was copied from a measured site that already existed in the repo, never invented: the four per-platform rows from cmd/ailang-worldd/pins.go (row 138 M3, 2026-10-03), whose v0.41.0 binary digests are the same values scripts/verify_world_package.sh pins. Releases holding only the observed role carry no assets: no digest for them is recorded anywhere in the repo. Roles interpreter, proof, frozen-compiler, gate-primary and tool are exclusive (exactly one release each); observed and retired may be held by many. retired is history: a release that held a binary role and was superseded keeps its row, its since/evidence and its assets (stores still archive and replay it), may not also hold an exclusive role, and still explains its literals to the release-literal scan. The v0.54.15 row's digests were measured by the operator from the published GitHub release and checked against its .sha256 files (row 139 D7, tool half, 2026-10-17). The v0.64.1 row's digests were measured from the published GitHub release and checked against its .sha256 files (row 275 S2, 2026-11-29). The v1.0.0 row's digests were measured from the published GitHub release and checked against its SHA256SUMS and .sha256 files (attended 2026-12-14). The v1.5.0 row's digests were measured from the published GitHub release and checked against its SHA256SUMS and .sha256 files (2026-12-23). The v1.6.1 row's digests were measured from the published GitHub release and checked against its SHA256SUMS (2026-12-24).",
   "platforms": ["darwin/arm64", "linux/amd64"],
   "releases": [
     {
@@ -25,16 +25,37 @@
       }
     },
     {
+      "release": "v1.6.1",
+      "version": "AILANG v1.6.1",
+      "commit": "f294d09",
+      "roles": [
+        {"role": "interpreter", "since": "2026-12-24", "evidence": "upgraded all five roles from v1.5.0 to v1.6.1 (2026-12-24): serve --ailang-bin; installed by ailang-worldd setup; digests verified against published v1.6.1 SHA256SUMS (paired with sunholo-data/ailang-ops v1.6.1)"},
+        {"role": "proof", "since": "2026-12-24", "evidence": "2026-12-24: demo proof checker (cmd/ailang-worldd/demo_proof.go); required world/ identities verify on v1.6.1"},
+        {"role": "frozen-compiler", "since": "2026-12-24", "evidence": "2026-12-24: world/core@0.1.4 re-projected on v1.6.1 reproduces contentHash, interfaceHash, interfaceHashV2, tarballSHA256 and tarballBytes byte for byte (only compilerVersion moved)"},
+        {"role": "gate-primary", "since": "2026-12-24", "evidence": "2026-12-24: verify_ail.sh (Z3 proofs, inline tests, world/core nine-step gate) passes cleanly on v1.6.1; CI AILANG_BIN and WORLD_PKG_AILANG_BIN"},
+        {"role": "observed", "since": "2026-12-24", "evidence": "published v1.6.1 release (commit f294d09); listed in scripts/testdata/ailang_release_observed.txt"},
+        {"role": "tool", "since": "2026-12-24", "evidence": "2026-12-24: workspace tool binary moved to v1.6.1 alongside interpreter/proof/frozen-compiler/gate-primary; digests verified against published SHA256SUMS"}
+      ],
+      "assets": {
+        "darwin/arm64": {
+          "asset": "darwin.arm64.ailang.tar.gz",
+          "tarball_sha256": "97e050fea831ecf9a1059c37502d47999ba752fd27128dbe4cc78959c7a43076",
+          "binary_sha256": "5ad9bb506e7dc039771781b5fee0266c0102e904d6198af8f90e6305943eb1a3"
+        },
+        "linux/amd64": {
+          "asset": "linux.x64.ailang.tar.gz",
+          "tarball_sha256": "496a29870d6bf90875ee5dd8dfe692bd85c14180d669614b1f06402ea5bbfdd5",
+          "binary_sha256": "b8182856365ec5b7dd1bf18456db60050c9a58159b064e37c74ff6818a997a5e"
+        }
+      }
+    },
+    {
       "release": "v1.5.0",
       "version": "AILANG v1.5.0",
       "commit": "7e86a51",
       "roles": [
-        {"role": "interpreter", "since": "2026-12-23", "evidence": "upgraded all five roles from v1.0.0 to v1.5.0 (2026-12-23): serve --ailang-bin; installed by ailang-worldd setup; digests verified against published v1.5.0 SHA256SUMS and per-asset .sha256"},
-        {"role": "proof", "since": "2026-12-23", "evidence": "2026-12-23: demo proof checker (cmd/ailang-worldd/demo_proof.go); required world/ identities verify on v1.5.0"},
-        {"role": "frozen-compiler", "since": "2026-12-23", "evidence": "2026-12-23: world/core@0.1.4 re-projected on v1.5.0 reproduces contentHash, interfaceHash, interfaceHashV2, tarballSHA256 and tarballBytes byte for byte (only compilerVersion moved)"},
-        {"role": "gate-primary", "since": "2026-12-23", "evidence": "2026-12-23: verify_ail.sh (Z3 proofs, inline tests, world/core nine-step gate) passes cleanly on v1.5.0; CI AILANG_BIN and WORLD_PKG_AILANG_BIN"},
-        {"role": "observed", "since": "2026-12-23", "evidence": "published v1.5.0 release (commit 7e86a51); listed in scripts/testdata/ailang_release_observed.txt"},
-        {"role": "tool", "since": "2026-12-23", "evidence": "2026-12-23: workspace tool binary moved to v1.5.0 alongside interpreter/proof/frozen-compiler/gate-primary; digests verified against published SHA256SUMS"}
+        {"role": "retired", "since": "2026-12-24", "evidence": "held all five roles (interpreter, proof, frozen-compiler, gate-primary, tool) from 2026-12-23 (#1208) until moving to v1.6.1 (2026-12-24); kept for history: stores archive it and replay resolves it by digest"},
+        {"role": "observed", "since": "2026-12-23", "evidence": "published v1.5.0 release (commit 7e86a51); listed in scripts/testdata/ailang_release_observed.txt"}
       ],
       "assets": {
         "darwin/arm64": {

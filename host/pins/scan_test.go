@@ -149,9 +149,9 @@ type site struct {
 // EXACTLY these counts, so a new literal in an explained file reds too.
 var allowedSites = map[string][]site{
 	".github/workflows/ci.yml": {
-		{role: RoleFrozenCompiler, n: 4, why: "the WORLD_PKG_AILANG_BIN install (world-package leg): step name, download URL, version assert and its error"},
-		{role: RoleGatePrimary, n: 8, why: "the AILANG_BIN installs in go-verify and go-race-verify (row 181): per job step name, download URL, version assert and its error"},
-		{role: RoleTool, n: 5, why: "the floor grader's tool-binary install: step name, URL, install dir, version assert and its error"},
+		{role: RoleFrozenCompiler, n: 5, why: "the WORLD_PKG_AILANG_BIN install (world-package leg): step name, ailang + ailang-ops download URLs, version assert and its error"},
+		{role: RoleGatePrimary, n: 10, why: "the AILANG_BIN installs in go-verify and go-race-verify (row 181): per job step name, ailang + ailang-ops download URLs, version assert and its error"},
+		{role: RoleTool, n: 6, why: "the floor grader's tool-binary install: step name, ailang + ailang-ops URLs, install dir, version assert and its error"},
 	},
 	"scripts/verify_world_package.sh": {
 		{role: RoleFrozenCompiler, n: 2, why: "step 9 compiler version assert and its error message"},

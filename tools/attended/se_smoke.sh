@@ -43,16 +43,16 @@
 #   tools/attended/se_smoke.sh clean     stop + delete the scratch state
 #
 # Paths (override by env): SE_BASE (default ~/.ailang/se-smoke), SE_EPISODE
-# (ep1), SE_PORT (7644), PIN (~/.pinned-ailang/v1.5.0/ailang, v1.5.0), TOOL
-# (~/.pinned-ailang-tools/v1.5.0/ailang), SE_EXAMPLES (~/.ailang/examples).
+# (ep1), SE_PORT (7644), PIN (~/.pinned-ailang/v1.6.1/ailang, v1.6.1), TOOL
+# (~/.pinned-ailang-tools/v1.6.1/ailang), SE_EXAMPLES (~/.ailang/examples).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SE_BASE="${SE_BASE:-$HOME/.ailang/se-smoke}"
 EP="${SE_EPISODE:-ep1}"
 PORT="${SE_PORT:-7644}"
-PIN="${PIN:-$HOME/.pinned-ailang/v1.5.0/ailang}"
-TOOL="${TOOL:-$HOME/.pinned-ailang-tools/v1.5.0/ailang}"
+PIN="${PIN:-$HOME/.pinned-ailang/v1.6.1/ailang}"
+TOOL="${TOOL:-$HOME/.pinned-ailang-tools/v1.6.1/ailang}"
 EXAMPLES="${SE_EXAMPLES:-$HOME/.ailang/examples}"
 
 BIN="$SE_BASE/bin"
@@ -77,9 +77,9 @@ need_pin_and_tool() {
   [ -x "$TOOL" ] || die "TOOL not executable: $TOOL"
   local pv tv
   pv="$("$PIN" --version)"; tv="$("$TOOL" --version)"
-  case "${pv%%$'\n'*}" in 'AILANG v1.5.0') ;; *) die "PIN is not AILANG v1.5.0: $PIN" ;; esac
-  case "${tv%%$'\n'*}" in 'AILANG v1.5.0') ;; *) die "TOOL is not AILANG v1.5.0: $TOOL" ;; esac
-  ok "PIN v1.5.0, TOOL v1.5.0"
+  case "${pv%%$'\n'*}" in 'AILANG v1.6.1') ;; *) die "PIN is not AILANG v1.6.1: $PIN" ;; esac
+  case "${tv%%$'\n'*}" in 'AILANG v1.6.1') ;; *) die "TOOL is not AILANG v1.6.1: $TOOL" ;; esac
+  ok "PIN v1.6.1, TOOL v1.6.1"
 }
 
 daemon_running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
