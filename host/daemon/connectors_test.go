@@ -159,6 +159,7 @@ func TestDaemonMessagesUsesPinnedToolBinary(t *testing.T) {
 	for _, tc := range []struct{ name, bin string }{{"absolute", bin}, {"relative", relative}} {
 		t.Run(tc.name, func(t *testing.T) {
 			dc := newDaemonConnectors("", &workspaceTools{bin: tc.bin}, nil)
+			dc.store = newMessagesTestStore(t)
 			dc.configs = []*connector.Config{{Name: name, Transport: connector.TransportAilangMessages, MessagesStore: &connector.MessagesStore{Backend: "local"},
 				Tools: map[string]connector.ToolSpec{"list_inboxes": {Mode: connector.ModeRead}}}}
 			binding := &authority.SessionBinding{EpisodeID: "ep-pin", Caps: []broker.Capability{
@@ -179,6 +180,7 @@ func TestDaemonMessagesUsesPinnedToolBinary(t *testing.T) {
 	}
 	t.Run("empty", func(t *testing.T) { // filepath.Abs("") is the CWD, so the daemon must not hand it over
 		dc := newDaemonConnectors("", &workspaceTools{}, nil)
+		dc.store = newMessagesTestStore(t)
 		dc.configs = []*connector.Config{{Name: name, Transport: connector.TransportAilangMessages, MessagesStore: &connector.MessagesStore{Backend: "local"},
 			Tools: map[string]connector.ToolSpec{"list_inboxes": {Mode: connector.ModeRead}}}}
 		binding := &authority.SessionBinding{EpisodeID: "ep-pin-empty", Caps: []broker.Capability{

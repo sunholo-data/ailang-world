@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/connector"
@@ -23,9 +24,12 @@ const EffectMcpCall = "Mcp.Call"
 // daemonConnectors loads pinned world/connector/v1 configs from ConnectorsDir
 // at daemon startup and implements projection.ConnectorProvider per session.
 type daemonConnectors struct {
-	configs   []*connector.Config
-	workspace *workspaceTools
-	errLog    io.Writer
+	configs      []*connector.Config
+	workspace    *workspaceTools
+	store        messagesLedgerStore
+	commitBudget time.Duration
+	now          func() int64
+	errLog       io.Writer
 
 	mu       sync.Mutex
 	gateways map[string]*connector.Gateway
@@ -168,6 +172,9 @@ func (dc *daemonConnectors) Call(ctx context.Context, binding *authority.Session
 		return nil, fmt.Errorf("connector %s/%s: not authorized for this session", connName, toolName)
 	}
 	epCtx := dc.episodeContext(ctx, binding.EpisodeID)
+	if preview, isMessages := gw.PreviewMessagesCall(epCtx, connName, toolName, args); isMessages {
+		return dc.callMessagesWithProvenance(ctx, gw, binding, epCtx, preview, connName, toolName, args)
+	}
 	return gw.Call(ctx, epCtx, connName, toolName, args)
 }
 

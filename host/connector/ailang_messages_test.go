@@ -910,3 +910,55 @@ func TestDefaultMessagesRunnerRefusesNonZeroExit(t *testing.T) {
 		t.Errorf("stand-in marker=%q err=%v, want one invocation", marker, err)
 	}
 }
+
+func TestPreviewMessagesCallMatchesEffectiveRequestAndLeavesBudgetsUntouched(t *testing.T) {
+	cfg := messagesTestConfig(t)
+	ghCfg, err := ParseConfig([]byte(`{
+		"schema": "world/connector/v1",
+		"name": "github-read",
+		"transport": "gh-read",
+		"tools": {"list_issues": {"mode": "read"}}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw, err := NewGateway([]*Config{cfg, ghCfg}, []Grant{
+		{Scope: messagesScopePrefix + "read", Budget: 2},
+		{Scope: messagesScopePrefix + "inbox-draft:mission-world", Budget: 2},
+		{Scope: "connector:github-read:read", Budget: 2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	epCtx := EpisodeContext{EpisodeID: "ep-preview-1"}
+
+	if _, ok := gw.PreviewMessagesCall(epCtx, "github-read", "list_issues", nil); ok {
+		t.Fatal("non-messages connector must return ok=false")
+	}
+
+	rawDraftArgs := map[string]any{"inbox": "mission-world", "title": "Preview", "message": "Hello"}
+	origArgs := maps.Clone(rawDraftArgs)
+	origBudgets := maps.Clone(gw.budgets)
+
+	preview, ok := gw.PreviewMessagesCall(epCtx, cfg.Name, "send_message", rawDraftArgs)
+	if !ok {
+		t.Fatal("expected ok=true for ailang-messages")
+	}
+	if !maps.Equal(rawDraftArgs, origArgs) {
+		t.Fatalf("caller args mutated: got %v, want %v", rawDraftArgs, origArgs)
+	}
+	if !maps.Equal(gw.budgets, origBudgets) {
+		t.Fatalf("PreviewMessagesCall mutated budgets: got %v, want %v", gw.budgets, origBudgets)
+	}
+	if preview.Scope != messagesScopePrefix+"inbox-draft:mission-world" || preview.Mode != ModeDraft {
+		t.Fatalf("unexpected draft preview: %+v", preview)
+	}
+
+	rec, err := gw.Call(t.Context(), epCtx, cfg.Name, "send_message", rawDraftArgs)
+	if err != nil {
+		t.Fatalf("gw.Call: %v", err)
+	}
+	if preview.RequestSHA256 != rec.RequestSHA256 {
+		t.Fatalf("preview RequestSHA256 = %q, Call RequestSHA256 = %q", preview.RequestSHA256, rec.RequestSHA256)
+	}
+}

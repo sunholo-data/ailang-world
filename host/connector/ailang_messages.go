@@ -26,6 +26,7 @@ var (
 	MessagesBinaryUnavailable = errors.New("ailang-messages archived tool unavailable")
 	MessagesOutputTooLarge    = errors.New("ailang-messages output too large")
 	MessagesStoreUnset        = errors.New(`ailang-messages store not named: the operator must set "messages_store" in the connector config`)
+	MessagesLedgerUnavailable = errors.New("ailang-messages ledger unavailable")
 )
 
 func messagesCallRefusal(tool, mode string) error {
