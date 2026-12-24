@@ -814,31 +814,30 @@ func serviceLoopback(addr string) bool {
 }
 
 // Parse the argument array rather than accepting an edited non-loopback bind.
-func validateServicePlist(data []byte) error {
+func parseServicePlistArgs(data []byte) ([]string, error) {
 	decoder := xml.NewDecoder(bytes.NewReader(data))
-	key := ""
-	inArguments := false
+	key, inArguments := "", false
 	var args []string
 	for {
 		token, err := decoder.Token()
 		if err == io.EOF {
-			break
+			return args, nil
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		switch token := token.(type) {
 		case xml.StartElement:
 			if token.Name.Local == "key" {
 				if err := decoder.DecodeElement(&key, &token); err != nil {
-					return err
+					return nil, err
 				}
 			} else if token.Name.Local == "array" && key == "ProgramArguments" {
 				inArguments = true
 			} else if token.Name.Local == "string" && inArguments {
 				var arg string
 				if err := decoder.DecodeElement(&arg, &token); err != nil {
-					return err
+					return nil, err
 				}
 				args = append(args, arg)
 			}
@@ -847,6 +846,13 @@ func validateServicePlist(data []byte) error {
 				inArguments = false
 			}
 		}
+	}
+}
+
+func validateServicePlist(data []byte) error {
+	args, err := parseServicePlistArgs(data)
+	if err != nil {
+		return err
 	}
 	for i, arg := range args {
 		if arg == "--bind" && i+1 < len(args) && serviceLoopback(args[i+1]) {
