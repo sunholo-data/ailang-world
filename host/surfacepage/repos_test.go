@@ -150,7 +150,7 @@ class FakeElement extends FakeNode {
 }
 
 const byId = new Map();
-for (const id of ['repo-filter', 'repo-views', 'presets-view', 'profiles-view', 'resources', 'directory', 'schedules', 'presets', 'profiles', 'status', 'refresh', 'preset-filter', 'preset-sort', 'preset-focus-banner']) {
+for (const id of ['repo-filter', 'repo-shortcuts', 'repo-views', 'presets-view', 'profiles-view', 'resources', 'directory', 'schedules', 'presets', 'profiles', 'status', 'refresh', 'preset-filter', 'preset-sort', 'preset-focus-banner']) {
   const tag = id === 'refresh' ? 'button' : id === 'preset-filter' ? 'input' : id === 'preset-sort' ? 'select' : 'div';
   byId.set(id, new FakeElement(tag));
 }
@@ -302,6 +302,7 @@ func TestReposPageSortFilterAndPresetDeepLink(t *testing.T) {
 	for _, want := range []string{
 		`id="preset-filter"`,
 		`id="repo-filter"`,
+		`id="repo-shortcuts"`,
 		`id="presets-view">`,
 		`id="profiles-view" hidden`,
 		`value="priority" selected`,
@@ -346,10 +347,21 @@ const picker = byId.get('repo-filter');
 assert.deepEqual(picker.childNodes.map(o => o.value), ['', 'sunholo-data/zeta', 'sunholo-data/alpha-ui', 'sunholo-data/world']);
 assert.equal(picker.childNodes[1].textContent, 'sunholo-data/zeta (2) · 1 stale');
 assert.equal(picker.childNodes[2].textContent, 'sunholo-data/alpha-ui (1) · active');
+const shortcuts = byId.get('repo-shortcuts');
+assert.equal(shortcuts.hidden, false);
+assert.deepEqual(shortcuts.childNodes.map(b => b.textContent), picker.childNodes.map(o => o.textContent));
+shortcuts.childNodes[1].trigger('click');
+assert.equal(picker.value, 'sunholo-data/zeta');
+assert.deepEqual(cardNames(), ['zeta-docs', 'another-preset']);
+shortcuts.childNodes[0].trigger('click');
+assert.equal(cardNames().length, 4);
+api.renderPresets([presets[0]], profiles, allowances, null);
+assert.equal(shortcuts.hidden, true);
 api.renderPresets(presets, profiles, allowances, null);
 picker.value = 'sunholo-data/world';
 picker.trigger('change');
 assert.deepEqual(cardNames(), ['alpha-core']);
+assert.deepEqual(shortcuts.childNodes.map(b => b.getAttribute('aria-pressed')), ['false', 'false', 'false', 'true']);
 const [reposButton, profilesButton] = byId.get('repo-views').children;
 profilesButton.trigger('click');
 assert.equal(byId.get('presets-view').hidden, true);
