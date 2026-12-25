@@ -24,7 +24,7 @@ func TestPackageScopedLedger(t *testing.T) {
 		{"intent-and-original-request", "package:" + dir, write, "x.ail", "", 2, 2, false},
 		{"refused-with-debit", "package:" + dir, write, "", "PackageScopeDenied: protected-path", 2, 0, true},
 		{"child-refused", "package:" + dir, `{"new_text":"Y","old_text":"X","op":"edit","path":"packages/san/x.ail"}`, "x.ail", "PackageScopeDenied: child-refused", 2, 2, true},
-		{"metadata-rejected", "package:" + dir, strings.Replace(write, "{", `{"resolvedRemainder":"spoof","failure":"spoof",`, 1), "", "", 2, 0, true},
+		{"metadata-rejected", "package:" + dir, strings.Replace(write, "{", `{"resolvedRemainder":"spoof","failure":"spoof",`, 1), "", "handler-error: Workspace.Write handler failed (may have had side effects; verify state before repeating)", 2, 0, true},
 		{"lead", WorkspaceScope, write, path, "", 2, 0, false},
 		{"legacy", WorkspaceScope, write, "", "", 2, 0, false},
 		{"budget-denied", WorkspaceScope, write, "", "", 0, 0, false},
