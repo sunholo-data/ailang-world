@@ -110,7 +110,7 @@ func runOperatorRunner(args []string, errOut io.Writer, e serviceEnv) int {
 
 func (e serviceEnv) runOperatorPreparationLoop(errOut io.Writer, c runnerConfig, h store.OperatorHeartbeat,
 	src operatorStartSource, stops <-chan os.Signal, ticks <-chan time.Time, lock *os.File) int {
-	var recoveryCursor string
+	var recoveryCursor, onboardingCursor string
 	for {
 		select {
 		case <-stops:
@@ -171,6 +171,19 @@ func (e serviceEnv) runOperatorPreparationLoop(errOut io.Writer, c runnerConfig,
 				fmt.Fprintln(errOut, busy.Error())
 			case err != nil && !errors.Is(err, store.ErrOperatorMissing):
 				fmt.Fprintln(errOut, finishRefusal(err))
+			}
+		}
+		if c.onboardingEnabled {
+			select {
+			case <-stops:
+				return 0
+			default:
+			}
+			octx, ocancel := e.operatorContext(operatorPreparationBudget)
+			_, oerr := e.runOnboardingTurn(octx, c, h, &onboardingCursor, lock, errOut)
+			ocancel()
+			if oerr != nil && !errors.Is(oerr, store.ErrOperatorMissing) {
+				fmt.Fprintf(errOut, "onboarding turn: %v\n", oerr)
 			}
 		}
 		select {
@@ -296,11 +309,100 @@ func runnerWrite(path string, write func(*store.Credentials) error) error {
 	return write(db)
 }
 
+func (e serviceEnv) runOnboardingTurn(ctx context.Context, c runnerConfig, h store.OperatorHeartbeat,
+	cursor *string, lock *os.File, errOut io.Writer) (bool, error) {
+	if cursor == nil || lock == nil {
+		return false, store.ErrOperatorInput
+	}
+	pol, err := e.readInstalledOnboardingPolicy(true)
+	if err != nil {
+		return false, err
+	}
+	if pol.Store != c.Credentials {
+		return false, store.ErrOperatorInput
+	}
+	ro, err := store.OpenCredentialsReadOnly(runnerDB(pol.Store))
+	if err != nil {
+		return false, err
+	}
+	item, next, err := ro.NextOnboardingProfileWork(ctx, pol.Store, *cursor, e.terminal.now())
+	_ = ro.Close()
+	if errors.Is(err, store.ErrOperatorMissing) {
+		*cursor = ""
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	*cursor = next
+	switch item.Class {
+	case store.OnboardingWorkObserve, store.OnboardingWorkClaimed:
+		return e.recoverOnboardingAction(ctx, item.Row.ID, h.Owner, lock, c.onboardingOps)
+	case store.OnboardingWorkDraft:
+		var inputDigest [32]byte
+		copy(inputDigest[:], item.Row.InputDigest)
+		prepared, err := buildOnboardingProfileDraft(item.Row, pol)
+		if err != nil {
+			var ref *onboardingDraftRefusal
+			if !errors.As(err, &ref) {
+				return false, err
+			}
+			if errOut != nil {
+				fmt.Fprintf(errOut, "onboarding draft %s (%s): %v\n", item.Row.ID, item.Row.Basename, err)
+			}
+			werr := runnerWrite(pol.Store, func(wr *store.Credentials) error {
+				return wr.FailOnboarding(ctx, item.Row.ID, item.Row.Generation, store.OperatorOwner{}, e.terminal.now())
+			})
+			return werr == nil, ignoreOnboardingTurnRace(werr)
+		}
+		var challenge [32]byte
+		if _, err := io.ReadFull(rand.Reader, challenge[:]); err != nil || challenge == ([32]byte{}) {
+			return false, errors.New("onboarding challenge generation failed")
+		}
+		werr := runnerWrite(pol.Store, func(wr *store.Credentials) error {
+			_, ferr := wr.FreezeOnboardingDraft(ctx, item.Row.ID, item.Row.Generation, inputDigest, prepared.Canonical, prepared.File, challenge, e.terminal.now())
+			return ferr
+		})
+		return werr == nil, ignoreOnboardingTurnRace(werr)
+	case store.OnboardingWorkConfirmed:
+		err := e.publishOnboardingProposal(ctx, item.Row, h.Owner, lock, c.onboardingOps, c.onboardingGate)
+		return err == nil, err
+	default:
+		return false, nil
+	}
+}
+
 func runnerCancel(c runnerConfig, id string, now int64) error {
 	return runnerWrite(c.Credentials, func(db *store.Credentials) error {
 		ctx, cancel := budgetContext(time.Second)
 		defer cancel()
-		return db.CancelUnstartedOperatorAction(ctx, id, now)
+		_, opErr := db.OperatorAction(ctx, id, now)
+		if opErr != nil && !errors.Is(opErr, store.ErrOperatorMissing) {
+			return opErr
+		}
+		onbRow, onbErr := db.ReadOnboardingAction(ctx, id, now)
+		if onbErr != nil && !errors.Is(onbErr, store.ErrOperatorMissing) {
+			return onbErr
+		}
+		hasOp, hasOnb := opErr == nil, onbErr == nil
+		switch {
+		case hasOp && hasOnb:
+			return store.ErrOperatorConflict
+		case !hasOp && !hasOnb:
+			return store.ErrOperatorMissing
+		case hasOp:
+			return db.CancelUnstartedOperatorAction(ctx, id, now)
+		case onbRow.Store != c.Credentials:
+			return store.ErrOperatorInput
+		case onbRow.State == "draft" || onbRow.State == "requested" || onbRow.State == "confirmed":
+			return db.CancelOnboarding(ctx, id, onbRow.Generation, now)
+		case onbRow.State == "claimed":
+			return db.CancelClaimedOnboarding(ctx, id, onbRow.Generation, now)
+		case onbRow.State == "expired":
+			return store.ErrOperatorExpired
+		default:
+			return store.ErrOperatorConflict
+		}
 	})
 }
 

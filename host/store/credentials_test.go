@@ -347,6 +347,7 @@ func TestCredentialsMethodsRequireADeadline(t *testing.T) {
 	errs["FailOnboarding"] = c.FailOnboarding(ctx, "oa-00000000000000000000000000000001", 1, OperatorOwner{}, 1000)
 	errs["ExpireClaimedOnboarding"] = c.ExpireClaimedOnboarding(ctx, "oa-00000000000000000000000000000001", 1, 1600)
 	errs["CancelClaimedOnboarding"] = c.CancelClaimedOnboarding(ctx, "oa-00000000000000000000000000000001", 1, 1000)
+	_, _, errs["ReadOnboardingEffect"] = c.ReadOnboardingEffect(ctx, "oa-00000000000000000000000000000001")
 	for name, err := range errs {
 		if !errors.Is(err, ErrNoDeadline) {
 			t.Errorf("%s(Background) = %v, want ErrNoDeadline", name, err)
@@ -514,4 +515,36 @@ func TestCredentialsReadOnlyContext(t *testing.T) {
 			t.Fatalf("live-context schema lock must return SQLITE_BUSY without opening: %v", err)
 		}
 	})
+}
+
+func TestReadOnboardingEffect(t *testing.T) {
+	k := newConfirmCase(t, approval.OnboardingProfilePropose)
+	if _, _, err := k.c.ReadOnboardingEffect(k.ctx, "oa-ffffffffffffffffffffffffffffffff"); !errors.Is(err, ErrOperatorMissing) {
+		t.Fatalf("missing action = %v, want ErrOperatorMissing", err)
+	}
+	if _, ok, err := k.c.ReadOnboardingEffect(k.ctx, k.row.ID); err != nil || ok {
+		t.Fatalf("unreserved action = (%t, %v), want (false, nil)", ok, err)
+	}
+	kr, o, _ := reservedOnboarding(t)
+	eff, ok, err := kr.c.ReadOnboardingEffect(kr.ctx, kr.row.ID)
+	if err != nil || !ok || eff.Phase != "reserved" || eff.HasStagingIno || eff.HasInstalledIno {
+		t.Fatalf("reserved = (%+v, %t, %v)", eff, ok, err)
+	}
+	if err := kr.c.StageOnboarding(kr.ctx, kr.cas(), o, 77, 1011); err != nil {
+		t.Fatal(err)
+	}
+	if eff, ok, err = kr.c.ReadOnboardingEffect(kr.ctx, kr.row.ID); err != nil || !ok || !eff.HasStagingIno || eff.StagingIno != 77 {
+		t.Fatalf("staged = (%+v, %t, %v)", eff, ok, err)
+	}
+	if err := kr.c.ObserveOnboarding(kr.ctx, kr.cas(), o, approval.OnboardingFileID{Dev: 1 << 63, Ino: 77}, kr.row.Artifact.V, 1012); err != nil {
+		t.Fatal(err)
+	}
+	if eff, ok, err = kr.c.ReadOnboardingEffect(kr.ctx, kr.row.ID); err != nil || !ok || eff.Phase != "observed" || !eff.HasInstalledIno || eff.InstalledIno != 77 {
+		t.Fatalf("observed = (%+v, %t, %v)", eff, ok, err)
+	}
+	kc, _, _ := reservedOnboarding(t)
+	kc.exec(t, `UPDATE onboarding_effects SET staging_ino = '077' WHERE action_id = '`+kc.row.ID+`'`)
+	if _, _, err := kc.c.ReadOnboardingEffect(kc.ctx, kc.row.ID); !errors.Is(err, ErrOperatorConflict) {
+		t.Fatalf("non-canonical staging_ino = %v, want ErrOperatorConflict", err)
+	}
 }

@@ -43,6 +43,10 @@ type runnerConfig struct {
 	FinishRemotes     []string             `json:"finish_remotes,omitempty"`
 	FinishHTTPSHelper string               `json:"finish_https_helper,omitempty"`
 	FinishSSHSocket   string               `json:"finish_ssh_socket,omitempty"`
+
+	onboardingEnabled bool
+	onboardingOps     *onboardingFileOps
+	onboardingGate    func(string) error
 }
 
 func (e serviceEnv) runnerPaths() servicePaths {
