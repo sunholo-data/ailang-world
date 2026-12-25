@@ -33,8 +33,8 @@ func TestLaunchctlBudgetCoversTheStop(t *testing.T) {
 		}
 	}
 	for _, verb := range []string{"print", "bootstrap", "getenv"} {
-		if b := launchctlBudget(verb); b != 2*time.Second {
-			t.Errorf("launchctl %s budget %v, want 2s", verb, b)
+		if b := launchctlBudget(verb); b != 10*time.Second {
+			t.Errorf("launchctl %s budget %v, want 10s", verb, b)
 		}
 	}
 }
