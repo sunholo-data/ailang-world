@@ -27,9 +27,9 @@ type EffectRecord struct {
 	Denial       string
 	RequestRef   hashref.HashRef
 	ResultRef    hashref.HashRef
-	// Failure is row 255's bounded failure line (FailureLine), set only on a
-	// failed record whose handler returned a *HandlerFailure. It is omitted
-	// from the wire when empty, so every other record keeps its bytes.
+	// Failure is row 255's bounded failure line (FailureLine), set on every
+	// live failed record. It is omitted from the wire when empty, so non-failed
+	// records and legacy failed records keep their bytes.
 	Failure string
 	// Selector is the declared scope before binding. ResolvedRemainder is
 	// the target in the dispatched tool's path frame, when established.
