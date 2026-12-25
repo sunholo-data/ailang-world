@@ -214,7 +214,7 @@ type invocationRunner struct {
 }
 
 func (r invocationRunner) RunContext(ctx context.Context, e capsule.Entry) (capsule.Result, error) {
-	if bytes.Contains(e.Source, []byte("fib(32)")) {
+	if bytes.Contains(e.Source, []byte("fib(42)")) {
 		result, err := r.real.RunContext(ctx, e)
 		close(r.exited)
 		return result, err
@@ -226,7 +226,7 @@ func publishSlowInvocation(t *testing.T, d *Daemon, db string, interp hashref.Ha
 	t.Helper()
 	const slow = `module quickstart/slow
 func fib(n: int) -> int { if n < 2 then n else fib(n - 1) + fib(n - 2) }
-export func main(input: string) -> string { if fib(32) >= 0 then input else input }
+export func main(input: string) -> string { if fib(42) >= 0 then input else input }
 `
 	source, err := canon.Source([]byte(slow))
 	if err != nil {
