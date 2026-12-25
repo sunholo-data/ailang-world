@@ -118,9 +118,9 @@ func (a *Archive) CheckSource(ctx context.Context, interpreter hashref.HashRef, 
 		return CheckResult{Output: output, Passed: false}, nil
 	}
 	passed := CheckResult{Output: outputHead(stdout.String() + stderr.String()), Passed: true}
-	if info, err := os.Stat(filepath.Join(tmp, filepath.FromSlash(manifestRel))); err != nil || !info.Mode().IsRegular() {
+	if !hasCompileCache(tmp) {
 		return passed, &TemplateBuildError{Interpreter: interpreter, Source: hashref.SumSHA256(source),
-			Reason: "check passed but wrote no compile/manifest.json"}
+			Reason: "check passed but wrote no compile cache (compile/manifest.json or compile/v*/*/artifacts.json)"}
 	}
 	if err := a.PromoteTemplate(tmp, interpreter, source); err != nil {
 		return passed, err

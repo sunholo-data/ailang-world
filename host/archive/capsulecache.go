@@ -77,12 +77,31 @@ func (a *Archive) CapsuleTemplateDir(interpreter hashref.HashRef, source []byte)
 	return filepath.Join(a.CapsuleCacheRoot(), interpreter.Digest(), hashref.SumSHA256(source).Digest())
 }
 
+// hasCompileCache reports whether dir holds a populated AILANG compile cache:
+// either the legacy manifest layout (compile/manifest.json, <= v1.5.0 and test
+// fakes) or the versioned content-addressed layout (compile/v*/<hash>/artifacts.json,
+// v1.6+).
+func hasCompileCache(dir string) bool {
+	if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(manifestRel))); err == nil && info.Mode().IsRegular() {
+		return true
+	}
+	matches, err := filepath.Glob(filepath.Join(dir, "compile", "v*", "*", "artifacts.json"))
+	if err != nil {
+		return false
+	}
+	for _, m := range matches {
+		if info, err := os.Stat(m); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
 // CapsuleTemplateReady reports whether the template exists and is complete: a
-// promoted template always holds compile/manifest.json, written last by the
-// interpreter and renamed into place whole.
+// promoted template always holds either compile/manifest.json (<= v1.5.0) or at
+// least one compile/v*/<hash>/artifacts.json entry (v1.6+).
 func (a *Archive) CapsuleTemplateReady(interpreter hashref.HashRef, source []byte) bool {
-	info, err := os.Stat(filepath.Join(a.CapsuleTemplateDir(interpreter, source), filepath.FromSlash(manifestRel)))
-	return err == nil && info.Mode().IsRegular()
+	return hasCompileCache(a.CapsuleTemplateDir(interpreter, source))
 }
 
 // NewCapsuleTemplateTmp makes a fresh private directory inside capsule-cache/,
@@ -130,8 +149,8 @@ func (a *Archive) PromoteCopy(runCacheDir string, interpreter hashref.HashRef, s
 	build := func(reason string, err error) error {
 		return &TemplateBuildError{Interpreter: interpreter, Source: hashref.SumSHA256(source), Reason: reason, Err: err}
 	}
-	if info, err := os.Stat(filepath.Join(runCacheDir, filepath.FromSlash(manifestRel))); err != nil || !info.Mode().IsRegular() {
-		return build("run left no compile/manifest.json", err)
+	if !hasCompileCache(runCacheDir) {
+		return build("run left no compile cache (compile/manifest.json or compile/v*/*/artifacts.json)", nil)
 	}
 	tmp, err := a.NewCapsuleTemplateTmp()
 	if err != nil {

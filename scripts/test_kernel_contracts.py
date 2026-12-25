@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRATCH = ROOT / '.scratch'
 SCRATCH.mkdir(exist_ok=True)
 BIN = os.environ['AILANG_BIN']
-assert subprocess.check_output([BIN, '--version'], text=True).splitlines()[0] == 'AILANG v1.5.0'
+assert subprocess.check_output([BIN, '--version'], text=True).splitlines()[0] == 'AILANG v1.6.3'
 FUNCTIONS = {'contracts': ['proposalMatchesWorld', 'verificationMatchesProposal', 'commitAllowed'],
              'transitions': ['plan', 'verify']}
 

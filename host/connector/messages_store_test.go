@@ -224,7 +224,7 @@ func TestMessagesQuickstartExamples(t *testing.T) {
 	}
 	cfg := messagesStoreConfig(t, strings.ReplaceAll(stores[1], placeholder, project))
 	for _, want := range []string{`.tools.send_message = {"mode":"draft"}`, "attended — pending first verbatim run", "over 3072 bytes, do not grant reads",
-		`"$TOOL" messages read --peek --json msg_doesnotexist`, "export TOOL=$HOME/.pinned-ailang-tools/v1.5.0/ailang", "--db /tmp/world-demo.db --ailang-bin $PIN",
+		`"$TOOL" messages read --peek --json msg_doesnotexist`, "export TOOL=$HOME/.pinned-ailang-tools/v1.6.3/ailang", "--db /tmp/world-demo.db --ailang-bin $PIN",
 		"--tool-ailang-bin $TOOL --connectors-dir ~/.ailang-world/connectors", "--repo /tmp/qs-msg-proj"} {
 		if !strings.Contains(section, want) {
 			t.Errorf("the messages section of QUICKSTART lost %q", want)
