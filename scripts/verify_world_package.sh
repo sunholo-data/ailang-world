@@ -31,8 +31,8 @@ compiler_sha_for_platform() {
     # 9785 for the same tree — so PUB001 could never be satisfied through it
     # however the file was authored. Both SHAs are over the BINARY extracted
     # from the signed release asset, whose own sha256 was verified first.
-    Darwin/arm64) printf '%s' 'd4b70359609b5bafbbc5e67ca4d2d6659b5d87b3e8a7afddfab67f777511b3c4' ;;
-    Linux/x86_64) printf '%s' '6db424358b5fcbd5320706c6b3cd2541f59f837aed01a7d333f117ab36242fa2' ;;
+    Darwin/arm64) printf '%s' '68d5b2b809f240b03ea7da2dd72d2ff3584ef76308097497a6f2d4ec9f683264' ;;
+    Linux/x86_64) printf '%s' '3e4dd985a9235305868ed3c2c6d866164c5c41011d186d0b9a21aee15c3ac29c' ;;
     *) return 1 ;;
   esac
 }
@@ -283,14 +283,14 @@ printf '   ✓ tar contains exactly %s allowlisted entries\n' "$entry_count"
 
 printf '%s\n' '── World package step 9/9: canonical ready-packet golden'
 compiler_version="$($AILANG_BIN --version | sed -n '1p')"
-[ "$compiler_version" = 'AILANG v1.5.0' ] || { printf '✗ wrong compiler version: %s\n' "$compiler_version" >&2; exit 1; }
+[ "$compiler_version" = 'AILANG v1.6.3' ] || { printf '✗ wrong compiler version: %s\n' "$compiler_version" >&2; exit 1; }
 measured_compiler_sha="$(python3 - "$AILANG_BIN" <<'PY'
 import hashlib, sys
 with open(sys.argv[1], "rb") as f: print(hashlib.sha256(f.read()).hexdigest())
 PY
 )"
 expected_compiler_sha="$(compiler_sha_for_platform)" || {
-  printf '✗ no pinned v1.5.0 SHA-256 recorded for platform %s/%s — refusing to pass an unpinned compiler\n' "$(uname -s)" "$(uname -m)" >&2; exit 1; }
+  printf '✗ no pinned v1.6.3 SHA-256 recorded for platform %s/%s — refusing to pass an unpinned compiler\n' "$(uname -s)" "$(uname -m)" >&2; exit 1; }
 [ -n "$expected_compiler_sha" ] || { printf '%s\n' '✗ platform SHA table returned empty' >&2; exit 1; }
 [ "$measured_compiler_sha" = "$expected_compiler_sha" ] || { printf '✗ compiler SHA-256 mismatch on %s/%s: measured=%s expected=%s (binary=%s)\n' "$(uname -s)" "$(uname -m)" "$measured_compiler_sha" "$expected_compiler_sha" "$AILANG_BIN" >&2; exit 1; }
 printf '   ✓ compiler pinned by exact bytes: %s on %s/%s\n' "$compiler_version" "$(uname -s)" "$(uname -m)"

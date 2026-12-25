@@ -53,10 +53,16 @@ func readTemplate(res capsule.Result) bool {
 }
 
 // poisonTemplate corrupts e's template entry-module core; it fails when the
-// template holds none, so a hollow template is caught here too.
+// template holds none, so a hollow template is caught here too. Supports both
+// the legacy compile/modules/host__capsule__main*/core.gob layout (<= v1.5.0)
+// and the versioned content-addressed compile/v*/*/core.gob layout (v1.6+).
 func (r *seToolsRig) poisonTemplate(e seToolsEntry) {
 	r.t.Helper()
-	cores, err := filepath.Glob(filepath.Join(r.arch.CapsuleTemplateDir(r.interp, r.source(e)), "compile", "modules", "host__capsule__main*", "core.gob"))
+	tplDir := r.arch.CapsuleTemplateDir(r.interp, r.source(e))
+	cores, err := filepath.Glob(filepath.Join(tplDir, "compile", "modules", "host__capsule__main*", "core.gob"))
+	if err == nil && len(cores) == 0 {
+		cores, err = filepath.Glob(filepath.Join(tplDir, "compile", "v*", "*", "core.gob"))
+	}
 	if err != nil || len(cores) == 0 {
 		r.t.Fatalf("%s: template holds no compiled entry module core (glob %v, err %v)", e.ID, cores, err)
 	}

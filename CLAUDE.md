@@ -22,7 +22,7 @@ AILANG. It is built by an autonomous mission loop with human ratification gates.
   go test ./...` — CI runs both; nothing lands red.
 - **Pinned binary**: validate `.ail` against the pinned released `ailang` (see the current
   sprint doc's Verification Log), never a `-dirty` dev build, never from memory. Since 2026-12-23
-  that is AILANG v1.5.0 at `~/.pinned-ailang/v1.5.0/ailang` (pass it as `AILANG_BIN` and
+  that is AILANG v1.6.3 at `~/.pinned-ailang/v1.6.3/ailang` (pass it as `AILANG_BIN` and
   `WORLD_PKG_AILANG_BIN`; brief from its `ailang prompt`). Roles and digests:
   `pins/ailang-releases.json`.
 - **Frozen core**: never modify `tools/launchd/*` (shared driver) or copy skills into this repo;

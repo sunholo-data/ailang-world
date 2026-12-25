@@ -74,16 +74,16 @@ jobs:
       # also fails that gate's own package-test step (measured on the rig: "5 properties never
       # ran (no generator)"). This installs the pin to a SEPARATE path and hands it to that leg
       # alone via WORLD_PKG_AILANG_BIN, leaving PATH `ailang` — and thus legs 1-2 — untouched.
-      - name: Install PINNED v1.5.0 ailang for the world-package leg only
+      - name: Install PINNED v1.6.3 ailang for the world-package leg only
         run: |
           set -euo pipefail
-          # v1.5.0 since 2026-12-23: world/core@0.1.4 re-projects
+          # v1.6.3 since 2026-12-25: world/core@0.1.4 re-projects
           # byte-identically on it (contentHash, interfaceHash, interfaceHashV2,
           # tarball), so only the golden's compilerVersion moved. Before that,
-          # v1.0.0 since 2026-12-14, v1.0.0-rc.5 and rc.4 since 2026-12-07, v0.64.1
-          # since 2026-11-29 (row 275 S2, D-WORLD-126 amended A -> C), and v0.41.0 since
-          # 2026-09-21.
-          base="https://github.com/sunholo-data/ailang/releases/download/v1.5.0"
+          # v1.5.0 since 2026-12-23, v1.0.0 since 2026-12-14, v1.0.0-rc.5 and rc.4
+          # since 2026-12-07, v0.64.1 since 2026-11-29 (row 275 S2, D-WORLD-126
+          # amended A -> C), and v0.41.0 since 2026-09-21.
+          base="https://github.com/sunholo-data/ailang/releases/download/v1.6.3"
           curl -fsSL -o pinned.tar.gz "$base/linux.x64.ailang.tar.gz"
           curl -fsSL -o pinned.tar.gz.sha256 "$base/linux.x64.ailang.tar.gz.sha256"
           # the published checksum names the release asset, not our local filename
@@ -91,12 +91,6 @@ jobs:
           mkdir -p "$HOME/.pinned-ailang"
           tar -xzf pinned.tar.gz -C "$HOME/.pinned-ailang" ailang
           chmod +x "$HOME/.pinned-ailang/ailang"
-          # v1.5.0 split ailang-ops into a companion binary looked up beside ailang.
-          curl -fsSL -o pinned-ops.tar.gz "$base/linux.x64.ailang-ops.tar.gz"
-          curl -fsSL -o pinned.SHA256SUMS "$base/SHA256SUMS"
-          echo "$(awk '$2 == "linux.x64.ailang-ops.tar.gz" {print $1}' pinned.SHA256SUMS)  pinned-ops.tar.gz" | sha256sum -c -
-          tar -xzf pinned-ops.tar.gz -C "$HOME/.pinned-ailang" ailang-ops
-          chmod +x "$HOME/.pinned-ailang/ailang-ops"
           # NO PIPE. `cmd --version | grep -q` under `set -o pipefail` is a RACE:
           # `grep -q` exits on its first match while `--version` still has 6 of its
           # 7 lines to write, so the writer takes SIGPIPE and the pipeline reports
@@ -109,8 +103,8 @@ jobs:
           pinned_ver="$("$HOME/.pinned-ailang/ailang" --version)"
           echo "$pinned_ver"
           case "${pinned_ver%%$'\n'*}" in # first line, exact: a final release prefixes its own -rc.N lines
-            'AILANG v1.5.0') ;;
-            *) echo "✗ pinned world-package binary is not v1.5.0" >&2; exit 1 ;;
+            'AILANG v1.6.3') ;;
+            *) echo "✗ pinned world-package binary is not v1.6.3" >&2; exit 1 ;;
           esac
           echo "WORLD_PKG_AILANG_BIN=$HOME/.pinned-ailang/ailang" >> "$GITHUB_ENV"
 
@@ -164,7 +158,7 @@ jobs:
             grep -qE -- "^ *--- PASS: $t " "$log" || { echo "::error::$t did not PASS (SKIP?)"; exit 1; }
           done
 
-      - name: Install PINNED v1.5.0 ailang (AILANG_BIN — one pin, current AILANG)
+      - name: Install PINNED v1.6.3 ailang (AILANG_BIN — one pin, current AILANG)
         run: |
           set -euo pipefail
           # ONE pin, and it tracks current AILANG. World was pinned to v0.30.0 because the
@@ -181,13 +175,14 @@ jobs:
           # MEASURED AGAIN 2026-12-07 (attended): every role moved together to v1.0.0-rc.5.
           # MEASURED AGAIN 2026-12-14 (attended): every role moved together to v1.0.0.
           # MEASURED AGAIN 2026-12-23: every role moved together to v1.5.0.
+          # MEASURED AGAIN 2026-12-25: every role moved together to v1.6.3 (policy-tool ships natively inside core ailang).
           #
           # Pin the TAG, not `latest`: a silent bump is how a goldens mismatch or a
           # world-package hash break arrives without a red step naming it. Moving this pin
           # is a deliberate edit, and host/replay re-verifies the goldens on the new tag.
           # Without AILANG_BIN, host/replay's pinnedBinary and verifygate's requirePinned
           # t.Skip() and CI is false-green — hence the loud assert below.
-          base="https://github.com/sunholo-data/ailang/releases/download/v1.5.0"
+          base="https://github.com/sunholo-data/ailang/releases/download/v1.6.3"
           curl -fsSL -o pinned.tar.gz "$base/linux.x64.ailang.tar.gz"
           curl -fsSL -o pinned.tar.gz.sha256 "$base/linux.x64.ailang.tar.gz.sha256"
           # the published checksum names the release asset, not our local filename
@@ -195,12 +190,6 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           tar -xzf pinned.tar.gz -C "$HOME/.local/bin" ailang
           chmod +x "$HOME/.local/bin/ailang"
-          # v1.5.0 split ailang-ops into a companion binary looked up beside ailang.
-          curl -fsSL -o pinned-ops.tar.gz "$base/linux.x64.ailang-ops.tar.gz"
-          curl -fsSL -o pinned.SHA256SUMS "$base/SHA256SUMS"
-          echo "$(awk '$2 == "linux.x64.ailang-ops.tar.gz" {print $1}' pinned.SHA256SUMS)  pinned-ops.tar.gz" | sha256sum -c -
-          tar -xzf pinned-ops.tar.gz -C "$HOME/.local/bin" ailang-ops
-          chmod +x "$HOME/.local/bin/ailang-ops"
           # Assert the pinned version loudly so a tag drift is a red step here,
           # not a silent goldens mismatch downstream.
           # Same no-pipe form as the world-package install above. This site has
@@ -211,8 +200,8 @@ jobs:
           ver="$("$HOME/.local/bin/ailang" --version)"
           echo "$ver"
           case "${ver%%$'\n'*}" in # first line, exact: a final release prefixes its own -rc.N lines
-            'AILANG v1.5.0') ;;
-            *) echo "✗ AILANG_BIN is not v1.5.0" >&2; exit 1 ;;
+            'AILANG v1.6.3') ;;
+            *) echo "✗ AILANG_BIN is not v1.6.3" >&2; exit 1 ;;
           esac
           echo "AILANG_BIN=$HOME/.local/bin/ailang" >> "$GITHUB_ENV"
 
@@ -442,31 +431,25 @@ jobs:
       # FLOOR_REQUIRE_TOOL=1 turns a missing binary into a red, not a skip. Besides the release's own
       # .sha256, the tarball and the extracted binary are checked against the manifest's linux/amd64
       # digests (host/pins TestCIInstallsMatchManifest binds them).
-      - name: Install PINNED v1.5.0 ailang tool binary (floor grader $TOOL)
+      - name: Install PINNED v1.6.3 ailang tool binary (floor grader $TOOL)
         run: &install_verified_ailang_tool |
           set -euo pipefail
-          base="https://github.com/sunholo-data/ailang/releases/download/v1.5.0"
+          base="https://github.com/sunholo-data/ailang/releases/download/v1.6.3"
           curl -fsSL -o tool.tar.gz "$base/linux.x64.ailang.tar.gz"
           curl -fsSL -o tool.tar.gz.sha256 "$base/linux.x64.ailang.tar.gz.sha256"
           echo "$(cut -d' ' -f1 tool.tar.gz.sha256)  tool.tar.gz" | sha256sum -c -
-          echo "709b82c549695b2f6b3e64e2e88c1e8fe20920ab5f7981002eccd4088a73a236  tool.tar.gz" | sha256sum -c -
-          dir="$HOME/.pinned-ailang-tools/v1.5.0"
+          echo "ca231b7638e4896756c7e4114f3f9548cc18b78239807c38b39490fb72de1af3  tool.tar.gz" | sha256sum -c -
+          dir="$HOME/.pinned-ailang-tools/v1.6.3"
           mkdir -p "$dir"
           tar -xzf tool.tar.gz -C "$dir" ailang
           chmod +x "$dir/ailang"
-          echo "6db424358b5fcbd5320706c6b3cd2541f59f837aed01a7d333f117ab36242fa2  $dir/ailang" | sha256sum -c -
-          # v1.5.0 split ailang-ops into a companion binary looked up beside ailang (required by `ailang policy-tool`).
-          curl -fsSL -o tool-ops.tar.gz "$base/linux.x64.ailang-ops.tar.gz"
-          curl -fsSL -o tool.SHA256SUMS "$base/SHA256SUMS"
-          echo "$(awk '$2 == "linux.x64.ailang-ops.tar.gz" {print $1}' tool.SHA256SUMS)  tool-ops.tar.gz" | sha256sum -c -
-          tar -xzf tool-ops.tar.gz -C "$dir" ailang-ops
-          chmod +x "$dir/ailang-ops"
+          echo "3e4dd985a9235305868ed3c2c6d866164c5c41011d186d0b9a21aee15c3ac29c  $dir/ailang" | sha256sum -c -
           # no pipe (see the SIGPIPE note on the world-package install above)
           tool_ver="$("$dir/ailang" --version)"
           echo "$tool_ver"
           case "${tool_ver%%$'\n'*}" in # first line, exact: a final release prefixes its own -rc.N lines
-            'AILANG v1.5.0') ;;
-            *) echo "✗ floor tool binary is not v1.5.0" >&2; exit 1 ;;
+            'AILANG v1.6.3') ;;
+            *) echo "✗ floor tool binary is not v1.6.3" >&2; exit 1 ;;
           esac
           echo "WORLD_PINNED_TOOL_BIN=$dir/ailang" >> "$GITHUB_ENV"
 
@@ -504,7 +487,7 @@ jobs:
           go version
           go env GOVERSION
 
-      - name: Install PINNED v1.5.0 ailang (AILANG_BIN — one pin, current AILANG)
+      - name: Install PINNED v1.6.3 ailang (AILANG_BIN — one pin, current AILANG)
         run: |
           set -euo pipefail
           # ONE pin, and it tracks current AILANG. World was pinned to v0.30.0 because the
@@ -521,13 +504,14 @@ jobs:
           # MEASURED AGAIN 2026-12-07 (attended): every role moved together to v1.0.0-rc.5.
           # MEASURED AGAIN 2026-12-14 (attended): every role moved together to v1.0.0.
           # MEASURED AGAIN 2026-12-23: every role moved together to v1.5.0.
+          # MEASURED AGAIN 2026-12-25: every role moved together to v1.6.3 (policy-tool ships natively inside core ailang).
           #
           # Pin the TAG, not `latest`: a silent bump is how a goldens mismatch or a
           # world-package hash break arrives without a red step naming it. Moving this pin
           # is a deliberate edit, and host/replay re-verifies the goldens on the new tag.
           # Without AILANG_BIN, host/replay's pinnedBinary and verifygate's requirePinned
           # t.Skip() and CI is false-green — hence the loud assert below.
-          base="https://github.com/sunholo-data/ailang/releases/download/v1.5.0"
+          base="https://github.com/sunholo-data/ailang/releases/download/v1.6.3"
           curl -fsSL -o pinned.tar.gz "$base/linux.x64.ailang.tar.gz"
           curl -fsSL -o pinned.tar.gz.sha256 "$base/linux.x64.ailang.tar.gz.sha256"
           # the published checksum names the release asset, not our local filename
@@ -535,12 +519,6 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           tar -xzf pinned.tar.gz -C "$HOME/.local/bin" ailang
           chmod +x "$HOME/.local/bin/ailang"
-          # v1.5.0 split ailang-ops into a companion binary looked up beside ailang.
-          curl -fsSL -o pinned-ops.tar.gz "$base/linux.x64.ailang-ops.tar.gz"
-          curl -fsSL -o pinned.SHA256SUMS "$base/SHA256SUMS"
-          echo "$(awk '$2 == "linux.x64.ailang-ops.tar.gz" {print $1}' pinned.SHA256SUMS)  pinned-ops.tar.gz" | sha256sum -c -
-          tar -xzf pinned-ops.tar.gz -C "$HOME/.local/bin" ailang-ops
-          chmod +x "$HOME/.local/bin/ailang-ops"
           # Assert the pinned version loudly so a tag drift is a red step here,
           # not a silent goldens mismatch downstream.
           # Same no-pipe form as the world-package install above. This site has
@@ -551,8 +529,8 @@ jobs:
           ver="$("$HOME/.local/bin/ailang" --version)"
           echo "$ver"
           case "${ver%%$'\n'*}" in # first line, exact: a final release prefixes its own -rc.N lines
-            'AILANG v1.5.0') ;;
-            *) echo "✗ AILANG_BIN is not v1.5.0" >&2; exit 1 ;;
+            'AILANG v1.6.3') ;;
+            *) echo "✗ AILANG_BIN is not v1.6.3" >&2; exit 1 ;;
           esac
           echo "AILANG_BIN=$HOME/.local/bin/ailang" >> "$GITHUB_ENV"
 

@@ -52,9 +52,21 @@ func TestOnboardingCatalogue(t *testing.T) {
 	t.Cleanup(func() { _ = runner.Close() })
 	r.env.domain = "gui/" + strconv.Itoa(os.Getuid())
 	rPresets := filepath.Join(r.home, ".ailang-world", "presets")
+	rProfiles := filepath.Join(r.home, "profiles")
 	_ = os.MkdirAll(rPresets, 0700)
 	_ = os.Chmod(rPresets, 0700)
-	_ = os.Chmod(r.src.profiles, 0700)
+	_ = os.MkdirAll(rProfiles, 0700)
+	_ = os.Chmod(rProfiles, 0700)
+	if entries, err := os.ReadDir(r.src.profiles); err == nil {
+		for _, ent := range entries {
+			if !ent.IsDir() {
+				if data, err := os.ReadFile(filepath.Join(r.src.profiles, ent.Name())); err == nil {
+					_ = os.WriteFile(filepath.Join(rProfiles, ent.Name()), data, 0600)
+				}
+			}
+		}
+	}
+	r.src.profiles = rProfiles
 	rec, _ := readServiceRecord(r.env.paths)
 	plist := renderServicePlist(worldServiceLabel, r.env.paths, []string{
 		r.env.paths.Binary, "serve", "--db", rec.Store, "--credentials-db", rec.Credentials,

@@ -28,14 +28,15 @@ func TestRunContextArgs(t *testing.T) {
 // exec allowance.
 func TestRunContextCancel(t *testing.T) {
 	fixture := archivePinned(t)
-	// fib(32) runs for tens of seconds on the pinned interpreter (fib(30)
-	// measured ~11 s), so a prompt return can only come from the ctx.
+	// fib(42) runs for tens of seconds even on the v1.6+ bytecode VM (fib(32)
+	// finishes in ~0.15s on the bytecode VM), so a prompt return can only come
+	// from the ctx.
 	src := source(`func fib(n: int) -> int {
   if n < 2 then n else fib(n - 1) + fib(n - 2)
 }
 
 export func main() -> int {
-  fib(32)
+  fib(42)
 }`)
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()

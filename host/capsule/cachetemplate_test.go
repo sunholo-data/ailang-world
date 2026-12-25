@@ -122,14 +122,26 @@ func (r *templateRig) run(runner *Runner) Result {
 // releases read the same way: a corrupt artifact makes the interpreter print
 // CACHE_INVALID for that module, recompile it and still succeed.
 //
-// poisonTemplate corrupts the entry module's compiled core in the template, so
-// a run that copies the template in, and reads it, says CACHE_INVALID. A run
+// templateCoreFiles returns compiled core.gob files in the template for both
+// the legacy layout (compile/modules/host__capsule__main*/core.gob, <= v1.5.0)
+// and the versioned content-addressed layout (compile/v*/*/core.gob, v1.6+).
+func (r *templateRig) templateCoreFiles() []string {
+	dir := r.a.CapsuleTemplateDir(r.ref, r.source)
+	if cores, err := filepath.Glob(filepath.Join(dir, "compile", "modules", "host__capsule__main*", "core.gob")); err == nil && len(cores) > 0 {
+		return cores
+	}
+	cores, _ := filepath.Glob(filepath.Join(dir, "compile", "v*", "*", "core.gob"))
+	return cores
+}
+
+// poisonTemplate corrupts compiled core.gob artifacts in the template, so a
+// run that copies the template in, and reads it, says CACHE_INVALID. A run
 // that compiles from scratch never sees the poisoned bytes.
 func (r *templateRig) poisonTemplate() {
 	r.t.Helper()
-	cores, err := filepath.Glob(filepath.Join(r.a.CapsuleTemplateDir(r.ref, r.source), "compile", "modules", "host__capsule__main*", "core.gob"))
-	if err != nil || len(cores) == 0 {
-		r.t.Fatalf("instrument: template has no compiled entry module core to poison (glob %v, err %v)", cores, err)
+	cores := r.templateCoreFiles()
+	if len(cores) == 0 {
+		r.t.Fatalf("instrument: template has no compiled module core to poison under %s", r.a.CapsuleTemplateDir(r.ref, r.source))
 	}
 	for _, c := range cores {
 		if err := os.WriteFile(c, []byte("poisoned by the warmth witness"), 0o600); err != nil {
@@ -142,10 +154,9 @@ func (r *templateRig) poisonTemplate() {
 func readTemplate(res Result) bool { return bytes.Contains(res.Stderr, []byte("CACHE_INVALID")) }
 
 // templateHasEntryCore is the cold witness: a run that promoted a template
-// compiled the entry module, because only a compile writes its core.
+// compiled module artifacts, because only a compile writes core.gob.
 func (r *templateRig) templateHasEntryCore() bool {
-	cores, err := filepath.Glob(filepath.Join(r.a.CapsuleTemplateDir(r.ref, r.source), "compile", "modules", "host__capsule__main*", "core.gob"))
-	return err == nil && len(cores) > 0
+	return len(r.templateCoreFiles()) > 0
 }
 
 // digestTree fingerprints a directory by (path, size, sha256, mtime).
@@ -175,27 +186,18 @@ func digestTree(t *testing.T, dir string) string {
 	return strings.Join(lines, "\n")
 }
 
-// AC3.2 (MUT-SHARE): a run never writes the template. The template is made
-// deliberately INCOMPLETE (a measured run on a complete one changes no file
-// content, P-M2), so a run that shared it would add files and rewrite
-// manifest.json.
+// AC3.2 (MUT-SHARE): a run never writes the template. The template's compiled
+// cores are poisoned so a run MUST recompile and rewrite its own cache; a run
+// that shared the template would overwrite the poisoned bytes in place.
 func TestCapsuleTemplateIsCopiedNotShared(t *testing.T) {
 	r := newTemplateRig(t)
 	r.buildTemplate()
 	dir := r.a.CapsuleTemplateDir(r.ref, r.source)
-	modules, err := filepath.Glob(filepath.Join(dir, "compile", "modules", "host__capsule__main*"))
-	if err != nil || len(modules) == 0 {
-		t.Fatalf("template has no compiled entry module (glob %v, err %v)", modules, err)
-	}
-	for _, m := range modules {
-		if err := os.RemoveAll(m); err != nil {
-			t.Fatal(err)
-		}
-	}
+	r.poisonTemplate()
 	before := digestTree(t, dir)
 	res := r.run(New(r.a, Config{Log: &syncBuf{}}))
 	if !readTemplate(res) {
-		t.Fatalf("premise: the incomplete template did not force a recompile (the interpreter says CACHE_INVALID for the missing entry module; stderr %q)", res.Stderr)
+		t.Fatalf("premise: the poisoned template did not force a recompile (the interpreter says CACHE_INVALID; stderr %q)", res.Stderr)
 	}
 	if after := digestTree(t, dir); after != before {
 		t.Fatalf("a run changed the template.\nbefore:\n%s\nafter:\n%s", before, after)
@@ -275,10 +277,10 @@ func TestCapsuleWarmRunsDoNotCompile(t *testing.T) {
 // floor-raise inventory.
 func TestPinnedInterpreterHonoursCacheDir(t *testing.T) {
 	r := newTemplateRig(t)
-	r.buildTemplate() // fails unless check wrote compile/manifest.json under CacheDirEnv
-	manifest := filepath.Join(r.a.CapsuleTemplateDir(r.ref, r.source), "compile", "manifest.json")
-	if info, err := os.Stat(manifest); err != nil || !info.Mode().IsRegular() {
-		t.Fatalf("%s = (%v, %v), want the manifest `check` wrote under %s", manifest, info, err, archive.CacheDirEnv)
+	r.buildTemplate() // fails unless check populated the compile cache under CacheDirEnv
+	dir := r.a.CapsuleTemplateDir(r.ref, r.source)
+	if !r.a.CapsuleTemplateReady(r.ref, r.source) || !r.templateHasEntryCore() {
+		t.Fatalf("template at %s lacks populated compile cache after check under %s", dir, archive.CacheDirEnv)
 	}
 	runner := New(r.a, Config{Log: &syncBuf{}})
 	r.poisonTemplate()
