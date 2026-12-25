@@ -514,8 +514,10 @@ func (e *daemonUnreachableError) Error() string {
 }
 
 // getDaemonHealth is GET http://<addr>/v1/health, bounded and unredirected.
+// 25s covers transient local host load spikes (e.g. concurrent go test / tsc
+// runs on the Studio) without failing scheduled episode starts or service checks.
 func getDaemonHealth(addr string) (daemon.HealthResponse, error) {
-	client := &http.Client{Timeout: 5 * time.Second,
+	client := &http.Client{Timeout: 25 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Get("http://" + addr + "/v1/health")
 	if err != nil {

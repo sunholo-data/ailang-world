@@ -33,13 +33,14 @@ const serviceExitTimeout = 30 * time.Second
 // margin. Under the old flat 2 s budget, the first real `service upgrade`
 // (attended 2026-11-18) had launchctl killed mid-kickstart ("signal: killed"),
 // and the rollback's kickstart was killed the same way, which left the service
-// stopped. Every other verb answers at once and keeps 2 s.
+// stopped. Non-stop verbs (print, bootstrap, getenv) use 10 s so brief host CPU
+// spikes do not prematurely SIGKILL `launchctl print` during install/stop checks.
 func launchctlBudget(verb string) time.Duration {
 	switch verb {
 	case "kickstart", "bootout":
 		return serviceExitTimeout + 15*time.Second
 	}
-	return 2 * time.Second
+	return 10 * time.Second
 }
 
 // command runs launchctl through toolprobe, the AC10-driven subprocess site that
