@@ -143,8 +143,9 @@ func (e *DenialError) Error() string {
 // EffectFailedError reports a dispatched handler failure after its immutable
 // failure record has been persisted. Live errors unwrap the handler's detail;
 // replay errors are reconstructed from the record alone and do not. Reason is
-// the record's failure line (row 255), live and on replay alike: "" unless
-// the handler returned a *HandlerFailure.
+// the record's failure line (row 255), live and on replay alike: always
+// populated for live failures, and preserved verbatim (including "") when
+// replaying legacy records.
 type EffectFailedError struct {
 	Effect    string
 	Scope     string
@@ -321,11 +322,7 @@ func (s *Session) invokeEffect(ctx context.Context, req EffectRequest, payload [
 			// SM.C's read-only reconciliation may resolve the receipt.
 			return nil, hashref.HashRef{}, err
 		}
-		reason := ""
-		var classified *HandlerFailure
-		if errors.As(err, &classified) {
-			reason = classified.Line()
-		}
+		reason := classifyHandlerFailure(req.Effect, err)
 		// Row 255 §3.7: no record carries a line until the store says so, so a
 		// binary that cannot decode the line refuses the store at open. A store
 		// that cannot be marked reports a write error; the debit stands.

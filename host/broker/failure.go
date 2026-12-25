@@ -4,11 +4,16 @@ package broker
 // failure that carries a bounded, recordable reason. The broker records
 // Line() in the failed effect record's `failure` field; the coordinator
 // returns the same line in the caller's world block, and `why` prints it.
-// Only a *HandlerFailure has a line: any other handler error records as
-// before, byte for byte.
+// Every live handler failure is classified into a closed class (preserving
+// explicit *HandlerFailure lines, and classifying all other errors via
+// classifyHandlerFailure); legacy records with an empty failure line still
+// decode and replay unchanged.
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -41,6 +46,16 @@ const FailEpisodeContext = "episode-context-refusal"
 // FailPackageScopeDenied carries a closed scoped file refusal reason.
 const FailPackageScopeDenied = "PackageScopeDenied"
 
+// General handler failure classes. Every live failed effect carries a bounded
+// failure line so callers can distinguish World timeouts, output overflows,
+// pre-dispatch tool refusals, and handler errors from script faults and know
+// whether the call is safe to repeat.
+const (
+	FailOutputOverflow = "output-overflow"
+	FailToolRefusal    = "tool-refusal"
+	FailHandlerError   = "handler-error"
+)
+
 var failureClasses = map[string]bool{
 	FailEpisodeContext: true,
 	FailExecMisrouted:  true, FailExecTools: true, FailExecStackDrift: true, FailExecSettingsDrift: true,
@@ -48,6 +63,8 @@ var failureClasses = map[string]bool{
 	FailCleanupIncomplete: true, FailSandboxStart: true,
 
 	FailPackageScopeDenied: true,
+
+	FailOutputOverflow: true, FailToolRefusal: true, FailHandlerError: true,
 }
 
 // HandlerFailure is a handler error with a class and a detail built from
@@ -106,6 +123,117 @@ func FailureLine(class, detail string) string {
 func ValidFailureLine(s string) bool {
 	class, detail, _ := strings.Cut(s, ": ")
 	return s != "" && FailureLine(class, detail) == s
+}
+
+// effectReadOnly reports whether effect is known to be read-only (cannot
+// mutate worktree or external state), so a failure after dispatch is safe to
+// repeat. Mutating and general effects default to false.
+func effectReadOnly(effect string) bool {
+	switch effect {
+	case EffectWorkspaceRead, EffectAilangCheck, EffectAilangDiscover, EffectFSRead, EffectHumanPollApproval:
+		return true
+	default:
+		return false
+	}
+}
+
+func repeatHint(effect string) string {
+	if effectReadOnly(effect) {
+		return "read-only, safe to repeat"
+	}
+	return "may have had side effects; verify state before repeating"
+}
+
+// classifyHandlerFailure maps any dispatched handler error to a non-empty,
+// bounded FailureLine. Already-classified *HandlerFailure errors keep their
+// exact line; all other errors are classified by error type using World's own
+// words so no live failed effect records an empty reason and no host paths,
+// secrets, or unbounded stderr leak into the record.
+func classifyHandlerFailure(effect string, err error) string {
+	var classified *HandlerFailure
+	if errors.As(err, &classified) {
+		if line := classified.Line(); line != "" {
+			return line
+		}
+	}
+	label := effect
+	if label == "" {
+		label = "effect"
+	}
+	hint := repeatHint(effect)
+
+	var timeout *HandlerTimeoutError
+	if errors.As(err, &timeout) {
+		if timeout.Timeout > 0 {
+			return FailureLine(FailTimeBudgetSpent, fmt.Sprintf("%s timed out after %s (%s)", label, timeout.Timeout.Round(time.Millisecond), hint))
+		}
+		return FailureLine(FailTimeBudgetSpent, fmt.Sprintf("%s timed out (%s)", label, hint))
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return FailureLine(FailTimeBudgetSpent, fmt.Sprintf("%s exceeded deadline (%s)", label, hint))
+	}
+
+	var overflow *HandlerOutputOverflowError
+	if errors.As(err, &overflow) {
+		if overflow.Limit > 0 {
+			return FailureLine(FailOutputOverflow, fmt.Sprintf("%s output exceeded %d bytes (%s)", label, overflow.Limit, hint))
+		}
+		return FailureLine(FailOutputOverflow, fmt.Sprintf("%s output exceeded limit (%s)", label, hint))
+	}
+	if errors.Is(err, ErrHandlerOverflow) {
+		return FailureLine(FailOutputOverflow, fmt.Sprintf("%s output exceeded limit (%s)", label, hint))
+	}
+
+	var refusal *AilangToolRefusalError
+	if errors.As(err, &refusal) {
+		detail := refusal.Why
+		if refusal.Op != "" {
+			if detail != "" {
+				detail = refusal.Op + ": " + detail
+			} else {
+				detail = refusal.Op
+			}
+		}
+		if detail != "" {
+			return FailureLine(FailToolRefusal, fmt.Sprintf("%s refused (no side effects, safe to repeat after fixing input): %s", label, detail))
+		}
+		return FailureLine(FailToolRefusal, fmt.Sprintf("%s refused (no side effects, safe to repeat after fixing input)", label))
+	}
+
+	if cleanupIncomplete(err) {
+		return FailureLine(FailCleanupIncomplete, fmt.Sprintf("%s processes were not all reaped (%s)", label, hint))
+	}
+
+	var envErr *AilangRunEnvelopeError
+	if errors.As(err, &envErr) {
+		return FailureLine(FailHandlerError, fmt.Sprintf("%s produced unrecognised outcome envelope (exit %d; %s)", label, envErr.ExitCode, hint))
+	}
+
+	var exitErr *HandlerExitError
+	if errors.As(err, &exitErr) {
+		var procErr *exec.ExitError
+		if errors.As(exitErr.Err, &procErr) {
+			if code := procErr.ExitCode(); code < 0 {
+				return FailureLine(FailHandlerError, fmt.Sprintf("%s terminated by signal (%s)", label, hint))
+			}
+			return FailureLine(FailHandlerError, fmt.Sprintf("%s exited %d (%s)", label, procErr.ExitCode(), hint))
+		}
+		return FailureLine(FailHandlerError, fmt.Sprintf("%s subprocess failed (%s)", label, hint))
+	}
+
+	var procErr *exec.ExitError
+	if errors.As(err, &procErr) {
+		if code := procErr.ExitCode(); code < 0 {
+			return FailureLine(FailHandlerError, fmt.Sprintf("%s terminated by signal (%s)", label, hint))
+		}
+		return FailureLine(FailHandlerError, fmt.Sprintf("%s exited %d (%s)", label, procErr.ExitCode(), hint))
+	}
+
+	if errors.Is(err, context.Canceled) {
+		return FailureLine(FailHandlerError, fmt.Sprintf("%s canceled (%s)", label, hint))
+	}
+
+	return FailureLine(FailHandlerError, fmt.Sprintf("%s handler failed (%s)", label, hint))
 }
 
 // execDisclosed is what an exec failure line may name verbatim: the paths a

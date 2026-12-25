@@ -24,8 +24,8 @@ import (
 
 // TL: the bounding rule.
 func TestFailureLineBoundsAndSanitises(t *testing.T) {
-	if len(failureClasses) != 12 {
-		t.Fatalf("failure classes = %d, want the closed set of 12", len(failureClasses))
+	if len(failureClasses) != 15 {
+		t.Fatalf("failure classes = %d, want the closed set of 15", len(failureClasses))
 	}
 	long := strings.Repeat("é", 300)
 	for _, tc := range []struct{ class, detail, want string }{
@@ -326,8 +326,9 @@ func (o *orderStore) PutObject(ctx context.Context, obj store.Object) error {
 }
 
 // TV (§3.7): the store is raised to schema 6 before the first lined record;
-// a failure with no line leaves it at 5; a failed mark returns a write error
-// without a record or outcome, rerun or refund.
+// a succeeding effect leaves it at 5; every live failed effect (classified or
+// unclassified) carries a failure line and raises it to 6; a failed mark
+// returns a write error without a record or outcome, rerun or refund.
 func TestFailureLineMarksTheStoreFirst(t *testing.T) {
 	classified := &HandlerFailure{Class: FailSeedCache, Detail: "GOCACHE: timed out after 9s", Err: errors.New("boom")}
 	for _, tc := range []struct {
@@ -338,7 +339,8 @@ func TestFailureLineMarksTheStoreFirst(t *testing.T) {
 		wantLine    string
 	}{
 		{"line marks", classified, false, 6, "seed-cache: GOCACHE: timed out after 9s"},
-		{"no line, no mark", errors.New("plain"), false, 5, ""},
+		{"unclassified error marks", errors.New("plain"), false, 6, "handler-error: Workspace.Exec handler failed (may have had side effects; verify state before repeating)"},
+		{"success does not mark", nil, false, 5, ""},
 		{"mark refused, write error", classified, true, 5, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -368,6 +370,15 @@ func TestFailureLineMarksTheStoreFirst(t *testing.T) {
 			}
 			if v, err := store.WorldSchemaVersion(path); err != nil || v != tc.wantVersion {
 				t.Fatalf("store user_version = %d, %v; want %d", v, err, tc.wantVersion)
+			}
+			if tc.err == nil {
+				if err != nil {
+					t.Fatalf("Invoke = %v, want nil", err)
+				}
+				if strings.Join(ordered.order, ",") != "record" {
+					t.Fatalf("call order = %v, want record without mark", ordered.order)
+				}
+				return
 			}
 			if tc.refuse {
 				var writeErr *OutcomeWriteError
@@ -401,5 +412,216 @@ func TestFailureLineMarksTheStoreFirst(t *testing.T) {
 				t.Fatalf("call order = %v, want the mark before the lined record", ordered.order)
 			}
 		})
+	}
+}
+
+func TestClassifyHandlerFailure(t *testing.T) {
+	const secret = "/Users/op/.secret/token"
+	for _, tc := range []struct {
+		name   string
+		effect string
+		err    error
+		want   string
+	}{
+		{
+			name:   "ailang run timeout wrapped with stderr",
+			effect: EffectAilangRun,
+			err:    fmt.Errorf("%w (stderr %q)", &HandlerTimeoutError{Timeout: 10 * time.Second}, secret),
+			want:   "time-budget-spent: Ailang.Run timed out after 10s (may have had side effects; verify state before repeating)",
+		},
+		{
+			name:   "ailang run deadline exceeded",
+			effect: EffectAilangRun,
+			err:    fmt.Errorf("run failed %s: %w", secret, context.DeadlineExceeded),
+			want:   "time-budget-spent: Ailang.Run exceeded deadline (may have had side effects; verify state before repeating)",
+		},
+		{
+			name:   "readonly workspace read timeout",
+			effect: EffectWorkspaceRead,
+			err:    &HandlerTimeoutError{Timeout: 5 * time.Second},
+			want:   "time-budget-spent: Workspace.Read timed out after 5s (read-only, safe to repeat)",
+		},
+		{
+			name:   "readonly ailang check deadline exceeded",
+			effect: EffectAilangCheck,
+			err:    context.DeadlineExceeded,
+			want:   "time-budget-spent: Ailang.Check exceeded deadline (read-only, safe to repeat)",
+		},
+		{
+			name:   "readonly ailang discover timeout",
+			effect: EffectAilangDiscover,
+			err:    &HandlerTimeoutError{Timeout: 2500 * time.Millisecond},
+			want:   "time-budget-spent: Ailang.Discover timed out after 2.5s (read-only, safe to repeat)",
+		},
+		{
+			name:   "mutating output overflow",
+			effect: EffectAilangRun,
+			err:    fmt.Errorf("%w (stderr %q)", &HandlerOutputOverflowError{Limit: 8 << 20}, secret),
+			want:   "output-overflow: Ailang.Run output exceeded 8388608 bytes (may have had side effects; verify state before repeating)",
+		},
+		{
+			name:   "readonly output overflow",
+			effect: EffectWorkspaceRead,
+			err:    &HandlerOutputOverflowError{Limit: 1024},
+			want:   "output-overflow: Workspace.Read output exceeded 1024 bytes (read-only, safe to repeat)",
+		},
+		{
+			name:   "tool refusal pre-dispatch",
+			effect: EffectAilangRun,
+			err:    &AilangToolRefusalError{Effect: EffectAilangRun, Why: "refused: path is hidden by exec profile deny_read"},
+			want:   "tool-refusal: Ailang.Run refused (no side effects, safe to repeat after fixing input): refused: path is hidden by exec profile deny_read",
+		},
+		{
+			name:   "tool refusal with op",
+			effect: EffectWorkspaceWrite,
+			err:    &AilangToolRefusalError{Effect: EffectWorkspaceWrite, Op: "delete", Why: "not in this effect's op allowlist"},
+			want:   "tool-refusal: Workspace.Write refused (no side effects, safe to repeat after fixing input): delete: not in this effect's op allowlist",
+		},
+		{
+			name:   "envelope error scrubs stdout and stderr",
+			effect: EffectAilangRun,
+			err:    &AilangRunEnvelopeError{ExitCode: 2, Stdout: secret, Stderr: secret},
+			want:   "handler-error: Ailang.Run produced unrecognised outcome envelope (exit 2; may have had side effects; verify state before repeating)",
+		},
+		{
+			name:   "handler exit error scrubs output",
+			effect: EffectAilangRun,
+			err:    &HandlerExitError{Err: errors.New("signal: killed"), Output: []byte(secret)},
+			want:   "handler-error: Ailang.Run subprocess failed (may have had side effects; verify state before repeating)",
+		},
+		{
+			name:   "cleanup incomplete",
+			effect: EffectAilangRun,
+			err:    fmt.Errorf("reap: %w", procbound.ErrCleanupIncomplete),
+			want:   "cleanup-incomplete: Ailang.Run processes were not all reaped (may have had side effects; verify state before repeating)",
+		},
+		{
+			name:   "timeout joined with cleanup incomplete stays time-budget-spent",
+			effect: EffectAilangRun,
+			err:    errors.Join(&HandlerTimeoutError{Timeout: 10 * time.Second}, procbound.ErrCleanupIncomplete),
+			want:   "time-budget-spent: Ailang.Run timed out after 10s (may have had side effects; verify state before repeating)",
+		},
+		{
+			name:   "generic unclassified mutating error scrubs secret",
+			effect: EffectWorkspaceDelete,
+			err:    errors.New("open " + secret + ": permission denied"),
+			want:   "handler-error: Workspace.Delete handler failed (may have had side effects; verify state before repeating)",
+		},
+		{
+			name:   "generic unclassified readonly error",
+			effect: EffectWorkspaceRead,
+			err:    errors.New("open " + secret + ": permission denied"),
+			want:   "handler-error: Workspace.Read handler failed (read-only, safe to repeat)",
+		},
+		{
+			name:   "existing HandlerFailure preserved",
+			effect: EffectWorkspaceExec,
+			err:    &HandlerFailure{Class: FailSeedCache, Detail: "GOCACHE: timed out after 9s", Err: errors.New(secret)},
+			want:   "seed-cache: GOCACHE: timed out after 9s",
+		},
+		{
+			name:   "HandlerFailure with unknown class falls back to handler-error",
+			effect: EffectAilangRun,
+			err:    &HandlerFailure{Class: "unknown-class", Detail: secret, Err: errors.New(secret)},
+			want:   "handler-error: Ailang.Run handler failed (may have had side effects; verify state before repeating)",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := classifyHandlerFailure(tc.effect, tc.err)
+			if got != tc.want {
+				t.Fatalf("classifyHandlerFailure(%q, %v) =\n  %q\nwant:\n  %q", tc.effect, tc.err, got, tc.want)
+			}
+			if strings.Contains(got, secret) {
+				t.Fatalf("failure line leaked secret: %q", got)
+			}
+			if len(got) > FailureLineMax || !ValidFailureLine(got) {
+				t.Fatalf("failure line %q (%d bytes) is not a valid bounded line", got, len(got))
+			}
+			rec := EffectRecord{
+				Effect: tc.effect, Scope: WorkspaceScope, Cost: 1, BudgetBefore: 5, BudgetAfter: 4,
+				Allowed: true, Failed: true, RequestRef: hashref.SumSHA256([]byte("req")), Failure: got,
+			}
+			if !FailureConsistent(rec) || !RecordConsistent(rec) {
+				t.Fatalf("record with failure %q failed consistency checks", got)
+			}
+		})
+	}
+
+	// Long tool refusal is still bounded to FailureLineMax and keeps the repeatability hint.
+	longRefusal := classifyHandlerFailure(EffectAilangRun, &AilangToolRefusalError{
+		Effect: EffectAilangRun,
+		Why:    strings.Repeat("x", 300),
+	})
+	if len(longRefusal) > FailureLineMax || !ValidFailureLine(longRefusal) || !strings.HasSuffix(longRefusal, "…") {
+		t.Fatalf("long refusal line = %q (%d bytes), want valid bounded line ending in …", longRefusal, len(longRefusal))
+	}
+	if !strings.Contains(longRefusal, "no side effects, safe to repeat after fixing input") {
+		t.Fatalf("long refusal line lost repeatability hint: %q", longRefusal)
+	}
+}
+
+func TestAilangRunTimeoutProducesReasonInBrokerRecordAndReplay(t *testing.T) {
+	st := openTestStore(t)
+	grants := []Capability{{Effect: EffectAilangRun, Scope: WorkspaceScope, ExpiresAt: 100, Budget: 5}}
+	req := EffectRequest{Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1, Now: 1}
+	handlerErr := fmt.Errorf("%w (stderr %q)", &HandlerTimeoutError{Timeout: 10 * time.Second}, "host secret /Users/op/.secret")
+	live := NewSession(st, "ep-timeout", grants, Registry{
+		EffectAilangRun: HandlerFunc(func(context.Context, EffectRequest, []byte) ([]byte, error) {
+			return nil, handlerErr
+		}),
+	})
+	_, ref, err := live.Invoke(boundedTestContext(t), req, []byte(`{"path":"main.ail"}`))
+	var failed *EffectFailedError
+	if !errors.As(err, &failed) {
+		t.Fatalf("Invoke = %v, want *EffectFailedError", err)
+	}
+	const wantReason = "time-budget-spent: Ailang.Run timed out after 10s (may have had side effects; verify state before repeating)"
+	if failed.Reason != wantReason {
+		t.Fatalf("live EffectFailedError.Reason = %q, want %q", failed.Reason, wantReason)
+	}
+	obj, ok, err := st.GetObject(boundedTestContext(t), ref)
+	if err != nil || !ok {
+		t.Fatalf("GetObject(%s) = ok:%v err:%v", ref, ok, err)
+	}
+	rec, err := DecodeRecord(obj.Payload)
+	if err != nil || !rec.Allowed || !rec.Failed || rec.Failure != wantReason || !FailureConsistent(rec) || !RecordConsistent(rec) {
+		t.Fatalf("decoded record = %#v, err=%v; want Failure=%q", rec, err, wantReason)
+	}
+
+	replay := NewReplaySession(st, grants, nil, []hashref.HashRef{ref})
+	_, replayRef, replayErr := replay.Invoke(boundedTestContext(t), req, []byte(`{"path":"main.ail"}`))
+	var replayFailed *EffectFailedError
+	if !errors.As(replayErr, &replayFailed) || replayRef != ref || replayFailed.Reason != wantReason {
+		t.Fatalf("replay = ref:%s err:%#v; want ref:%s reason:%q", replayRef, replayErr, ref, wantReason)
+	}
+}
+
+func TestReplayLegacyEmptyFailureRecord(t *testing.T) {
+	st := openTestStore(t)
+	grants := []Capability{{Effect: EffectAilangRun, Scope: WorkspaceScope, ExpiresAt: 100, Budget: 5}}
+	req := EffectRequest{Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1, Now: 1}
+	payload := []byte(`{"path":"main.ail"}`)
+	legacy := EffectRecord{
+		Effect: EffectAilangRun, Scope: WorkspaceScope, Cost: 1,
+		BudgetBefore: 5, BudgetAfter: 4, Allowed: true, Failed: true,
+		RequestRef: requestHash(req, payload),
+		Failure:    "",
+	}
+	if !FailureConsistent(legacy) || !RecordConsistent(legacy) {
+		t.Fatalf("legacy record with empty Failure must remain consistent")
+	}
+	obj := recordObject(legacy)
+	if strings.Contains(string(obj.Payload), `"failure"`) {
+		t.Fatalf("legacy empty-Failure wire bytes unexpectedly contain failure key: %s", obj.Payload)
+	}
+	if err := st.PutObject(boundedTestContext(t), obj); err != nil {
+		t.Fatal(err)
+	}
+
+	replay := NewReplaySession(st, grants, nil, []hashref.HashRef{obj.Hash})
+	_, replayRef, replayErr := replay.Invoke(boundedTestContext(t), req, payload)
+	var failed *EffectFailedError
+	if !errors.As(replayErr, &failed) || replayRef != obj.Hash || failed.Reason != "" {
+		t.Fatalf("legacy replay = ref:%s err:%#v; want empty Reason on legacy record", replayRef, replayErr)
 	}
 }
