@@ -417,6 +417,7 @@
 
 .asw-launch-agent-select {
   height: 28px;
+  max-width: 100%;
   padding: 0 8px;
   border-radius: 7px;
   border: 1px solid var(--line);
@@ -574,16 +575,17 @@
 
 .asw-action-card {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px 10px;
   padding: 10px 12px;
   border-radius: 8px;
   border: 1px solid var(--cardLine, var(--line));
   background: var(--card);
   min-width: 0;
   max-width: 100%;
+  overflow: hidden;
   box-sizing: border-box;
 }
 
@@ -591,18 +593,22 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1 1 180px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .asw-action-title {
   font: 600 12.5px/1.25 var(--font);
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .asw-action-desc {
   font-size: 11.5px;
   color: var(--sub);
   line-height: 1.35;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -610,9 +616,11 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 6px;
-  flex-shrink: 0;
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .asw-action-btn {
@@ -642,8 +650,11 @@
 }
 
 .asw-action-status {
-  font: 600 11.5px/1.2 var(--mono);
+  font: 600 11.5px/1.3 var(--mono);
   color: var(--sub);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .asw-action-status.is-ok {
@@ -675,7 +686,11 @@
 .asw-action-extra {
   flex-basis: 100%;
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .asw-action-extra .asw-action-link {
