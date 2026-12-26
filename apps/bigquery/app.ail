@@ -1,0 +1,423 @@
+module bigquery/app
+
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getArray, getObject, getStringArrayOrEmpty)
+import std/string (length as strLength, trim, toLower, endsWith, startsWith, contains, split, join, substring)
+import std/list (length as listLength, map, take)
+import std/io (println)
+
+-- BigQuery Analytics (apps/bigquery/app.ail) — Live-executed AILANG World App.
+-- Pure read-only SQL planning, DML/DDL refusal, row/byte cap guards, identifier
+-- validation, and A2UI card/table rendering executed directly by ailang-worldd
+-- via host/worldappail under --caps IO (zero FS/Net/Env capabilities).
+
+export func bqActionAllowed(action: string) -> bool ! {}
+ensures {
+  result == (action == "describe" || action == "query_plan" || action == "format_results")
+}
+tests [
+  ("describe", true),
+  ("query_plan", true),
+  ("format_results", true),
+  ("exec", false),
+  ("drop", false),
+  ("", false)
+]
+{
+  action == "describe" || action == "query_plan" || action == "format_results"
+}
+
+export func bqToolAllowed(tool: string) -> bool ! {}
+ensures {
+  result == (
+    tool == "list_datasets"
+    || tool == "list_tables"
+    || tool == "get_table_schema"
+    || tool == "execute_sql_readonly"
+  )
+}
+tests [
+  ("list_datasets", true),
+  ("list_tables", true),
+  ("get_table_schema", true),
+  ("execute_sql_readonly", true),
+  ("execute_sql", false),
+  ("delete_table", false),
+  ("", false)
+]
+{
+  tool == "list_datasets"
+    || tool == "list_tables"
+    || tool == "get_table_schema"
+    || tool == "execute_sql_readonly"
+}
+
+-- Expects whitespace-normalized, lowercased SQL (see normalizeSql).
+-- Permits only single-statement SELECT / WITH queries and refuses DML/DDL keywords,
+-- statement separators, and SQL comment delimiters.
+export func bqSqlReadOnlyOk(sqlLower: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(sqlLower) >= 7
+    && strLength(sqlLower) <= 8192
+    && (startsWith(sqlLower, "select ") || startsWith(sqlLower, "with "))
+    && !(contains(sqlLower, ";"))
+    && !(contains(sqlLower, "--"))
+    && !(contains(sqlLower, "/*"))
+    && !(contains(sqlLower, "insert "))
+    && !(contains(sqlLower, "update "))
+    && !(contains(sqlLower, "delete "))
+    && !(contains(sqlLower, "drop "))
+    && !(contains(sqlLower, "alter "))
+    && !(contains(sqlLower, "truncate "))
+    && !(contains(sqlLower, "merge "))
+    && !(contains(sqlLower, "create "))
+    && !(contains(sqlLower, "grant "))
+    && !(contains(sqlLower, "revoke "))
+  )
+}
+tests [
+  ("select id, created_at from analytics.events limit 50", true),
+  ("with recent as (select id from analytics.events) select count(*) from recent", true),
+  ("drop table analytics.events", false),
+  ("select 1; drop table analytics.events", false),
+  ("insert into analytics.events values (1)", false),
+  ("update analytics.events set x = 1", false),
+  ("delete from analytics.events where id = 1", false),
+  ("alter table analytics.events add column y string", false),
+  ("truncate table analytics.events", false),
+  ("merge analytics.t using analytics.s on t.id = s.id", false),
+  ("create table analytics.tmp as select 1", false),
+  ("grant select on analytics.events to user", false),
+  ("revoke select on analytics.events from user", false),
+  ("select 1 -- comment", false),
+  ("select /* hidden */ 1", false),
+  ("", false)
+]
+{
+  strLength(sqlLower) >= 7
+    && strLength(sqlLower) <= 8192
+    && (startsWith(sqlLower, "select ") || startsWith(sqlLower, "with "))
+    && !(contains(sqlLower, ";"))
+    && !(contains(sqlLower, "--"))
+    && !(contains(sqlLower, "/*"))
+    && !(contains(sqlLower, "insert "))
+    && !(contains(sqlLower, "update "))
+    && !(contains(sqlLower, "delete "))
+    && !(contains(sqlLower, "drop "))
+    && !(contains(sqlLower, "alter "))
+    && !(contains(sqlLower, "truncate "))
+    && !(contains(sqlLower, "merge "))
+    && !(contains(sqlLower, "create "))
+    && !(contains(sqlLower, "grant "))
+    && !(contains(sqlLower, "revoke "))
+}
+
+export func bqRowLimitClamp(limit: int) -> int ! {}
+ensures {
+  result >= 1 && result <= 1000
+  && (limit <= 0 || limit > 1000 || result == limit)
+  && (limit > 0 || result == 100)
+  && (limit <= 1000 || result == 1000)
+}
+tests [
+  (-10, 100),
+  (0, 100),
+  (1, 1),
+  (50, 50),
+  (100, 100),
+  (1000, 1000),
+  (5000, 1000)
+]
+{
+  if limit <= 0 then 100
+  else if limit > 1000 then 1000
+  else limit
+}
+
+export func bqBytesCapOk(bytes: int) -> bool ! {}
+ensures {
+  result == (bytes >= 1048576 && bytes <= 10737418240)
+}
+tests [
+  (-1, false),
+  (0, false),
+  (1048575, false),
+  (1048576, true),
+  (1073741824, true),
+  (10737418240, true),
+  (10737418241, false)
+]
+{
+  bytes >= 1048576 && bytes <= 10737418240
+}
+
+export func bqIdentifierOk(ident: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(ident) >= 1 && strLength(ident) <= 128
+    && !(startsWith(ident, "-"))
+    && !(startsWith(ident, "."))
+    && !(endsWith(ident, "."))
+    && !(contains(ident, " "))
+    && !(contains(ident, ";"))
+    && !(contains(ident, ".."))
+    && !(contains(ident, "/"))
+    && !(contains(ident, "\\"))
+    && !(contains(ident, "'"))
+    && !(contains(ident, "\""))
+    && !(contains(ident, "`"))
+    && !(contains(ident, "$"))
+  )
+}
+tests [
+  ("my-gcp-project-123", true),
+  ("analytics_prod", true),
+  ("my-proj.analytics_prod.events_2026", true),
+  ("", false),
+  ("-leading-dash", false),
+  (".leading-dot", false),
+  ("trailing-dot.", false),
+  ("bad..dots", false),
+  ("has space", false),
+  ("bad;drop", false),
+  ("path/traversal", false),
+  ("bad\\slash", false),
+  ("'quoted'", false),
+  ("`backtick`", false),
+  ("bad$var", false)
+]
+{
+  strLength(ident) >= 1 && strLength(ident) <= 128
+    && !(startsWith(ident, "-"))
+    && !(startsWith(ident, "."))
+    && !(endsWith(ident, "."))
+    && !(contains(ident, " "))
+    && !(contains(ident, ";"))
+    && !(contains(ident, ".."))
+    && !(contains(ident, "/"))
+    && !(contains(ident, "\\"))
+    && !(contains(ident, "'"))
+    && !(contains(ident, "\""))
+    && !(contains(ident, "`"))
+    && !(contains(ident, "$"))
+}
+
+func strOr(j: Json, key: string, fallback: string) -> string ! {} {
+  match getString(j, key) {
+    Some(s) => trim(s),
+    None => fallback
+  }
+}
+
+func intOr(j: Json, key: string, fallback: int) -> int ! {} {
+  match getInt(j, key) {
+    Some(n) => n,
+    None => fallback
+  }
+}
+
+func arrOr(j: Json, key: string) -> list[Json] ! {} {
+  match getArray(j, key) {
+    Some(xs) => xs,
+    None => []
+  }
+}
+
+func truncStr(s: string, maxLen: int) -> string ! {} {
+  if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
+}
+
+func normalizeSql(raw: string) -> string ! {} {
+  let noCr = join(" ", split(raw, "\r"));
+  let noNl = join(" ", split(noCr, "\n"));
+  let noTab = join(" ", split(noNl, "\t"));
+  trim(toLower(noTab))
+}
+
+func formatBytesLabel(bytes: int) -> string ! {} {
+  if bytes >= 1073741824 then "${show(bytes / 1073741824)} GiB"
+  else "${show(bytes / 1048576)} MiB"
+}
+
+func cellToString(cell: Json) -> string ! {} {
+  let wrapped = jo([kv("c", cell)]);
+  match getString(wrapped, "c") {
+    Some(s) => truncStr(trim(s), 160),
+    None => match getInt(wrapped, "c") {
+      Some(n) => show(n),
+      None => truncStr(encode(cell), 160)
+    }
+  }
+}
+
+func handleDescribe() -> Json ! {} {
+  let card = jo([
+    kv("title", js("BigQuery Analytics (AILANG)")),
+    kv("subtitle", js("Read-only SQL planner & A2UI table renderer powered by apps/bigquery/app.ail")),
+    kv("badge", js("bigquery/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Mode")), kv("value", js("Read-only")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Row limit")), kv("value", js("1..1000 (def 100)")), kv("tone", js("neutral"))]),
+      jo([kv("label", js("Bytes cap")), kv("value", js("1 MiB..10 GiB")), kv("tone", js("neutral"))])
+    ])),
+    kv("checklist", ja([
+      jo([kv("label", js("Read-only SELECT/WITH guard (Z3-verified)")), kv("status", js("done"))]),
+      jo([kv("label", js("Blind host credentials via file0600 (GOOGLE_APPLICATION_CREDENTIALS)")), kv("status", js("done"))]),
+      jo([kv("label", js("Allowlisted tools: list_datasets, list_tables, get_table_schema, execute_sql_readonly")), kv("status", js("done"))])
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("bigquery")),
+    kv("action", js("describe")),
+    kv("plan", jo([
+      kv("runtime", js("ailang")),
+      kv("module", js("bigquery/app")),
+      kv("connector", js("bigquery")),
+      kv("default_tool", js("execute_sql_readonly")),
+      kv("default_row_limit", jint(100)),
+      kv("max_row_limit", jint(1000)),
+      kv("default_max_bytes_billed", jint(1073741824))
+    ])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("BigQuery Analytics validates read-only SQL, row caps, and byte caps live in `apps/bigquery/app.ail` before chaining `bigquery/execute_sql_readonly`."))
+  ])
+}
+
+func handleQueryPlan(params: Json) -> Json ! {} {
+  let rawSql = strOr(params, "sql", strOr(params, "query", ""));
+  let normSql = normalizeSql(rawSql);
+  let reqLimit = intOr(params, "limit", intOr(params, "row_limit", 100));
+  let clampedLimit = bqRowLimitClamp(reqLimit);
+  let bytesCap = intOr(params, "max_bytes_billed", 1073741824);
+  let project = strOr(params, "project", "");
+  let dataset = strOr(params, "dataset", "");
+  let tool = strOr(params, "tool", "execute_sql_readonly");
+
+  if !(bqToolAllowed(tool)) then
+    jo([kv("ok", jb(false)), kv("error", js("disallowed BigQuery tool: ${tool}"))])
+  else if !(bqSqlReadOnlyOk(normSql)) then
+    jo([kv("ok", jb(false)), kv("error", js("SQL refused by read-only policy: only single-statement SELECT/WITH queries without DML/DDL are permitted"))])
+  else if !(bqBytesCapOk(bytesCap)) then
+    jo([kv("ok", jb(false)), kv("error", js("max_bytes_billed out of bounds (must be between 1 MiB and 10 GiB)"))])
+  else if project != "" && !(bqIdentifierOk(project)) then
+    jo([kv("ok", jb(false)), kv("error", js("invalid BigQuery project identifier: ${project}"))])
+  else if dataset != "" && !(bqIdentifierOk(dataset)) then
+    jo([kv("ok", jb(false)), kv("error", js("invalid BigQuery dataset identifier: ${dataset}"))])
+  else {
+    let bytesLbl = formatBytesLabel(bytesCap);
+    let targetScope = if project != "" && dataset != "" then "${project}.${dataset}"
+      else if project != "" then project
+      else if dataset != "" then dataset
+      else "default project";
+    let card = jo([
+      kv("title", js("BigQuery Query Plan")),
+      kv("subtitle", js("${targetScope} · limit ${show(clampedLimit)} rows · cap ${bytesLbl}")),
+      kv("badge", js("bigquery/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("SQL Policy")), kv("value", js("Read-only")), kv("tone", js("ok"))]),
+        jo([kv("label", js("Row Limit")), kv("value", js("${show(clampedLimit)}")), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Max Bytes")), kv("value", js(bytesLbl)), kv("tone", js("neutral"))])
+      ])),
+      kv("checklist", ja([
+        jo([kv("label", js("Single-statement SELECT/WITH verified")), kv("status", js("done"))]),
+        jo([kv("label", js("DML/DDL and comment tokens absent")), kv("status", js("done"))]),
+        jo([kv("label", js("Row limit clamped to ${show(clampedLimit)} (1..1000)")), kv("status", js("done"))]),
+        jo([kv("label", js("Chain target: bigquery/${tool}")), kv("status", js("done")), kv("detail", js("Host injects GOOGLE_APPLICATION_CREDENTIALS from file0600"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("bigquery")),
+      kv("action", js("query_plan")),
+      kv("plan", jo([
+        kv("connector", js("bigquery")),
+        kv("tool", js(tool)),
+        kv("sql", js(rawSql)),
+        kv("row_limit", jint(clampedLimit)),
+        kv("max_bytes_billed", jint(bytesCap)),
+        kv("project", js(project)),
+        kv("dataset", js(dataset)),
+        kv("read_only_verified", jb(true))
+      ])),
+      kv("chain", jo([
+        kv("next_app", js("bigquery/${tool}")),
+        kv("mode", js("read"))
+      ])),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Read-only BigQuery plan approved for `bigquery/${tool}` (limit **${show(clampedLimit)}** rows, max **${bytesLbl}** billed)."))
+    ])
+  }
+}
+
+func handleFormatResults(params: Json) -> Json ! {} {
+  let title = strOr(params, "title", "BigQuery Query Results");
+  let rawCols = take(8, getStringArrayOrEmpty(params, "columns"));
+  let colCount = listLength(rawCols);
+  let rawRows = take(25, arrOr(params, "rows"));
+  let rowCount = listLength(rawRows);
+  let totalRows = intOr(params, "total_rows", rowCount);
+  let bytesProcessed = intOr(params, "bytes_processed", 0);
+
+  if colCount == 0 then
+    jo([kv("ok", jb(false)), kv("error", js("format_results requires at least one column"))])
+  else {
+    let colJson = map(\c. js(truncStr(trim(c), 64)), rawCols);
+    let rowJson = map(
+      \r. {
+        let cells = take(colCount, arrOr(jo([kv("r", r)]), "r"));
+        ja(map(\c. js(cellToString(c)), cells))
+      },
+      rawRows
+    );
+    let bytesText = if bytesProcessed >= 1048576 then formatBytesLabel(bytesProcessed)
+      else if bytesProcessed > 0 then "${show(bytesProcessed)} B"
+      else "n/a";
+    let card = jo([
+      kv("title", js(truncStr(title, 96))),
+      kv("subtitle", js("${show(rowCount)} of ${show(totalRows)} rows · ${show(colCount)} columns")),
+      kv("badge", js("bigquery/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Rows shown")), kv("value", js("${show(rowCount)}")), kv("tone", js("ok"))]),
+        jo([kv("label", js("Columns")), kv("value", js("${show(colCount)}")), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Bytes scanned")), kv("value", js(bytesText)), kv("tone", js("neutral"))])
+      ])),
+      kv("table", jo([
+        kv("columns", ja(colJson)),
+        kv("rows", ja(rowJson))
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("bigquery")),
+      kv("action", js("format_results")),
+      kv("plan", jo([
+        kv("columns_count", jint(colCount)),
+        kv("rows_shown", jint(rowCount)),
+        kv("total_rows", jint(totalRows)),
+        kv("bytes_processed", jint(bytesProcessed))
+      ])),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Rendered **${show(rowCount)}** BigQuery result rows across **${show(colCount)}** columns."))
+    ])
+  }
+}
+
+export func runApp(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(e) => encode(jo([kv("ok", jb(false)), kv("error", js(e))])),
+    Ok(req) => {
+      let action = strOr(req, "action", "describe");
+      let params = match getObject(req, "params") { Some(o) => o, None => jo([]) };
+      if !(bqActionAllowed(action)) then
+        encode(jo([kv("ok", jb(false)), kv("error", js("unsupported bigquery app action: ${action}"))]))
+      else if action == "describe" then encode(handleDescribe())
+      else if action == "query_plan" then encode(handleQueryPlan(params))
+      else encode(handleFormatResults(params))
+    }
+  }
+}
+
+export func main(raw: string) -> () ! {IO} {
+  println(runApp(raw))
+}

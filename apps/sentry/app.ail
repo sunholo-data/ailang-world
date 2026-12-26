@@ -1,0 +1,356 @@
+module sentry/app
+
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getObject)
+import std/string (length as strLength, trim, toLower, endsWith, startsWith, contains, substring)
+import std/io (println)
+
+-- Sentry Error Triage (apps/sentry/app.ail) — Live-executed AILANG World App.
+-- Pure slug validation, issue-limit clamping, query-length bounds, severity
+-- allowlists, triage planning, and confined-episode fix brief generation
+-- executed directly by ailang-worldd via host/worldappail under --caps IO
+-- (zero FS/Net/Env capabilities).
+
+export func sentryActionAllowed(action: string) -> bool ! {}
+ensures {
+  result == (action == "describe" || action == "triage_plan" || action == "fix_brief")
+}
+tests [
+  ("describe", true),
+  ("triage_plan", true),
+  ("fix_brief", true),
+  ("resolve_issue", false),
+  ("delete_issue", false),
+  ("", false)
+]
+{
+  action == "describe" || action == "triage_plan" || action == "fix_brief"
+}
+
+export func sentryToolAllowed(tool: string) -> bool ! {}
+ensures {
+  result == (
+    tool == "list_projects"
+    || tool == "list_issues"
+    || tool == "get_issue"
+    || tool == "get_latest_event"
+  )
+}
+tests [
+  ("list_projects", true),
+  ("list_issues", true),
+  ("get_issue", true),
+  ("get_latest_event", true),
+  ("update_issue", false),
+  ("delete_project", false),
+  ("", false)
+]
+{
+  tool == "list_projects"
+    || tool == "list_issues"
+    || tool == "get_issue"
+    || tool == "get_latest_event"
+}
+
+export func sentrySlugOk(slug: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(slug) >= 1 && strLength(slug) <= 64
+    && !(startsWith(slug, "-"))
+    && !(endsWith(slug, "-"))
+    && !(contains(slug, " "))
+    && !(contains(slug, ".."))
+    && !(contains(slug, "/"))
+    && !(contains(slug, "\\"))
+    && !(contains(slug, "?"))
+    && !(contains(slug, "#"))
+    && !(contains(slug, "&"))
+    && !(contains(slug, ":"))
+    && !(contains(slug, ";"))
+  )
+}
+tests [
+  ("sunholo", true),
+  ("ailang-world-api", true),
+  ("web_frontend_01", true),
+  ("", false),
+  ("-bad-start", false),
+  ("bad-end-", false),
+  ("has space", false),
+  ("../escape", false),
+  ("org/proj", false),
+  ("proj?x=1", false),
+  ("proj#frag", false),
+  ("proj&other", false),
+  ("proj:port", false),
+  ("proj;drop", false)
+]
+{
+  strLength(slug) >= 1 && strLength(slug) <= 64
+    && !(startsWith(slug, "-"))
+    && !(endsWith(slug, "-"))
+    && !(contains(slug, " "))
+    && !(contains(slug, ".."))
+    && !(contains(slug, "/"))
+    && !(contains(slug, "\\"))
+    && !(contains(slug, "?"))
+    && !(contains(slug, "#"))
+    && !(contains(slug, "&"))
+    && !(contains(slug, ":"))
+    && !(contains(slug, ";"))
+}
+
+export func sentryIssueLimitClamp(limit: int) -> int ! {}
+ensures {
+  result >= 1 && result <= 50
+  && (limit <= 0 || limit > 50 || result == limit)
+  && (limit > 0 || result == 20)
+  && (limit <= 50 || result == 50)
+}
+tests [
+  (-5, 20),
+  (0, 20),
+  (1, 1),
+  (20, 20),
+  (50, 50),
+  (200, 50)
+]
+{
+  if limit <= 0 then 20
+  else if limit > 50 then 50
+  else limit
+}
+
+export func sentryQueryLenOk(n: int) -> bool ! {}
+ensures { result == (n >= 0 && n <= 256) }
+tests [
+  (-1, false),
+  (0, true),
+  (32, true),
+  (256, true),
+  (257, false)
+]
+{ n >= 0 && n <= 256 }
+
+export func sentryLevelAllowed(level: string) -> bool ! {}
+ensures {
+  result == (
+    level == "fatal"
+    || level == "error"
+    || level == "warning"
+    || level == "info"
+    || level == "debug"
+    || level == "all"
+  )
+}
+tests [
+  ("fatal", true),
+  ("error", true),
+  ("warning", true),
+  ("info", true),
+  ("debug", true),
+  ("all", true),
+  ("critical", false),
+  ("panic", false),
+  ("", false)
+]
+{
+  level == "fatal"
+    || level == "error"
+    || level == "warning"
+    || level == "info"
+    || level == "debug"
+    || level == "all"
+}
+
+func strOr(j: Json, key: string, fallback: string) -> string ! {} {
+  match getString(j, key) {
+    Some(s) => trim(s),
+    None => fallback
+  }
+}
+
+func intOr(j: Json, key: string, fallback: int) -> int ! {} {
+  match getInt(j, key) {
+    Some(n) => n,
+    None => fallback
+  }
+}
+
+func truncStr(s: string, maxLen: int) -> string ! {} {
+  if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
+}
+
+func levelTone(level: string) -> string ! {} {
+  if level == "fatal" || level == "error" then "error"
+  else if level == "warning" then "warn"
+  else "neutral"
+}
+
+func handleDescribe() -> Json ! {} {
+  let card = jo([
+    kv("title", js("Sentry Error Triage (AILANG)")),
+    kv("subtitle", js("Read-only issue triage planner & fix brief builder powered by apps/sentry/app.ail")),
+    kv("badge", js("sentry/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Mode")), kv("value", js("Read-only")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Issue limit")), kv("value", js("1..50 (def 20)")), kv("tone", js("neutral"))]),
+      jo([kv("label", js("Query cap")), kv("value", js("256 chars")), kv("tone", js("neutral"))])
+    ])),
+    kv("checklist", ja([
+      jo([kv("label", js("Org/project slug & level allowlist (Z3-verified)")), kv("status", js("done"))]),
+      jo([kv("label", js("Blind host token via file0600 (SENTRY_AUTH_TOKEN)")), kv("status", js("done"))]),
+      jo([kv("label", js("Allowlisted tools: list_projects, list_issues, get_issue, get_latest_event")), kv("status", js("done"))])
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("sentry")),
+    kv("action", js("describe")),
+    kv("plan", jo([
+      kv("runtime", js("ailang")),
+      kv("module", js("sentry/app")),
+      kv("connector", js("sentry")),
+      kv("default_tool", js("list_issues")),
+      kv("default_limit", jint(20)),
+      kv("max_limit", jint(50))
+    ])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("Sentry Error Triage validates project slugs, levels, and query bounds live in `apps/sentry/app.ail` before chaining `sentry/list_issues`."))
+  ])
+}
+
+func handleTriagePlan(params: Json) -> Json ! {} {
+  let org = strOr(params, "org", "");
+  let project = strOr(params, "project", "");
+  let level = toLower(strOr(params, "level", "error"));
+  let query = strOr(params, "query", "is:unresolved");
+  let reqLimit = intOr(params, "limit", 20);
+  let clampedLimit = sentryIssueLimitClamp(reqLimit);
+  let tool = strOr(params, "tool", "list_issues");
+
+  if !(sentryToolAllowed(tool)) then
+    jo([kv("ok", jb(false)), kv("error", js("disallowed Sentry tool: ${tool}"))])
+  else if org != "" && !(sentrySlugOk(org)) then
+    jo([kv("ok", jb(false)), kv("error", js("invalid Sentry organization slug: ${org}"))])
+  else if !(sentrySlugOk(project)) then
+    jo([kv("ok", jb(false)), kv("error", js("invalid Sentry project slug: ${project}"))])
+  else if !(sentryLevelAllowed(level)) then
+    jo([kv("ok", jb(false)), kv("error", js("unsupported Sentry severity level: ${level}"))])
+  else if !(sentryQueryLenOk(strLength(query))) then
+    jo([kv("ok", jb(false)), kv("error", js("Sentry query exceeds maximum length (256 chars)"))])
+  else {
+    let baseQ = if query == "" then "is:unresolved" else query;
+    let effectiveQuery = if level == "all" || contains(toLower(baseQ), "level:") then baseQ
+      else "level:${level} ${baseQ}";
+    let scopeLabel = if org != "" then "${org}/${project}" else project;
+    let card = jo([
+      kv("title", js("Sentry Triage Plan · ${scopeLabel}")),
+      kv("subtitle", js("level=${level} · limit ${show(clampedLimit)} · query: ${truncStr(effectiveQuery, 80)}")),
+      kv("badge", js("sentry/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Project")), kv("value", js(truncStr(scopeLabel, 48))), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Severity")), kv("value", js(level)), kv("tone", js(levelTone(level)))]),
+        jo([kv("label", js("Issue Limit")), kv("value", js("${show(clampedLimit)}")), kv("tone", js("ok"))])
+      ])),
+      kv("checklist", ja([
+        jo([kv("label", js("Project slug validated (${project})")), kv("status", js("done"))]),
+        jo([kv("label", js("Severity filter allowlisted (${level})")), kv("status", js("done"))]),
+        jo([kv("label", js("Issue cap clamped to ${show(clampedLimit)} (1..50)")), kv("status", js("done"))]),
+        jo([kv("label", js("Chain target: sentry/${tool}")), kv("status", js("done")), kv("detail", js("Host injects Authorization Bearer from file0600 SENTRY_AUTH_TOKEN"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("sentry")),
+      kv("action", js("triage_plan")),
+      kv("plan", jo([
+        kv("connector", js("sentry")),
+        kv("tool", js(tool)),
+        kv("org", js(org)),
+        kv("project", js(project)),
+        kv("level", js(level)),
+        kv("query", js(effectiveQuery)),
+        kv("limit", jint(clampedLimit))
+      ])),
+      kv("chain", jo([
+        kv("next_app", js("sentry/${tool}")),
+        kv("mode", js("read"))
+      ])),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Sentry triage plan ready for **${scopeLabel}** (`${effectiveQuery}`, limit **${show(clampedLimit)}**) via `sentry/${tool}`."))
+    ])
+  }
+}
+
+func handleFixBrief(params: Json) -> Json ! {} {
+  let issueId = strOr(params, "issue_id", "");
+  let title = strOr(params, "title", "");
+  let project = strOr(params, "project", "");
+  let culprit = strOr(params, "culprit", "unknown");
+  let level = toLower(strOr(params, "level", "error"));
+  let count = intOr(params, "count", 1);
+  let stackSummary = strOr(params, "stack_summary", "");
+
+  if !(sentrySlugOk(issueId)) then
+    jo([kv("ok", jb(false)), kv("error", js("invalid Sentry issue_id: ${issueId}"))])
+  else if title == "" || strLength(title) > 240 then
+    jo([kv("ok", jb(false)), kv("error", js("issue title must be 1..240 chars"))])
+  else if project != "" && !(sentrySlugOk(project)) then
+    jo([kv("ok", jb(false)), kv("error", js("invalid Sentry project slug: ${project}"))])
+  else if !(sentryLevelAllowed(level)) then
+    jo([kv("ok", jb(false)), kv("error", js("unsupported Sentry severity level: ${level}"))])
+  else {
+    let projPrefix = if project != "" then "[${project}] " else "";
+    let stackNote = if stackSummary != "" then "\nStack summary: ${truncStr(stackSummary, 600)}" else "";
+    let brief = "Investigate and fix Sentry issue ${issueId} (${level}, ${show(count)} events): ${projPrefix}${title}.\nCulprit: ${culprit}.${stackNote}\n\nRequired steps in a confined worktree episode:\n1. Reproduce the failure with a focused unit/regression test.\n2. Implement the minimal safe root-cause fix without weakening existing contracts.\n3. Run the relevant test suite and summarize root cause + verification in the report.";
+    let card = jo([
+      kv("title", js("Fix Brief · ${issueId}")),
+      kv("subtitle", js("${projPrefix}${truncStr(title, 120)}")),
+      kv("badge", js("sentry/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Issue")), kv("value", js(issueId)), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Severity")), kv("value", js(level)), kv("tone", js(levelTone(level)))]),
+        jo([kv("label", js("Events")), kv("value", js("${show(count)}")), kv("tone", js("warn"))])
+      ])),
+      kv("checklist", ja([
+        jo([kv("label", js("Add failing regression test reproducing ${culprit}")), kv("status", js("pending"))]),
+        jo([kv("label", js("Apply minimal root-cause fix inside confined worktree")), kv("status", js("pending"))]),
+        jo([kv("label", js("Verify test suite passes with zero regressions")), kv("status", js("pending"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("sentry")),
+      kv("action", js("fix_brief")),
+      kv("plan", jo([
+        kv("issue_id", js(issueId)),
+        kv("project", js(project)),
+        kv("level", js(level)),
+        kv("culprit", js(culprit)),
+        kv("count", jint(count)),
+        kv("task_brief", js(brief))
+      ])),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("### Confined Fix Brief · `${issueId}`\n\n${brief}"))
+    ])
+  }
+}
+
+export func runApp(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(e) => encode(jo([kv("ok", jb(false)), kv("error", js(e))])),
+    Ok(req) => {
+      let action = strOr(req, "action", "describe");
+      let params = match getObject(req, "params") { Some(o) => o, None => jo([]) };
+      if !(sentryActionAllowed(action)) then
+        encode(jo([kv("ok", jb(false)), kv("error", js("unsupported sentry app action: ${action}"))]))
+      else if action == "describe" then encode(handleDescribe())
+      else if action == "triage_plan" then encode(handleTriagePlan(params))
+      else encode(handleFixBrief(params))
+    }
+  }
+}
+
+export func main(raw: string) -> () ! {IO} {
+  println(runApp(raw))
+}

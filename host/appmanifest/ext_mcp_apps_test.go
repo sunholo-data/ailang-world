@@ -1,0 +1,125 @@
+package appmanifest
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/connector"
+)
+
+func TestExternalMCPAppManifestsValid(t *testing.T) {
+	cases := []struct {
+		slug      string
+		wantTitle string
+		wantViews []string
+	}{
+		{
+			slug:      "bigquery",
+			wantTitle: "BigQuery Analytics",
+			wantViews: []string{"card", "table", "list", "output-link"},
+		},
+		{
+			slug:      "sentry",
+			wantTitle: "Sentry Error Triage",
+			wantViews: []string{"card", "table", "list", "checklist", "output-link"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.slug, func(t *testing.T) {
+			path := filepath.Join("..", "..", "apps", tc.slug, "app.json")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read %s: %v", path, err)
+			}
+			m, err := Parse(raw)
+			if err != nil {
+				t.Fatalf("Parse(%s): %v", path, err)
+			}
+			if problems := Validate(m); len(problems) > 0 {
+				t.Fatalf("Validate(%s) returned problems: %v", path, problems)
+			}
+			if m.Schema != Schema {
+				t.Errorf("schema = %q, want %q", m.Schema, Schema)
+			}
+			if m.Name != tc.slug {
+				t.Errorf("name = %q, want %q", m.Name, tc.slug)
+			}
+			if m.Title != tc.wantTitle {
+				t.Errorf("title = %q, want %q", m.Title, tc.wantTitle)
+			}
+			if !reflect.DeepEqual(m.Views, tc.wantViews) {
+				t.Errorf("views = %v, want %v", m.Views, tc.wantViews)
+			}
+		})
+	}
+}
+
+func TestExternalMCPConnectorConfigsValidAndReadOnly(t *testing.T) {
+	cases := []struct {
+		slug          string
+		file          string
+		wantTransport string
+		wantSecretEnv string
+		wantTools     []string
+	}{
+		{
+			slug:          "bigquery",
+			file:          "bigquery.connector.json",
+			wantTransport: connector.TransportStdio,
+			wantSecretEnv: "GOOGLE_APPLICATION_CREDENTIALS",
+			wantTools:     []string{"list_datasets", "list_tables", "get_table_schema", "execute_sql_readonly"},
+		},
+		{
+			slug:          "sentry",
+			file:          "sentry.connector.json",
+			wantTransport: connector.TransportHTTP,
+			wantSecretEnv: "SENTRY_AUTH_TOKEN",
+			wantTools:     []string{"list_projects", "list_issues", "get_issue", "get_latest_event"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.slug, func(t *testing.T) {
+			path := filepath.Join("..", "..", "apps", tc.slug, tc.file)
+			cfg, err := connector.LoadConfig(path, "")
+			if err != nil {
+				t.Fatalf("connector.LoadConfig(%s): %v", path, err)
+			}
+			if cfg.Schema != connector.SchemaV1 {
+				t.Errorf("schema = %q, want %q", cfg.Schema, connector.SchemaV1)
+			}
+			if cfg.Name != tc.slug {
+				t.Errorf("name = %q, want %q", cfg.Name, tc.slug)
+			}
+			if cfg.Transport != tc.wantTransport {
+				t.Errorf("transport = %q, want %q", cfg.Transport, tc.wantTransport)
+			}
+			sec, ok := cfg.Secrets[tc.wantSecretEnv]
+			if !ok {
+				t.Fatalf("missing secret %q in %s", tc.wantSecretEnv, path)
+			}
+			if sec.Provider != connector.SecretProviderFile0600 {
+				t.Errorf("secret %q provider = %q, want %q", tc.wantSecretEnv, sec.Provider, connector.SecretProviderFile0600)
+			}
+			if !filepath.IsAbs(sec.Path) {
+				t.Errorf("secret %q path = %q, want absolute path", tc.wantSecretEnv, sec.Path)
+			}
+			if len(cfg.Tools) != len(tc.wantTools) {
+				t.Fatalf("tools count = %d, want %d (%v)", len(cfg.Tools), len(tc.wantTools), tc.wantTools)
+			}
+			for _, toolName := range tc.wantTools {
+				spec, exists := cfg.Tools[toolName]
+				if !exists {
+					t.Errorf("missing expected tool %q", toolName)
+					continue
+				}
+				if spec.Mode != connector.ModeRead {
+					t.Errorf("tool %q mode = %q, want %q (strictly read-only)", toolName, spec.Mode, connector.ModeRead)
+				}
+			}
+		})
+	}
+}

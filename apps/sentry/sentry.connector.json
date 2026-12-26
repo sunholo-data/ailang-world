@@ -1,0 +1,34 @@
+{
+  "schema": "world/connector/v1",
+  "name": "sentry",
+  "transport": "http",
+  "url": "https://mcp.sentry.dev/mcp",
+  "headers": {
+    "Authorization": "Bearer ${secret.SENTRY_AUTH_TOKEN}"
+  },
+  "timeout_ms": 20000,
+  "secrets": {
+    "SENTRY_AUTH_TOKEN": {
+      "provider": "file0600",
+      "path": "/Users/operator/.ailang-world/secrets/sentry.token"
+    }
+  },
+  "tools": {
+    "list_projects": {
+      "mode": "read",
+      "description": "List Sentry projects visible to the read-only token (grant scope: connector:sentry:read)."
+    },
+    "list_issues": {
+      "mode": "read",
+      "description": "List unresolved or filtered Sentry issues for an organization and project (grant scope: connector:sentry:read)."
+    },
+    "get_issue": {
+      "mode": "read",
+      "description": "Inspect metadata, tags, and frequency counts for one Sentry issue (grant scope: connector:sentry:read)."
+    },
+    "get_latest_event": {
+      "mode": "read",
+      "description": "Fetch the latest stack trace and breadcrumbs for one Sentry issue (grant scope: connector:sentry:read)."
+    }
+  }
+}

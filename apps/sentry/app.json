@@ -1,0 +1,43 @@
+{
+  "schema": "world/app/v1",
+  "name": "sentry",
+  "title": "Sentry Error Triage",
+  "summary": "Read-only Sentry issue triage planner and confined-episode fix brief generator backed by a blind-credential MCP connector.",
+  "preset": {
+    "agent": "agy",
+    "launch": {
+      "mode": "headless",
+      "deadline_s": 900
+    },
+    "ttl_s": 3600,
+    "grants": [
+      {
+        "effect": "Workspace.Read",
+        "scope": "worktree",
+        "budget": 200
+      },
+      {
+        "effect": "Workspace.Write",
+        "scope": "worktree",
+        "budget": 50
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "kind": "file",
+      "glob": "out/**/*.md"
+    },
+    {
+      "kind": "file",
+      "glob": "out/**/*.json"
+    }
+  ],
+  "views": [
+    "card",
+    "table",
+    "list",
+    "checklist",
+    "output-link"
+  ]
+}

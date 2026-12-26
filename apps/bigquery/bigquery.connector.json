@@ -1,0 +1,35 @@
+{
+  "schema": "world/connector/v1",
+  "name": "bigquery",
+  "transport": "stdio",
+  "command": [
+    "/opt/homebrew/bin/npx",
+    "-y",
+    "@modelcontextprotocol/server-bigquery"
+  ],
+  "timeout_ms": 30000,
+  "secrets": {
+    "GOOGLE_APPLICATION_CREDENTIALS": {
+      "provider": "file0600",
+      "path": "/Users/operator/.ailang-world/secrets/bigquery-sa.json"
+    }
+  },
+  "tools": {
+    "list_datasets": {
+      "mode": "read",
+      "description": "List BigQuery datasets accessible to the configured read-only service account (grant scope: connector:bigquery:read)."
+    },
+    "list_tables": {
+      "mode": "read",
+      "description": "List tables and views in a BigQuery dataset (grant scope: connector:bigquery:read)."
+    },
+    "get_table_schema": {
+      "mode": "read",
+      "description": "Inspect column names, types, and descriptions for one BigQuery table (grant scope: connector:bigquery:read)."
+    },
+    "execute_sql_readonly": {
+      "mode": "read",
+      "description": "Execute a single-statement read-only SELECT/WITH BigQuery query under bounded row and max_bytes_billed caps (grant scope: connector:bigquery:read)."
+    }
+  }
+}

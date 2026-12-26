@@ -1,0 +1,251 @@
+package worldappail
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestRunBigQueryAppLiveAILANG(t *testing.T) {
+	bin := resolvePinnedAilang(t)
+	appsDir := filepath.Join("..", "..", "apps")
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	// 1. Describe action
+	desc, err := Run(ctx, bin, appsDir, Request{App: "bigquery", Action: "describe"})
+	if err != nil {
+		t.Fatalf("bigquery describe failed: %v", err)
+	}
+	if !desc.OK || desc.App != "bigquery" || len(desc.A2UICards) != 1 {
+		t.Fatalf("unexpected bigquery describe response: %+v", desc)
+	}
+	if desc.Plan["connector"] != "bigquery" {
+		t.Fatalf("expected connector=bigquery in plan, got %+v", desc.Plan)
+	}
+
+	// 2. Valid multiline SELECT query with over-cap row limit (clamped to 1000)
+	qp, err := Run(ctx, bin, appsDir, Request{
+		App:    "bigquery",
+		Action: "query_plan",
+		Params: map[string]any{
+			"sql":              "SELECT\n  id, created_at\nFROM analytics.events",
+			"limit":            5000,
+			"max_bytes_billed": 1073741824,
+			"project":          "my-gcp-project-123",
+			"dataset":          "analytics_prod",
+		},
+	})
+	if err != nil {
+		t.Fatalf("bigquery query_plan failed: %v", err)
+	}
+	if !qp.OK {
+		t.Fatalf("expected valid query_plan OK, got error: %s", qp.Error)
+	}
+	if qp.Chain == nil || qp.Chain.NextApp != "bigquery/execute_sql_readonly" || qp.Chain.Mode != "read" {
+		t.Fatalf("expected chain to bigquery/execute_sql_readonly (read), got %+v", qp.Chain)
+	}
+	if got := qp.Plan["row_limit"]; got != float64(1000) {
+		t.Fatalf("row_limit = %v, want 1000 (clamped)", got)
+	}
+	if len(qp.A2UICards) != 1 || !strings.Contains(string(qp.A2UICards[0]), "BigQuery Query Plan") {
+		t.Fatalf("expected BigQuery Query Plan A2UI card, got %+v", qp.A2UICards)
+	}
+
+	// 3. Valid WITH CTE with default row limit (0 -> 100)
+	cte, err := Run(ctx, bin, appsDir, Request{
+		App:    "bigquery",
+		Action: "query_plan",
+		Params: map[string]any{
+			"sql":   "WITH recent AS (SELECT id FROM analytics.events) SELECT count(*) FROM recent",
+			"limit": 0,
+		},
+	})
+	if err != nil {
+		t.Fatalf("bigquery CTE query_plan failed: %v", err)
+	}
+	if !cte.OK || cte.Plan["row_limit"] != float64(100) {
+		t.Fatalf("expected CTE OK with default row_limit=100, got %+v", cte)
+	}
+
+	// 4. DML/DDL and multi-statement SQL refused by AILANG
+	refusedSQL := []string{
+		"DROP TABLE analytics.events",
+		"SELECT 1; DELETE FROM analytics.events",
+		"INSERT INTO analytics.events VALUES (1)",
+		"UPDATE analytics.events SET x = 1",
+		"TRUNCATE TABLE analytics.events",
+	}
+	for _, sql := range refusedSQL {
+		resp, err := Run(ctx, bin, appsDir, Request{
+			App:    "bigquery",
+			Action: "query_plan",
+			Params: map[string]any{"sql": sql},
+		})
+		if err != nil {
+			t.Fatalf("bigquery refused sql %q run error: %v", sql, err)
+		}
+		if resp.OK {
+			t.Fatalf("expected AILANG refusal for SQL %q, got OK: %+v", sql, resp)
+		}
+	}
+
+	// 5. Out-of-bounds max_bytes_billed and unsafe identifier refused
+	badBytes, err := Run(ctx, bin, appsDir, Request{
+		App:    "bigquery",
+		Action: "query_plan",
+		Params: map[string]any{
+			"sql":              "SELECT id FROM analytics.events",
+			"max_bytes_billed": 512,
+		},
+	})
+	if err != nil {
+		t.Fatalf("bigquery bad bytes run error: %v", err)
+	}
+	if badBytes.OK || !strings.Contains(badBytes.Error, "max_bytes_billed") {
+		t.Fatalf("expected max_bytes_billed refusal, got %+v", badBytes)
+	}
+
+	badIdent, err := Run(ctx, bin, appsDir, Request{
+		App:    "bigquery",
+		Action: "query_plan",
+		Params: map[string]any{
+			"sql":     "SELECT id FROM analytics.events",
+			"project": "bad;drop",
+		},
+	})
+	if err != nil {
+		t.Fatalf("bigquery bad project run error: %v", err)
+	}
+	if badIdent.OK || !strings.Contains(badIdent.Error, "invalid BigQuery project identifier") {
+		t.Fatalf("expected invalid project refusal, got %+v", badIdent)
+	}
+
+	// 6. format_results renders A2UI table card
+	fmtResp, err := Run(ctx, bin, appsDir, Request{
+		App:    "bigquery",
+		Action: "format_results",
+		Params: map[string]any{
+			"title":           "Top Events",
+			"columns":         []string{"event", "count"},
+			"rows":            [][]any{{"page_view", 42}, {"click", 17}},
+			"total_rows":      2,
+			"bytes_processed": 2097152,
+		},
+	})
+	if err != nil {
+		t.Fatalf("bigquery format_results failed: %v", err)
+	}
+	if !fmtResp.OK || len(fmtResp.A2UICards) != 1 {
+		t.Fatalf("expected OK format_results with 1 A2UI card, got %+v", fmtResp)
+	}
+	cardStr := string(fmtResp.A2UICards[0])
+	if !strings.Contains(cardStr, `"table"`) || !strings.Contains(cardStr, `"page_view"`) || !strings.Contains(cardStr, `"42"`) {
+		t.Fatalf("expected A2UI table card with formatted rows, got %s", cardStr)
+	}
+}
+
+func TestRunSentryAppLiveAILANG(t *testing.T) {
+	bin := resolvePinnedAilang(t)
+	appsDir := filepath.Join("..", "..", "apps")
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	// 1. Describe action
+	desc, err := Run(ctx, bin, appsDir, Request{App: "sentry", Action: "describe"})
+	if err != nil {
+		t.Fatalf("sentry describe failed: %v", err)
+	}
+	if !desc.OK || desc.App != "sentry" || len(desc.A2UICards) != 1 {
+		t.Fatalf("unexpected sentry describe response: %+v", desc)
+	}
+
+	// 2. Valid triage_plan with limit clamping (99 -> 50)
+	tp, err := Run(ctx, bin, appsDir, Request{
+		App:    "sentry",
+		Action: "triage_plan",
+		Params: map[string]any{
+			"org":     "sunholo",
+			"project": "ailang-world-api",
+			"level":   "fatal",
+			"query":   "is:unresolved",
+			"limit":   99,
+		},
+	})
+	if err != nil {
+		t.Fatalf("sentry triage_plan failed: %v", err)
+	}
+	if !tp.OK {
+		t.Fatalf("expected valid triage_plan OK, got error: %s", tp.Error)
+	}
+	if tp.Chain == nil || tp.Chain.NextApp != "sentry/list_issues" || tp.Chain.Mode != "read" {
+		t.Fatalf("expected chain to sentry/list_issues (read), got %+v", tp.Chain)
+	}
+	if got := tp.Plan["limit"]; got != float64(50) {
+		t.Fatalf("limit = %v, want 50 (clamped)", got)
+	}
+	if got := tp.Plan["query"]; got != "level:fatal is:unresolved" {
+		t.Fatalf("query = %v, want %q", got, "level:fatal is:unresolved")
+	}
+	if len(tp.A2UICards) != 1 || !strings.Contains(string(tp.A2UICards[0]), "Sentry Triage Plan") {
+		t.Fatalf("expected Sentry Triage Plan A2UI card, got %+v", tp.A2UICards)
+	}
+
+	// 3. Invalid slugs and levels refused
+	badSlugs := []string{"", "../escape", "org/proj", "-leading", "bad?query=1"}
+	for _, slug := range badSlugs {
+		resp, err := Run(ctx, bin, appsDir, Request{
+			App:    "sentry",
+			Action: "triage_plan",
+			Params: map[string]any{"project": slug},
+		})
+		if err != nil {
+			t.Fatalf("sentry bad slug %q run error: %v", slug, err)
+		}
+		if resp.OK {
+			t.Fatalf("expected refusal for slug %q, got OK: %+v", slug, resp)
+		}
+	}
+
+	badLevel, err := Run(ctx, bin, appsDir, Request{
+		App:    "sentry",
+		Action: "triage_plan",
+		Params: map[string]any{"project": "ailang-world", "level": "critical"},
+	})
+	if err != nil {
+		t.Fatalf("sentry bad level run error: %v", err)
+	}
+	if badLevel.OK || !strings.Contains(badLevel.Error, "severity level") {
+		t.Fatalf("expected severity level refusal, got %+v", badLevel)
+	}
+
+	// 4. fix_brief builds confined-episode task brief + A2UI card
+	fb, err := Run(ctx, bin, appsDir, Request{
+		App:    "sentry",
+		Action: "fix_brief",
+		Params: map[string]any{
+			"issue_id":      "WORLD-421",
+			"project":       "ailang-world-api",
+			"title":         "nil pointer dereference in HandleConnectorCall",
+			"culprit":       "host/daemon/surface_app_connectors.go",
+			"level":         "error",
+			"count":         14,
+			"stack_summary": "panic at surface_app_connectors.go:88",
+		},
+	})
+	if err != nil {
+		t.Fatalf("sentry fix_brief failed: %v", err)
+	}
+	if !fb.OK || len(fb.A2UICards) != 1 {
+		t.Fatalf("expected valid fix_brief OK with 1 card, got %+v", fb)
+	}
+	brief, _ := fb.Plan["task_brief"].(string)
+	if !strings.Contains(brief, "WORLD-421") || !strings.Contains(brief, "nil pointer dereference") {
+		t.Fatalf("unexpected task_brief: %q", brief)
+	}
+	if !strings.Contains(string(fb.A2UICards[0]), "Fix Brief") {
+		t.Fatalf("expected Fix Brief A2UI card, got %s", string(fb.A2UICards[0]))
+	}
+}
