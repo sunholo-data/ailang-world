@@ -1,0 +1,676 @@
+package daemon
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/sunholo-data/ailang-world/host/connector"
+)
+
+const (
+	// SurfaceAppConnectorsSchema is the response schema for GET /surface/apps/connectors.json.
+	SurfaceAppConnectorsSchema = "world/surface-app-connectors/v1"
+	// SurfaceAppConnectorCallSchema is the response schema for POST /surface/apps/connectors/call.
+	SurfaceAppConnectorCallSchema = "world/surface-app-connector-call/v1"
+	// SurfaceConnectorOutputSchema is the schema stored inside output.json for connector app runs.
+	SurfaceConnectorOutputSchema = "world/connector-output/v1"
+
+	secretStatusReady         = "ready"
+	secretStatusMissingSecret = "missing_secret"
+	secretStatusInvalidPerms  = "invalid_perms"
+
+	maxSurfaceConnectorCallBytes = 64 * 1024 // 64 KiB
+	surfaceConnectorCallTimeout  = 45 * time.Second
+)
+
+var safeConnectorToolRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+
+// surfaceConnectorCallFn is a package-level test seam that replaces the live
+// connector.Gateway.Call execution in handleSurfaceAppConnectorCall without
+// modifying Daemon struct fields in daemon.go. Tests must reset it to nil via
+// t.Cleanup.
+var surfaceConnectorCallFn func(ctx context.Context, cfg *connector.Config, toolName string, args map[string]any) (*connector.CallRecord, error)
+
+// surfaceAppConnectorTool describes one allowlisted tool on a connector.
+type surfaceAppConnectorTool struct {
+	Name        string `json:"name"`
+	Mode        string `json:"mode"`
+	Description string `json:"description,omitempty"`
+}
+
+// surfaceAppConnectorEntry describes one installed connector or built-in template
+// returned by GET /surface/apps/connectors.json. Never includes secret contents,
+// secret paths, headers, or command arguments.
+type surfaceAppConnectorEntry struct {
+	Name         string                    `json:"name"`
+	Installed    bool                      `json:"installed"`
+	Transport    string                    `json:"transport,omitempty"`
+	Tools        []surfaceAppConnectorTool `json:"tools"`
+	SecretStatus string                    `json:"secret_status,omitempty"`
+	Digest       string                    `json:"digest,omitempty"`
+	Error        string                    `json:"error,omitempty"`
+	SetupHint    string                    `json:"setup_hint,omitempty"`
+}
+
+type surfaceAppConnectorsResponse struct {
+	Schema     string                     `json:"schema"`
+	Connectors []surfaceAppConnectorEntry `json:"connectors"`
+}
+
+type surfaceAppConnectorCallRequest struct {
+	Connector string         `json:"connector"`
+	Tool      string         `json:"tool"`
+	Args      map[string]any `json:"args,omitempty"`
+}
+
+type surfaceAppConnectorCallReply struct {
+	Schema    string       `json:"schema"`
+	Connector string       `json:"connector"`
+	Tool      string       `json:"tool"`
+	Mode      string       `json:"mode"`
+	Truth     string       `json:"truth"`
+	RunRef    string       `json:"run_ref,omitempty"`
+	Run       AppRunRecord `json:"run"`
+	Response  string       `json:"response,omitempty"`
+	Error     string       `json:"error,omitempty"`
+}
+
+type surfaceConnectorOutputEnvelope struct {
+	Schema          string          `json:"schema"`
+	Connector       string          `json:"connector"`
+	ConnectorSHA256 string          `json:"connector_sha256,omitempty"`
+	Tool            string          `json:"tool"`
+	Mode            string          `json:"mode"`
+	Truth           string          `json:"truth"`
+	RequestSHA256   string          `json:"request_sha256,omitempty"`
+	ResponseSHA256  string          `json:"response_sha256,omitempty"`
+	DurationMS      int64           `json:"duration_ms"`
+	Result          json.RawMessage `json:"result,omitempty"`
+	ResultText      string          `json:"result_text,omitempty"`
+}
+
+type builtinConnectorTemplate struct {
+	Name         string
+	Transport    string
+	SecretStatus string
+	SetupHint    string
+	Tools        []surfaceAppConnectorTool
+}
+
+var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
+	{
+		Name:         "bigquery",
+		Transport:    connector.TransportStdio,
+		SecretStatus: secretStatusMissingSecret,
+		SetupHint:    "cp apps/bigquery/bigquery.connector.json ~/.ailang-world/connectors/\nchmod 600 ~/.ailang-world/secrets/bigquery-sa.json",
+		Tools: []surfaceAppConnectorTool{
+			{Name: "execute_sql_readonly", Mode: connector.ModeRead, Description: "Run read-only BigQuery SQL query"},
+			{Name: "get_table_schema", Mode: connector.ModeRead, Description: "Inspect BigQuery table schema"},
+			{Name: "list_datasets", Mode: connector.ModeRead, Description: "List accessible BigQuery datasets"},
+			{Name: "list_tables", Mode: connector.ModeRead, Description: "List tables in a BigQuery dataset"},
+		},
+	},
+	{
+		Name:         "browser",
+		Transport:    connector.TransportStdio,
+		SecretStatus: secretStatusReady,
+		SetupHint:    "cp apps/browser/browser.connector.json ~/.ailang-world/connectors/\n# Confined to allowed_domains (default: localhost, 127.0.0.1); no secret file required",
+		Tools: []surfaceAppConnectorTool{
+			{Name: "browser_console_messages", Mode: connector.ModeRead, Description: "Read browser console messages"},
+			{Name: "browser_navigate", Mode: connector.ModeRead, Description: "Navigate confined browser to an allowlisted URL"},
+			{Name: "browser_snapshot", Mode: connector.ModeRead, Description: "Capture accessibility snapshot of the page"},
+			{Name: "browser_take_screenshot", Mode: connector.ModeRead, Description: "Capture screenshot of the current viewport"},
+		},
+	},
+	{
+		Name:         "sentry",
+		Transport:    connector.TransportHTTP,
+		SecretStatus: secretStatusMissingSecret,
+		SetupHint:    "cp apps/sentry/sentry.connector.json ~/.ailang-world/connectors/\nchmod 600 ~/.ailang-world/secrets/sentry.token",
+		Tools: []surfaceAppConnectorTool{
+			{Name: "get_issue", Mode: connector.ModeRead, Description: "Fetch details for a Sentry issue"},
+			{Name: "get_latest_event", Mode: connector.ModeRead, Description: "Fetch the latest event for a Sentry issue"},
+			{Name: "list_issues", Mode: connector.ModeRead, Description: "List Sentry issues matching project and query"},
+			{Name: "list_projects", Mode: connector.ModeRead, Description: "List accessible Sentry projects"},
+		},
+	},
+}
+
+func builtinSetupHintFor(name string) string {
+	for _, tpl := range builtinSurfaceConnectorTemplates {
+		if tpl.Name == name {
+			return tpl.SetupHint
+		}
+	}
+	return ""
+}
+
+// checkConnectorSecretsStatus inspects all declared file0600 secrets for
+// existence and exact 0600 regular-file mode WITHOUT opening or reading any
+// secret file contents.
+func checkConnectorSecretsStatus(cfg *connector.Config) string {
+	if cfg == nil || len(cfg.Secrets) == 0 {
+		return secretStatusReady
+	}
+	names := make([]string, 0, len(cfg.Secrets))
+	for k := range cfg.Secrets {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+
+	hasMissing := false
+	hasInvalidPerms := false
+	for _, k := range names {
+		spec := cfg.Secrets[k]
+		if spec.Provider != connector.SecretProviderFile0600 || !filepath.IsAbs(spec.Path) {
+			hasInvalidPerms = true
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(spec.Path)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				hasMissing = true
+			} else {
+				hasInvalidPerms = true
+			}
+			continue
+		}
+		info, err := os.Lstat(resolved)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				hasMissing = true
+			} else {
+				hasInvalidPerms = true
+			}
+			continue
+		}
+		if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+			hasInvalidPerms = true
+		}
+	}
+	if hasMissing {
+		return secretStatusMissingSecret
+	}
+	if hasInvalidPerms {
+		return secretStatusInvalidPerms
+	}
+	return secretStatusReady
+}
+
+func sortedConnectorTools(cfg *connector.Config) []surfaceAppConnectorTool {
+	if cfg == nil || len(cfg.Tools) == 0 {
+		return []surfaceAppConnectorTool{}
+	}
+	names := make([]string, 0, len(cfg.Tools))
+	for k := range cfg.Tools {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	out := make([]surfaceAppConnectorTool, 0, len(names))
+	for _, k := range names {
+		spec := cfg.Tools[k]
+		out = append(out, surfaceAppConnectorTool{
+			Name:        k,
+			Mode:        spec.Mode,
+			Description: spec.Description,
+		})
+	}
+	return out
+}
+
+func connectorFilenameStem(filename string) string {
+	stem := strings.TrimSuffix(filename, ".json")
+	stem = strings.TrimSuffix(stem, ".connector")
+	return strings.TrimSpace(stem)
+}
+
+func listConnectorJSONFiles(dir string) ([]string, error) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return nil, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var names []string
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		name := ent.Name()
+		if !strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".proposed.json") {
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// handleSurfaceAppConnectors serves GET /surface/apps/connectors.json behind approvalRoute.
+// It scans d.cfg.ConnectorsDir safely, reports per-connector metadata and file0600
+// secret status without ever reading or returning secret contents, and includes
+// known built-in templates (bigquery, sentry, browser) when not yet installed.
+func (d *Daemon) handleSurfaceAppConnectors(w http.ResponseWriter, r *http.Request, _ []string) {
+	setSurfaceInputHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", unknownSurfaceKeyMessage)
+		return
+	}
+	if len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0 {
+		writeApprovalRefusal(w, http.StatusForbidden, "Forbidden", "connectors endpoint does not accept cookies or authorization headers")
+		return
+	}
+
+	dir := strings.TrimSpace(d.cfg.ConnectorsDir)
+	files, err := listConnectorJSONFiles(dir)
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+
+	byName := make(map[string]surfaceAppConnectorEntry)
+	for _, name := range files {
+		full := filepath.Join(dir, name)
+		cfg, loadErr := connector.LoadConfig(full, "")
+		if loadErr != nil {
+			stem := connectorFilenameStem(name)
+			if stem == "" {
+				stem = name
+			}
+			if _, exists := byName[stem]; !exists {
+				byName[stem] = surfaceAppConnectorEntry{
+					Name:      stem,
+					Installed: true,
+					Tools:     []surfaceAppConnectorTool{},
+					Error:     "invalid connector config: " + sanitizeConnectorLoadError(loadErr, full),
+					SetupHint: builtinSetupHintFor(stem),
+				}
+			}
+			continue
+		}
+		status := checkConnectorSecretsStatus(cfg)
+		hint := ""
+		if status != secretStatusReady {
+			hint = builtinSetupHintFor(cfg.Name)
+		}
+		byName[cfg.Name] = surfaceAppConnectorEntry{
+			Name:         cfg.Name,
+			Installed:    true,
+			Transport:    cfg.Transport,
+			Tools:        sortedConnectorTools(cfg),
+			SecretStatus: status,
+			Digest:       cfg.Digest,
+			SetupHint:    hint,
+		}
+	}
+
+	for _, tpl := range builtinSurfaceConnectorTemplates {
+		if _, exists := byName[tpl.Name]; exists {
+			continue
+		}
+		toolsCopy := make([]surfaceAppConnectorTool, len(tpl.Tools))
+		copy(toolsCopy, tpl.Tools)
+		byName[tpl.Name] = surfaceAppConnectorEntry{
+			Name:         tpl.Name,
+			Installed:    false,
+			Transport:    tpl.Transport,
+			Tools:        toolsCopy,
+			SecretStatus: tpl.SecretStatus,
+			SetupHint:    tpl.SetupHint,
+		}
+	}
+
+	out := make([]surfaceAppConnectorEntry, 0, len(byName))
+	for _, ent := range byName {
+		out = append(out, ent)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Name < out[j].Name
+	})
+
+	writeApprovalJSON(w, http.StatusOK, surfaceAppConnectorsResponse{
+		Schema:     SurfaceAppConnectorsSchema,
+		Connectors: out,
+	})
+}
+
+func sanitizeConnectorLoadError(err error, fullPath string) string {
+	msg := strings.TrimSpace(err.Error())
+	if fullPath != "" {
+		msg = strings.ReplaceAll(msg, fullPath, filepath.Base(fullPath))
+	}
+	if len(msg) > 240 {
+		msg = msg[:240] + "…"
+	}
+	return msg
+}
+
+func (d *Daemon) loadInstalledSurfaceConnector(name string) (*connector.Config, bool, error) {
+	dir := strings.TrimSpace(d.cfg.ConnectorsDir)
+	if dir == "" {
+		return nil, false, nil
+	}
+	files, err := listConnectorJSONFiles(dir)
+	if err != nil {
+		return nil, false, err
+	}
+	// First check exact filename matches (<name>.json or <name>.connector.json)
+	preferred := []string{name + ".json", name + ".connector.json"}
+	for _, cand := range preferred {
+		full := filepath.Join(dir, cand)
+		if info, statErr := os.Lstat(full); statErr == nil && info.Mode().IsRegular() {
+			cfg, loadErr := connector.LoadConfig(full, "")
+			if loadErr != nil {
+				return nil, true, loadErr
+			}
+			if cfg.Name == name {
+				return cfg, true, nil
+			}
+		}
+	}
+	// Fallback: scan remaining *.json files for a config whose Name matches.
+	for _, fn := range files {
+		full := filepath.Join(dir, fn)
+		cfg, loadErr := connector.LoadConfig(full, "")
+		if loadErr != nil {
+			continue
+		}
+		if cfg.Name == name {
+			return cfg, true, nil
+		}
+	}
+	return nil, false, nil
+}
+
+// handleSurfaceAppConnectorCall serves POST /surface/apps/connectors/call behind approvalRoute.
+// It enforces strict Origin/Sec-Fetch-Site/JSON/no-Cookie/no-Auth checks, refuses any
+// non-read tool (mode != "read") with 403 Forbidden, executes a single-call gateway
+// invocation, redacts secrets, and records an immutable world/app-run/v1 audit run
+// under runsRoot/<connector>/<runID>/.
+func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Request, origins []string) {
+	setSurfaceInputHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", unknownSurfaceKeyMessage)
+		return
+	}
+	origin, fetch, media := r.Header.Values("Origin"), r.Header.Values("Sec-Fetch-Site"), r.Header.Values("Content-Type")
+	switch {
+	case len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0:
+		writeApprovalRefusal(w, http.StatusForbidden, "Forbidden", "connector call does not accept cookies or authorization headers")
+		return
+	case len(origin) != 1 || !allowedApprovalOrigin(r.Header.Get("Origin"), origins):
+		writeApprovalRefusal(w, http.StatusForbidden, "CrossOrigin", crossOriginReason(r.Header.Get("Origin")))
+		return
+	case len(fetch) > 1 || !sameOriginFetch(r.Header.Get("Sec-Fetch-Site")):
+		writeApprovalRefusal(w, http.StatusForbidden, "CrossOrigin", "Sec-Fetch-Site must be same-origin when sent")
+		return
+	}
+	if len(media) != 1 {
+		writeApprovalRefusal(w, http.StatusUnsupportedMediaType, "UnsupportedMediaType", "use application/json")
+		return
+	}
+	mediaType, _, err := mime.ParseMediaType(media[0])
+	if err != nil || mediaType != "application/json" {
+		writeApprovalRefusal(w, http.StatusUnsupportedMediaType, "UnsupportedMediaType", "use application/json")
+		return
+	}
+	extendSurfaceAppWriteDeadline(w)
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxSurfaceConnectorCallBytes)
+	bodyBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeApprovalRefusal(w, http.StatusRequestEntityTooLarge, "TooLarge", "request body exceeds 64 KiB limit")
+			return
+		}
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "failed to read request body")
+		return
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(bodyBytes))
+	dec.DisallowUnknownFields()
+	var req surfaceAppConnectorCallRequest
+	if err := dec.Decode(&req); err != nil {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid JSON request: "+err.Error())
+		return
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "unexpected trailing JSON data")
+		return
+	}
+
+	connName := strings.ToLower(strings.TrimSpace(req.Connector))
+	if !appRunNameRe.MatchString(connName) {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid connector name")
+		return
+	}
+	toolName := strings.TrimSpace(req.Tool)
+	if !safeConnectorToolRe.MatchString(toolName) {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid tool name")
+		return
+	}
+
+	cfg, found, err := d.loadInstalledSurfaceConnector(connName)
+	if err != nil {
+		writeApprovalRefusal(w, http.StatusBadGateway, "ConnectorConfigInvalid", sanitizeConnectorLoadError(err, ""))
+		return
+	}
+	if !found || cfg == nil {
+		writeApprovalRefusal(w, http.StatusNotFound, "NotFound", fmt.Sprintf("connector %q is not installed", connName))
+		return
+	}
+
+	spec, allowlisted := cfg.Tools[toolName]
+	if !allowlisted {
+		writeApprovalRefusal(w, http.StatusForbidden, "Forbidden", fmt.Sprintf("tool %q is not allowlisted on connector %q", toolName, connName))
+		return
+	}
+	if spec.Mode != connector.ModeRead {
+		writeApprovalRefusal(w, http.StatusForbidden, "ReadOnlyEnforced", fmt.Sprintf("surface connector bridge only permits read-only tools (mode=%q); refused tool %q with mode=%q", connector.ModeRead, toolName, spec.Mode))
+		return
+	}
+
+	if secretStatus := checkConnectorSecretsStatus(cfg); secretStatus != secretStatusReady {
+		writeApprovalRefusal(w, http.StatusPreconditionFailed, "SecretNotReady", fmt.Sprintf("connector %q credentials are not ready (%s)", connName, secretStatus))
+		return
+	}
+
+	runsRoot := d.appRunsRoot()
+	if runsRoot == "" {
+		d.approvalInternal(w, r, errors.New("app-runs store path is not configured"))
+		return
+	}
+
+	nowUnix := d.approveNow()
+	runID, err := newAppRunID(nowUnix)
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+	createdAt := time.Unix(nowUnix, 0).UTC().Format(time.RFC3339)
+
+	// Resolve secrets only in memory for defense-in-depth redaction of outputs/errors.
+	resolvedSecrets, _ := cfg.ResolveSecrets("")
+	zeroSecrets := func() {
+		for i := range resolvedSecrets {
+			for j := range resolvedSecrets[i].Value {
+				resolvedSecrets[i].Value[j] = 0
+			}
+		}
+	}
+	defer zeroSecrets()
+
+	timeout := surfaceConnectorCallTimeout
+	if cfg.TimeoutMS > 0 {
+		cfgTimeout := time.Duration(cfg.TimeoutMS) * time.Millisecond
+		if cfgTimeout < timeout {
+			timeout = cfgTimeout
+		}
+	}
+	callCtx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+
+	args := req.Args
+	if args == nil {
+		args = map[string]any{}
+	}
+
+	started := time.Now()
+	var callRec *connector.CallRecord
+	var callErr error
+	if fn := surfaceConnectorCallFn; fn != nil {
+		callRec, callErr = fn(callCtx, cfg, toolName, args)
+	} else {
+		var gw *connector.Gateway
+		gw, callErr = connector.NewGateway([]*connector.Config{cfg}, []connector.Grant{
+			{Scope: fmt.Sprintf("connector:%s:read", cfg.Name), Budget: 1},
+		})
+		if callErr == nil {
+			if closer, ok := any(gw).(interface{ Close() error }); ok {
+				defer func() { _ = closer.Close() }()
+			}
+			epCtx := connector.EpisodeContext{EpisodeID: "surface-ui"}
+			callRec, callErr = gw.Call(callCtx, epCtx, cfg.Name, toolName, args)
+		}
+	}
+	durationMS := time.Since(started).Milliseconds()
+
+	// Build redacted input artifact metadata.
+	reqBytes, _ := json.Marshal(args)
+	redactedReq := []byte(connector.Redact(string(reqBytes), resolvedSecrets))
+	reqSum := sha256.Sum256(redactedReq)
+	inputs := []AppRunArtifact{{
+		Name:     "request.json",
+		Bytes:    int64(len(redactedReq)),
+		SHA256:   hex.EncodeToString(reqSum[:]),
+		MimeType: detectArtifactMimeType("request.json"),
+	}}
+
+	runDir := filepath.Join(runsRoot, cfg.Name, runID)
+	outputsDir := filepath.Join(runDir, "outputs")
+	if err := os.MkdirAll(outputsDir, 0o700); err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+
+	rec := AppRunRecord{
+		Schema:     AppRunSchema,
+		ID:         runID,
+		App:        cfg.Name,
+		Action:     toolName,
+		Status:     "ok",
+		CreatedAt:  createdAt,
+		DurationMS: durationMS,
+		Inputs:     inputs,
+		Outputs:    []AppRunArtifact{},
+	}
+
+	var redactedResp string
+	var runRef string
+	truth := connector.TruthClaimed
+
+	if callErr != nil {
+		msg := strings.TrimSpace(connector.Redact(callErr.Error(), resolvedSecrets))
+		if len(msg) > maxAppRunErrorBytes {
+			msg = msg[:maxAppRunErrorBytes] + "…"
+		}
+		rec.Status = "error"
+		rec.Error = msg
+	} else {
+		if callRec != nil {
+			redactedResp = connector.Redact(callRec.Response, resolvedSecrets)
+			if callRec.Truth != "" {
+				truth = callRec.Truth
+			}
+			if callRec.DurationMS > 0 {
+				rec.DurationMS = callRec.DurationMS
+			}
+		}
+
+		env := surfaceConnectorOutputEnvelope{
+			Schema:          SurfaceConnectorOutputSchema,
+			Connector:       cfg.Name,
+			ConnectorSHA256: cfg.Digest,
+			Tool:            toolName,
+			Mode:            connector.ModeRead,
+			Truth:           truth,
+			DurationMS:      rec.DurationMS,
+		}
+		if callRec != nil {
+			env.RequestSHA256 = callRec.RequestSHA256
+			env.ResponseSHA256 = callRec.ResponseSHA256
+		}
+		trimmedResp := strings.TrimSpace(redactedResp)
+		if trimmedResp != "" && json.Valid([]byte(trimmedResp)) {
+			env.Result = json.RawMessage(trimmedResp)
+		} else {
+			env.ResultText = redactedResp
+		}
+
+		outBytes, err := json.MarshalIndent(env, "", "  ")
+		if err != nil {
+			d.approvalInternal(w, r, err)
+			return
+		}
+		outBytes = append(outBytes, '\n')
+		// Final defense-in-depth redaction pass on serialized JSON bytes.
+		outBytes = []byte(connector.Redact(string(outBytes), resolvedSecrets))
+
+		outPath := filepath.Join(outputsDir, "output.json")
+		if err := os.WriteFile(outPath, outBytes, 0o600); err != nil {
+			d.approvalInternal(w, r, err)
+			return
+		}
+		outSum := sha256.Sum256(outBytes)
+		rec.Outputs = append(rec.Outputs, AppRunArtifact{
+			Name:        "output.json",
+			Bytes:       int64(len(outBytes)),
+			SHA256:      hex.EncodeToString(outSum[:]),
+			MimeType:    detectArtifactMimeType("output.json"),
+			DownloadURL: appRunBlobURL(cfg.Name, runID, "output.json", true),
+		})
+		rec.PreviewJSON = boundedUTF8Preview(outBytes, maxAppRunPreviewBytes)
+		runRef = formatAppRunRef(cfg.Name, runID, "output.json")
+	}
+
+	d.appRunsMu.Lock()
+	writeErr := writeAppRunRecordAtomic(runDir, rec)
+	d.appRunsMu.Unlock()
+	if writeErr != nil {
+		d.approvalInternal(w, r, writeErr)
+		return
+	}
+
+	reply := surfaceAppConnectorCallReply{
+		Schema:    SurfaceAppConnectorCallSchema,
+		Connector: cfg.Name,
+		Tool:      toolName,
+		Mode:      connector.ModeRead,
+		Truth:     truth,
+		RunRef:    runRef,
+		Run:       rec,
+		Response:  redactedResp,
+		Error:     rec.Error,
+	}
+	writeApprovalJSON(w, http.StatusOK, reply)
+}
