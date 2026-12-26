@@ -424,7 +424,7 @@ func startStdioSession(
 	secretFP string,
 ) (*stdioSession, error) {
 	cmd := exec.Command(cfg.Command[0], cfg.Command[1:]...)
-	cmd.Env = buildConnectorEnv(secrets)
+	cmd.Env = buildStdioConnectorEnv(cfg, secrets)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

@@ -24,11 +24,12 @@ sed "s|/Users/operator|$HOME|g" apps/sentry/sentry.connector.json \
 chmod 600 ~/.ailang-world/connectors/sentry.json
 ```
 
-Allowlisted tools (all `mode: "read"`):
-- `list_projects` — list projects visible to the read-only token
+Allowlisted tools (all `mode: "read"`, matching `https://mcp.sentry.dev/mcp`):
+- `find_organizations` — list organizations visible to the read-only token
+- `find_projects` — list projects visible to the read-only token
 - `list_issues` — list unresolved or filtered issues for an org/project
-- `get_issue` — inspect metadata and counts for one issue
-- `get_latest_event` — fetch the latest stack trace and breadcrumbs for one issue
+- `search_issues` — search issues with Sentry query syntax
+- `get_issue_details` — inspect metadata, counts, and latest event details for one issue
 
 ## 3. Publish the World App Manifest
 

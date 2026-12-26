@@ -15,7 +15,7 @@
     "--headless",
     "--isolated"
   ],
-  "timeout_ms": 30000,
+  "timeout_ms": 45000,
   "tools": {
     "browser_navigate": {
       "mode": "read",

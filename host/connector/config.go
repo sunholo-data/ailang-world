@@ -39,8 +39,14 @@ const (
 )
 
 // SecretProviderFile0600 reads a secret on demand from a mode-0600 regular
-// file outside the working repository tree.
+// file outside the working repository tree and injects its trimmed contents.
 const SecretProviderFile0600 = "file0600"
+
+// SecretProviderFile0600Path verifies a mode-0600 regular credential file
+// outside the working repository tree (e.g. GCP ADC or service account JSON)
+// and injects its resolved absolute path into the connector environment while
+// redacting its file contents from all responses and errors.
+const SecretProviderFile0600Path = "file0600_path"
 
 // Config is a validated world/connector/v1 host configuration.
 type Config struct {
@@ -50,6 +56,7 @@ type Config struct {
 	Command   []string              `json:"command,omitempty"`
 	URL       string                `json:"url,omitempty"`
 	Headers   map[string]string     `json:"headers,omitempty"`
+	Env       map[string]string     `json:"env,omitempty"`
 	TimeoutMS int                   `json:"timeout_ms,omitempty"`
 	Secrets   map[string]SecretSpec `json:"secrets,omitempty"`
 	Tools     map[string]ToolSpec   `json:"tools"`
@@ -229,11 +236,25 @@ func ParseConfig(raw []byte) (*Config, error) {
 		if envName == "" || strings.Contains(envName, "=") {
 			return nil, fmt.Errorf("invalid secret env name %q", envName)
 		}
-		if spec.Provider != SecretProviderFile0600 {
-			return nil, fmt.Errorf("secret %q: unsupported provider %q (want %q)", envName, spec.Provider, SecretProviderFile0600)
+		if spec.Provider != SecretProviderFile0600 && spec.Provider != SecretProviderFile0600Path {
+			return nil, fmt.Errorf("secret %q: unsupported provider %q (want %q or %q)", envName, spec.Provider, SecretProviderFile0600, SecretProviderFile0600Path)
 		}
 		if !filepath.IsAbs(spec.Path) {
 			return nil, fmt.Errorf("secret %q: path %q must be absolute", envName, spec.Path)
+		}
+	}
+	if len(cfg.Env) > 0 && cfg.Transport != TransportStdio {
+		return nil, fmt.Errorf("env is only valid with transport %q", TransportStdio)
+	}
+	for k, v := range cfg.Env {
+		if !isSafeConnectorEnvKey(k) {
+			return nil, fmt.Errorf("invalid connector env key %q", k)
+		}
+		if _, dupSecret := cfg.Secrets[k]; dupSecret {
+			return nil, fmt.Errorf("connector env key %q collides with secrets", k)
+		}
+		if strings.ContainsAny(v, "\x00\r\n") {
+			return nil, fmt.Errorf("connector env %q contains control characters", k)
 		}
 	}
 	if cfg.Transport == TransportHTTP {
@@ -372,9 +393,32 @@ func expandPinTemplate(tmpl string, epCtx EpisodeContext) (string, error) {
 }
 
 // ResolvedSecret holds a single secret's env variable name and bytes for one call.
+// When Provider is SecretProviderFile0600Path, Value holds the verified file path
+// and RedactExtra holds the file's raw contents so they are also scrubbed on output.
 type ResolvedSecret struct {
-	EnvName string
-	Value   []byte
+	EnvName     string
+	Value       []byte
+	RedactExtra []byte
+}
+
+func isSafeConnectorEnvKey(k string) bool {
+	if k == "" || len(k) > 64 {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		ok := (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9' && i > 0) || c == '_'
+		if !ok {
+			return false
+		}
+	}
+	switch {
+	case k == "PATH", k == "HOME", k == "USER", k == "TMPDIR", k == "IFS", k == "NODE_OPTIONS":
+		return false
+	case strings.HasPrefix(k, "LD_"), strings.HasPrefix(k, "DYLD_"):
+		return false
+	}
+	return true
 }
 
 // ResolveSecrets reads all declared secrets on demand, enforcing outside-repo
@@ -391,52 +435,61 @@ func (c *Config) ResolveSecrets(repoRoot string) ([]ResolvedSecret, error) {
 	out := make([]ResolvedSecret, 0, len(names))
 	for _, name := range names {
 		spec := c.Secrets[name]
-		val, err := readFile0600Secret(spec.Path, repoRoot)
+		val, resolvedPath, err := readFile0600SecretWithPath(spec.Path, repoRoot)
 		if err != nil {
 			return nil, fmt.Errorf("connector %s: secret %s: %w", c.Name, name, err)
 		}
-		out = append(out, ResolvedSecret{EnvName: name, Value: val})
+		if spec.Provider == SecretProviderFile0600Path {
+			out = append(out, ResolvedSecret{EnvName: name, Value: []byte(resolvedPath), RedactExtra: val})
+		} else {
+			out = append(out, ResolvedSecret{EnvName: name, Value: val})
+		}
 	}
 	return out, nil
 }
 
 func readFile0600Secret(path, repoRoot string) ([]byte, error) {
+	data, _, err := readFile0600SecretWithPath(path, repoRoot)
+	return data, err
+}
+
+func readFile0600SecretWithPath(path, repoRoot string) ([]byte, string, error) {
 	if !filepath.IsAbs(path) {
-		return nil, fmt.Errorf("secret file %q is not absolute", path)
+		return nil, "", fmt.Errorf("secret file %q is not absolute", path)
 	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return nil, fmt.Errorf("resolve secret file %q: %w", path, err)
+		return nil, "", fmt.Errorf("resolve secret file %q: %w", path, err)
 	}
 	if repoRoot != "" {
 		resolvedRoot, err := filepath.EvalSymlinks(repoRoot)
 		if err != nil {
-			return nil, fmt.Errorf("resolve repo root %q: %w", repoRoot, err)
+			return nil, "", fmt.Errorf("resolve repo root %q: %w", repoRoot, err)
 		}
 		rel, err := filepath.Rel(resolvedRoot, resolved)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return nil, fmt.Errorf("secret file %q must not live inside working tree %q", path, repoRoot)
+			return nil, "", fmt.Errorf("secret file %q must not live inside working tree %q", path, repoRoot)
 		}
 	}
 	info, err := os.Lstat(resolved)
 	if err != nil {
-		return nil, fmt.Errorf("stat secret file %q: %w", path, err)
+		return nil, "", fmt.Errorf("stat secret file %q: %w", path, err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("secret file %q is not a regular file", path)
+		return nil, "", fmt.Errorf("secret file %q is not a regular file", path)
 	}
 	if perm := info.Mode().Perm(); perm != 0o600 {
-		return nil, fmt.Errorf("secret file %q has mode %#o, want 0600", path, perm)
+		return nil, "", fmt.Errorf("secret file %q has mode %#o, want 0600", path, perm)
 	}
 	data, err := os.ReadFile(resolved)
 	if err != nil {
-		return nil, fmt.Errorf("read secret file %q: %w", path, err)
+		return nil, "", fmt.Errorf("read secret file %q: %w", path, err)
 	}
 	trimmed := []byte(strings.TrimRight(string(data), "\r\n"))
 	if len(trimmed) == 0 {
-		return nil, fmt.Errorf("secret file %q is empty", path)
+		return nil, "", fmt.Errorf("secret file %q is empty", path)
 	}
-	return trimmed, nil
+	return trimmed, resolved, nil
 }
 
 // Redact replaces every occurrence of any resolved secret in text with
@@ -444,6 +497,9 @@ func readFile0600Secret(path, repoRoot string) ([]byte, error) {
 func Redact(text string, secrets []ResolvedSecret) string {
 	out := text
 	for _, s := range secrets {
+		if len(s.RedactExtra) > 0 {
+			out = strings.ReplaceAll(out, string(s.RedactExtra), "[REDACTED:"+s.EnvName+"]")
+		}
 		if len(s.Value) == 0 {
 			continue
 		}

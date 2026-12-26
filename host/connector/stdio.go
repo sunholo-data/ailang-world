@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -50,7 +52,7 @@ func callStdioMCP(ctx context.Context, cfg *Config, toolName string, args map[st
 	defer cancel()
 
 	cmd := exec.CommandContext(callCtx, cfg.Command[0], cfg.Command[1:]...)
-	cmd.Env = buildConnectorEnv(secrets)
+	cmd.Env = buildStdioConnectorEnv(cfg, secrets)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -155,6 +157,71 @@ func callStdioMCP(ctx context.Context, cfg *Config, toolName string, args map[st
 		return "", errors.New("connector returned empty result")
 	}
 	return Redact(string(callResp.Result), secrets), nil
+}
+
+// buildStdioConnectorEnv builds the minimal environment for a stdio MCP server:
+// core POSIX vars with cfg.Command[0]'s directory and standard Homebrew/local
+// bins on PATH (so `#!/usr/bin/env node` inside nvm/Homebrew npx works under
+// launchd), plus validated non-secret cfg.Env entries and resolved secrets.
+func buildStdioConnectorEnv(cfg *Config, secrets []ResolvedSecret) []string {
+	env := buildConnectorEnv(nil)
+	var extraDirs []string
+	if cfg != nil && len(cfg.Command) > 0 && filepath.IsAbs(cfg.Command[0]) {
+		extraDirs = append(extraDirs, filepath.Dir(cfg.Command[0]))
+	}
+	extraDirs = append(extraDirs, "/opt/homebrew/bin", "/usr/local/bin")
+	env = augmentEnvPath(env, extraDirs)
+	if cfg != nil && len(cfg.Env) > 0 {
+		keys := make([]string, 0, len(cfg.Env))
+		for k := range cfg.Env {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			env = append(env, k+"="+cfg.Env[k])
+		}
+	}
+	for _, s := range secrets {
+		env = append(env, s.EnvName+"="+string(s.Value))
+	}
+	return env
+}
+
+func augmentEnvPath(env []string, prepend []string) []string {
+	idx := -1
+	cur := ""
+	for i, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			idx = i
+			cur = strings.TrimPrefix(kv, "PATH=")
+			break
+		}
+	}
+	seen := make(map[string]struct{})
+	var parts []string
+	add := func(d string) {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			return
+		}
+		if _, ok := seen[d]; ok {
+			return
+		}
+		seen[d] = struct{}{}
+		parts = append(parts, d)
+	}
+	for _, d := range prepend {
+		add(d)
+	}
+	for _, d := range filepath.SplitList(cur) {
+		add(d)
+	}
+	joined := "PATH=" + strings.Join(parts, string(os.PathListSeparator))
+	if idx >= 0 {
+		env[idx] = joined
+		return env
+	}
+	return append(env, joined)
 }
 
 // buildConnectorEnv constructs a minimal allowlisted environment for a host

@@ -3,33 +3,45 @@
   "name": "bigquery",
   "transport": "stdio",
   "command": [
-    "/opt/homebrew/bin/npx",
-    "-y",
-    "@modelcontextprotocol/server-bigquery"
+    "/opt/homebrew/bin/toolbox",
+    "--prebuilt",
+    "bigquery",
+    "--stdio"
   ],
+  "env": {
+    "BIGQUERY_PROJECT": "your-gcp-project-id"
+  },
   "timeout_ms": 30000,
   "secrets": {
     "GOOGLE_APPLICATION_CREDENTIALS": {
-      "provider": "file0600",
-      "path": "/Users/operator/.ailang-world/secrets/bigquery-sa.json"
+      "provider": "file0600_path",
+      "path": "/Users/operator/.config/gcloud/application_default_credentials.json"
     }
   },
   "tools": {
-    "list_datasets": {
+    "list_dataset_ids": {
       "mode": "read",
-      "description": "List BigQuery datasets accessible to the configured read-only service account (grant scope: connector:bigquery:read)."
+      "description": "List BigQuery dataset IDs accessible to the configured credentials (Google MCP Toolbox, grant scope: connector:bigquery:read)."
     },
-    "list_tables": {
+    "list_table_ids": {
       "mode": "read",
-      "description": "List tables and views in a BigQuery dataset (grant scope: connector:bigquery:read)."
+      "description": "List table IDs inside a BigQuery dataset (Google MCP Toolbox, grant scope: connector:bigquery:read)."
     },
-    "get_table_schema": {
+    "get_dataset_info": {
       "mode": "read",
-      "description": "Inspect column names, types, and descriptions for one BigQuery table (grant scope: connector:bigquery:read)."
+      "description": "Inspect metadata for one BigQuery dataset (Google MCP Toolbox, grant scope: connector:bigquery:read)."
+    },
+    "get_table_info": {
+      "mode": "read",
+      "description": "Inspect schema and metadata for one BigQuery table (Google MCP Toolbox, grant scope: connector:bigquery:read)."
+    },
+    "execute_sql": {
+      "mode": "read",
+      "description": "Execute a single-statement read-only SELECT/WITH BigQuery query verified by apps/bigquery/app.ail (Google MCP Toolbox, grant scope: connector:bigquery:read)."
     },
     "execute_sql_readonly": {
       "mode": "read",
-      "description": "Execute a single-statement read-only SELECT/WITH BigQuery query under bounded row and max_bytes_billed caps (grant scope: connector:bigquery:read)."
+      "description": "Execute a read-only SELECT/WITH BigQuery query when backed by a read-only toolset (grant scope: connector:bigquery:read)."
     }
   }
 }

@@ -29,26 +29,29 @@ tests [
 export func sentryToolAllowed(tool: string) -> bool ! {}
 ensures {
   result == (
-    tool == "list_projects"
+    tool == "find_organizations"
+    || tool == "find_projects"
     || tool == "list_issues"
-    || tool == "get_issue"
-    || tool == "get_latest_event"
+    || tool == "search_issues"
+    || tool == "get_issue_details"
   )
 }
 tests [
-  ("list_projects", true),
+  ("find_organizations", true),
+  ("find_projects", true),
   ("list_issues", true),
-  ("get_issue", true),
-  ("get_latest_event", true),
+  ("search_issues", true),
+  ("get_issue_details", true),
   ("update_issue", false),
   ("delete_project", false),
   ("", false)
 ]
 {
-  tool == "list_projects"
+  tool == "find_organizations"
+    || tool == "find_projects"
     || tool == "list_issues"
-    || tool == "get_issue"
-    || tool == "get_latest_event"
+    || tool == "search_issues"
+    || tool == "get_issue_details"
 }
 
 export func sentrySlugOk(slug: string) -> bool ! {}
@@ -199,7 +202,7 @@ func handleDescribe() -> Json ! {} {
     kv("checklist", ja([
       jo([kv("label", js("Org/project slug & level allowlist (Z3-verified)")), kv("status", js("done"))]),
       jo([kv("label", js("Blind host token via file0600 (SENTRY_AUTH_TOKEN)")), kv("status", js("done"))]),
-      jo([kv("label", js("Allowlisted tools: list_projects, list_issues, get_issue, get_latest_event")), kv("status", js("done"))])
+      jo([kv("label", js("Official mcp.sentry.dev tools: find_organizations, find_projects, list_issues, search_issues, get_issue_details")), kv("status", js("done"))])
     ]))
   ]);
   jo([

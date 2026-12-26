@@ -1,36 +1,43 @@
 # BigQuery Analytics (`bigquery`)
 
-Read-only BigQuery World App powered by live-executed AILANG planning (`apps/bigquery/app.ail`) and a Row 294 blind-credential MCP connector (`apps/bigquery/bigquery.connector.json`).
+Read-only BigQuery World App powered by live-executed AILANG planning (`apps/bigquery/app.ail`) and a Row 294 blind-credential MCP connector (`apps/bigquery/bigquery.connector.json`) backed by Google's official [MCP Toolbox for Databases](https://github.com/googleapis/mcp-toolbox) (`toolbox --prebuilt bigquery --stdio`).
 
-## 1. Store Service Account Key with `chmod 600` (Blind Credentials)
+## 1. Install Google MCP Toolbox & Configure Read-Only Credentials (`chmod 600`)
 
-Keep your read-only GCP service account JSON (`roles/bigquery.dataViewer` + `roles/bigquery.jobUser`) outside any repository worktree with mode `0600`:
+Install Google's official published BigQuery MCP server:
 
 ```bash
-mkdir -p ~/.ailang-world/secrets
-chmod 700 ~/.ailang-world/secrets
-cp /path/to/readonly-bigquery-sa.json ~/.ailang-world/secrets/bigquery-sa.json
-chmod 600 ~/.ailang-world/secrets/bigquery-sa.json
+brew install mcp-toolbox
 ```
 
-The World host injects `GOOGLE_APPLICATION_CREDENTIALS` strictly into the connector child process at call time and redacts any leaked secret bytes from responses and errors. Agents never see the secret file.
+Use either your existing `0600` gcloud Application Default Credentials (`~/.config/gcloud/application_default_credentials.json`) or a read-only GCP service account JSON (`roles/bigquery.dataViewer` + `roles/bigquery.jobUser`) stored outside any repository worktree with mode `0600`:
+
+```bash
+chmod 600 ~/.config/gcloud/application_default_credentials.json
+```
+
+The World host verifies the file is a regular `0600` file outside the repo tree, injects its resolved path into `GOOGLE_APPLICATION_CREDENTIALS` via `provider: "file0600_path"` strictly for the connector child process at call time, and redacts both the path and file contents from any leaked output or errors. Agents never see the secret file.
 
 ## 2. Install the `bigquery` MCP Connector
 
+Replace `YOUR_GCP_PROJECT_ID` with your GCP project ID:
+
 ```bash
 mkdir -p ~/.ailang-world/connectors
-sed "s|/Users/operator|$HOME|g" apps/bigquery/bigquery.connector.json \
-  > ~/.ailang-world/connectors/bigquery.json
+sed -e "s|/Users/operator|$HOME|g" -e "s|your-gcp-project-id|YOUR_GCP_PROJECT_ID|g" \
+  apps/bigquery/bigquery.connector.json > ~/.ailang-world/connectors/bigquery.json
 chmod 600 ~/.ailang-world/connectors/bigquery.json
 ```
 
-If `npx` is installed elsewhere (check `which npx`), update `command[0]` in `~/.ailang-world/connectors/bigquery.json` to that absolute path.
+If `toolbox` is installed elsewhere (check `which toolbox`), update `command[0]` in `~/.ailang-world/connectors/bigquery.json` to that absolute path.
 
-Allowlisted tools (all `mode: "read"`):
-- `list_datasets` — list accessible datasets
-- `list_tables` — list tables in a dataset
-- `get_table_schema` — inspect table columns and types
-- `execute_sql_readonly` — run a single-statement `SELECT`/`WITH` query under bounded row (`1..1000`) and `max_bytes_billed` (`1 MiB..10 GiB`) caps
+Allowlisted tools (all `mode: "read"`, matching `toolbox --prebuilt bigquery`):
+- `list_dataset_ids` — list accessible datasets
+- `list_table_ids` — list tables in a dataset
+- `get_dataset_info` — inspect dataset metadata
+- `get_table_info` — inspect table schema and metadata
+- `execute_sql` — run a single-statement `SELECT`/`WITH` query validated by Z3-verified `apps/bigquery/app.ail`
+- `execute_sql_readonly` — read-only SQL execution alias
 
 ## 3. Publish the World App Manifest
 

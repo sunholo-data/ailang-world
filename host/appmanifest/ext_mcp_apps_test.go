@@ -63,6 +63,7 @@ func TestExternalMCPConnectorConfigsValidAndReadOnly(t *testing.T) {
 		file          string
 		wantTransport string
 		wantSecretEnv string
+		wantProvider  string
 		wantTools     []string
 	}{
 		{
@@ -70,14 +71,16 @@ func TestExternalMCPConnectorConfigsValidAndReadOnly(t *testing.T) {
 			file:          "bigquery.connector.json",
 			wantTransport: connector.TransportStdio,
 			wantSecretEnv: "GOOGLE_APPLICATION_CREDENTIALS",
-			wantTools:     []string{"list_datasets", "list_tables", "get_table_schema", "execute_sql_readonly"},
+			wantProvider:  connector.SecretProviderFile0600Path,
+			wantTools:     []string{"list_dataset_ids", "list_table_ids", "get_dataset_info", "get_table_info", "execute_sql", "execute_sql_readonly"},
 		},
 		{
 			slug:          "sentry",
 			file:          "sentry.connector.json",
 			wantTransport: connector.TransportHTTP,
 			wantSecretEnv: "SENTRY_AUTH_TOKEN",
-			wantTools:     []string{"list_projects", "list_issues", "get_issue", "get_latest_event"},
+			wantProvider:  connector.SecretProviderFile0600,
+			wantTools:     []string{"find_organizations", "find_projects", "list_issues", "search_issues", "get_issue_details"},
 		},
 	}
 
@@ -101,8 +104,8 @@ func TestExternalMCPConnectorConfigsValidAndReadOnly(t *testing.T) {
 			if !ok {
 				t.Fatalf("missing secret %q in %s", tc.wantSecretEnv, path)
 			}
-			if sec.Provider != connector.SecretProviderFile0600 {
-				t.Errorf("secret %q provider = %q, want %q", tc.wantSecretEnv, sec.Provider, connector.SecretProviderFile0600)
+			if sec.Provider != tc.wantProvider {
+				t.Errorf("secret %q provider = %q, want %q", tc.wantSecretEnv, sec.Provider, tc.wantProvider)
 			}
 			if !filepath.IsAbs(sec.Path) {
 				t.Errorf("secret %q path = %q, want absolute path", tc.wantSecretEnv, sec.Path)

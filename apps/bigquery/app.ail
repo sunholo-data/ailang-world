@@ -29,25 +29,31 @@ tests [
 export func bqToolAllowed(tool: string) -> bool ! {}
 ensures {
   result == (
-    tool == "list_datasets"
-    || tool == "list_tables"
-    || tool == "get_table_schema"
+    tool == "list_dataset_ids"
+    || tool == "list_table_ids"
+    || tool == "get_dataset_info"
+    || tool == "get_table_info"
+    || tool == "execute_sql"
     || tool == "execute_sql_readonly"
   )
 }
 tests [
-  ("list_datasets", true),
-  ("list_tables", true),
-  ("get_table_schema", true),
+  ("list_dataset_ids", true),
+  ("list_table_ids", true),
+  ("get_dataset_info", true),
+  ("get_table_info", true),
+  ("execute_sql", true),
   ("execute_sql_readonly", true),
-  ("execute_sql", false),
   ("delete_table", false),
+  ("drop_dataset", false),
   ("", false)
 ]
 {
-  tool == "list_datasets"
-    || tool == "list_tables"
-    || tool == "get_table_schema"
+  tool == "list_dataset_ids"
+    || tool == "list_table_ids"
+    || tool == "get_dataset_info"
+    || tool == "get_table_info"
+    || tool == "execute_sql"
     || tool == "execute_sql_readonly"
 }
 
@@ -262,8 +268,8 @@ func handleDescribe() -> Json ! {} {
     ])),
     kv("checklist", ja([
       jo([kv("label", js("Read-only SELECT/WITH guard (Z3-verified)")), kv("status", js("done"))]),
-      jo([kv("label", js("Blind host credentials via file0600 (GOOGLE_APPLICATION_CREDENTIALS)")), kv("status", js("done"))]),
-      jo([kv("label", js("Allowlisted tools: list_datasets, list_tables, get_table_schema, execute_sql_readonly")), kv("status", js("done"))])
+      jo([kv("label", js("Blind host credentials via file0600_path (GOOGLE_APPLICATION_CREDENTIALS)")), kv("status", js("done"))]),
+      jo([kv("label", js("Google MCP Toolbox tools: list_dataset_ids, list_table_ids, get_table_info, execute_sql")), kv("status", js("done"))])
     ]))
   ]);
   jo([
@@ -274,13 +280,13 @@ func handleDescribe() -> Json ! {} {
       kv("runtime", js("ailang")),
       kv("module", js("bigquery/app")),
       kv("connector", js("bigquery")),
-      kv("default_tool", js("execute_sql_readonly")),
+      kv("default_tool", js("execute_sql")),
       kv("default_row_limit", jint(100)),
       kv("max_row_limit", jint(1000)),
       kv("default_max_bytes_billed", jint(1073741824))
     ])),
     kv("a2ui_cards", ja([card])),
-    kv("summary_markdown", js("BigQuery Analytics validates read-only SQL, row caps, and byte caps live in `apps/bigquery/app.ail` before chaining `bigquery/execute_sql_readonly`."))
+    kv("summary_markdown", js("BigQuery Analytics validates read-only SQL, row caps, and byte caps live in `apps/bigquery/app.ail` before chaining Google MCP Toolbox `bigquery/execute_sql`."))
   ])
 }
 
@@ -292,7 +298,7 @@ func handleQueryPlan(params: Json) -> Json ! {} {
   let bytesCap = intOr(params, "max_bytes_billed", 1073741824);
   let project = strOr(params, "project", "");
   let dataset = strOr(params, "dataset", "");
-  let tool = strOr(params, "tool", "execute_sql_readonly");
+  let tool = strOr(params, "tool", "execute_sql");
 
   if !(bqToolAllowed(tool)) then
     jo([kv("ok", jb(false)), kv("error", js("disallowed BigQuery tool: ${tool}"))])

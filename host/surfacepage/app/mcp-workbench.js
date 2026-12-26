@@ -17,15 +17,16 @@
     bigquery: Object.freeze({
       slug: 'bigquery',
       title: 'BigQuery',
-      subtitle: 'Read-only SQL · AILANG-validated · blind credentials',
+      subtitle: 'Read-only SQL · Google MCP Toolbox · AILANG-validated',
       ailAction: 'query_plan',
-      defaultTool: 'execute_sql_readonly',
+      defaultTool: 'execute_sql',
       runLabel: 'Run query',
       busyRunLabel: 'Running…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\n' +
+        'brew install mcp-toolbox\n' +
+        'mkdir -p ~/.ailang-world/connectors\n' +
         'sed "s|/Users/operator|$HOME|g" apps/bigquery/bigquery.connector.json > ~/.ailang-world/connectors/bigquery.connector.json\n' +
-        'cp /path/to/your-gcp-sa.json ~/.ailang-world/secrets/bigquery-sa.json && chmod 600 ~/.ailang-world/secrets/bigquery-sa.json',
+        'chmod 600 ~/.config/gcloud/application_default_credentials.json',
     }),
     sentry: Object.freeze({
       slug: 'sentry',
@@ -184,14 +185,19 @@
 
     if (key === 'bigquery') {
       const tool = typeof plan.tool === 'string' && plan.tool.trim() ? plan.tool.trim() : spec.defaultTool;
+      const sql = String(fv.sql || '').trim();
+      if (tool === 'execute_sql') {
+        return {
+          connector: 'bigquery',
+          tool,
+          args: { sql },
+        };
+      }
       const limit = Number(plan.row_limit) || Number(plan.limit) || Number(fv.limit) || 100;
       return {
         connector: 'bigquery',
         tool,
-        args: {
-          sql: String(fv.sql || '').trim(),
-          limit,
-        },
+        args: { sql, limit },
       };
     }
     if (key === 'sentry') {

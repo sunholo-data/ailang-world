@@ -1075,7 +1075,7 @@ python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
 rows = {"bqActionAllowed": 6, "bqBytesCapOk": 7, "bqIdentifierOk": 15,
-        "bqRowLimitClamp": 7, "bqSqlReadOnlyOk": 16, "bqToolAllowed": 7}
+        "bqRowLimitClamp": 7, "bqSqlReadOnlyOk": 16, "bqToolAllowed": 9}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:
@@ -1104,7 +1104,7 @@ python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
 rows = {"sentryActionAllowed": 6, "sentryIssueLimitClamp": 6, "sentryLevelAllowed": 9,
-        "sentryQueryLenOk": 5, "sentrySlugOk": 14, "sentryToolAllowed": 7}
+        "sentryQueryLenOk": 5, "sentrySlugOk": 14, "sentryToolAllowed": 8}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:

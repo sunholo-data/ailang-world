@@ -340,3 +340,70 @@ func TestGatewayGHReadFallback(t *testing.T) {
 		t.Fatalf("unexpected record: %+v", rec)
 	}
 }
+
+func TestFile0600PathSecretAndStdioEnv(t *testing.T) {
+	secretDir := t.TempDir()
+	secretBody := `{"client_secret":"super_secret_gcp_key_value"}`
+	credPath := writeSecretFile(t, secretDir, "adc.json", secretBody, 0o600)
+
+	raw := fmt.Sprintf(`{
+		"schema": "world/connector/v1",
+		"name": "bigquery",
+		"transport": "stdio",
+		"command": ["/Users/example/.nvm/versions/node/v25/bin/npx", "-y", "demo"],
+		"env": {"BIGQUERY_PROJECT": "sunholo-prod"},
+		"secrets": {
+			"GOOGLE_APPLICATION_CREDENTIALS": {"provider": "file0600_path", "path": %q}
+		},
+		"tools": {"execute_sql": {"mode": "read"}}
+	}`, credPath)
+	cfg, err := ParseConfig([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParseConfig(file0600_path): %v", err)
+	}
+
+	secrets, err := cfg.ResolveSecrets(t.TempDir())
+	if err != nil {
+		t.Fatalf("ResolveSecrets: %v", err)
+	}
+	if len(secrets) != 1 || secrets[0].EnvName != "GOOGLE_APPLICATION_CREDENTIALS" {
+		t.Fatalf("unexpected secrets: %+v", secrets)
+	}
+	resolvedCred, _ := filepath.EvalSymlinks(credPath)
+	if string(secrets[0].Value) != resolvedCred {
+		t.Fatalf("file0600_path Value = %q, want resolved path %q", string(secrets[0].Value), resolvedCred)
+	}
+	redacted := Redact("leaked "+secretBody+" at "+resolvedCred, secrets)
+	if strings.Contains(redacted, "super_secret_gcp_key_value") || strings.Contains(redacted, resolvedCred) {
+		t.Fatalf("expected both file contents and path redacted, got %q", redacted)
+	}
+
+	env := buildStdioConnectorEnv(cfg, secrets)
+	joined := strings.Join(env, "\n")
+	if !strings.Contains(joined, "BIGQUERY_PROJECT=sunholo-prod") {
+		t.Fatalf("missing BIGQUERY_PROJECT in env:\n%s", joined)
+	}
+	if !strings.Contains(joined, "/Users/example/.nvm/versions/node/v25/bin") {
+		t.Fatalf("expected command dir prepended to PATH in env:\n%s", joined)
+	}
+	if !strings.Contains(joined, "GOOGLE_APPLICATION_CREDENTIALS="+resolvedCred) {
+		t.Fatalf("missing resolved credential path in env:\n%s", joined)
+	}
+
+	// Refuses dangerous env keys (LD_PRELOAD, PATH, collision with secrets)
+	for _, badEnv := range []string{
+		`{"LD_PRELOAD":"/tmp/evil.so"}`,
+		`{"PATH":"/tmp/evil"}`,
+		`{"GOOGLE_APPLICATION_CREDENTIALS":"/tmp/override"}`,
+	} {
+		badCfg := fmt.Sprintf(`{
+			"schema":"world/connector/v1","name":"bq","transport":"stdio",
+			"command":["/opt/homebrew/bin/toolbox"],"env":%s,
+			"secrets":{"GOOGLE_APPLICATION_CREDENTIALS":{"provider":"file0600_path","path":%q}},
+			"tools":{"execute_sql":{"mode":"read"}}
+		}`, badEnv, credPath)
+		if _, err := ParseConfig([]byte(badCfg)); err == nil {
+			t.Errorf("expected refusal for dangerous env %s", badEnv)
+		}
+	}
+}

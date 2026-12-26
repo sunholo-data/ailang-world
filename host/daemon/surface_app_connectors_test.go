@@ -515,3 +515,94 @@ done
 		t.Fatalf("expected stub issue id S-1 in response: %s", body)
 	}
 }
+
+func TestSurfaceAppConnectorCallBrowserAutoNavigateSession(t *testing.T) {
+	connDir := t.TempDir()
+	scriptDir := t.TempDir()
+
+	// Session-scoped MCP stub that remembers the last navigated URL across calls
+	// inside the same process and returns it when browser_snapshot is invoked.
+	stubPath := filepath.Join(scriptDir, "fake-browser-mcp.sh")
+	stubScript := `#!/bin/sh
+nav_url="about:blank"
+while IFS= read -r line; do
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"browser-stub","version":"1"}}}\n'
+      ;;
+    *'"name":"browser_navigate"'*)
+      nav_url=$(printf '%s' "$line" | sed -n 's/.*"url":"\([^"]*\)".*/\1/p')
+      id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"navigated":"%s"}}\n' "$id" "$nav_url"
+      ;;
+    *'"name":"browser_snapshot"'*)
+      id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"snapshot":"page:%s"}}\n' "$id" "$nav_url"
+      ;;
+  esac
+done
+`
+	if err := os.WriteFile(stubPath, []byte(stubScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	writeTestConnectorJSON(t, connDir, "browser.connector.json", map[string]any{
+		"schema":          connector.SchemaV1,
+		"name":            "browser",
+		"transport":       connector.TransportStdio,
+		"session_scoped":  true,
+		"allowed_domains": []string{"127.0.0.1", "localhost"},
+		"command":         []string{stubPath},
+		"timeout_ms":      5000,
+		"tools": map[string]any{
+			"browser_navigate": map[string]any{"mode": connector.ModeRead},
+			"browser_snapshot": map[string]any{"mode": connector.ModeRead},
+		},
+	})
+
+	_, h := newSurfaceConnectorTestDaemon(t, connDir)
+
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/apps/connectors/call",
+		strings.NewReader(`{"connector":"browser","tool":"browser_snapshot","args":{"url":"http://127.0.0.1:7644/surface"}}`))
+	req.Host = "localhost:7644"
+	req.Header.Set("Origin", "http://localhost:7644")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("browser call status=%d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var reply surfaceAppConnectorCallReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatalf("unmarshal reply: %v", err)
+	}
+	if reply.Error != "" {
+		t.Fatalf("unexpected browser error: %s", reply.Error)
+	}
+	if !strings.Contains(reply.Response, "page:http://127.0.0.1:7644/surface") {
+		t.Fatalf("expected browser_snapshot to observe navigated URL on same session, got: %s", reply.Response)
+	}
+
+	// Disallowed domain must fail closed during browser_navigate before reaching snapshot.
+	blockedReq := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/apps/connectors/call",
+		strings.NewReader(`{"connector":"browser","tool":"browser_snapshot","args":{"url":"https://evil.example/secret"}}`))
+	blockedReq.Host = "localhost:7644"
+	blockedReq.Header.Set("Origin", "http://localhost:7644")
+	blockedReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	blockedReq.Header.Set("Content-Type", "application/json")
+
+	blockedRec := httptest.NewRecorder()
+	h.ServeHTTP(blockedRec, blockedReq)
+	if blockedRec.Code != http.StatusOK {
+		t.Fatalf("blocked browser status=%d: %s", blockedRec.Code, blockedRec.Body.String())
+	}
+	var blockedReply surfaceAppConnectorCallReply
+	if err := json.Unmarshal(blockedRec.Body.Bytes(), &blockedReply); err != nil {
+		t.Fatalf("unmarshal blocked reply: %v", err)
+	}
+	if blockedReply.Error == "" || !strings.Contains(blockedReply.Error, "allowed_domains") {
+		t.Fatalf("expected allowed_domains block error, got: %+v", blockedReply)
+	}
+}

@@ -34,7 +34,7 @@ const (
 	secretStatusInvalidPerms  = "invalid_perms"
 
 	maxSurfaceConnectorCallBytes = 64 * 1024 // 64 KiB
-	surfaceConnectorCallTimeout  = 45 * time.Second
+	surfaceConnectorCallTimeout  = 60 * time.Second
 )
 
 var safeConnectorToolRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
@@ -116,19 +116,20 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		Name:         "bigquery",
 		Transport:    connector.TransportStdio,
 		SecretStatus: secretStatusMissingSecret,
-		SetupHint:    "mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\nsed \"s|/Users/operator|$HOME|g\" apps/bigquery/bigquery.connector.json > ~/.ailang-world/connectors/bigquery.connector.json\ncp /path/to/your-gcp-sa.json ~/.ailang-world/secrets/bigquery-sa.json && chmod 600 ~/.ailang-world/secrets/bigquery-sa.json",
+		SetupHint:    "brew install mcp-toolbox\nmkdir -p ~/.ailang-world/connectors\nsed \"s|/Users/operator|$HOME|g\" apps/bigquery/bigquery.connector.json > ~/.ailang-world/connectors/bigquery.connector.json\nchmod 600 ~/.config/gcloud/application_default_credentials.json",
 		Tools: []surfaceAppConnectorTool{
-			{Name: "execute_sql_readonly", Mode: connector.ModeRead, Description: "Run read-only BigQuery SQL query"},
-			{Name: "get_table_schema", Mode: connector.ModeRead, Description: "Inspect BigQuery table schema"},
-			{Name: "list_datasets", Mode: connector.ModeRead, Description: "List accessible BigQuery datasets"},
-			{Name: "list_tables", Mode: connector.ModeRead, Description: "List tables in a BigQuery dataset"},
+			{Name: "execute_sql", Mode: connector.ModeRead, Description: "Run read-only BigQuery SQL query (Google MCP Toolbox)"},
+			{Name: "get_dataset_info", Mode: connector.ModeRead, Description: "Inspect BigQuery dataset metadata"},
+			{Name: "get_table_info", Mode: connector.ModeRead, Description: "Inspect BigQuery table schema"},
+			{Name: "list_dataset_ids", Mode: connector.ModeRead, Description: "List accessible BigQuery dataset IDs"},
+			{Name: "list_table_ids", Mode: connector.ModeRead, Description: "List table IDs in a BigQuery dataset"},
 		},
 	},
 	{
 		Name:         "browser",
 		Transport:    connector.TransportStdio,
 		SecretStatus: secretStatusReady,
-		SetupHint:    "mkdir -p ~/.ailang-world/connectors\ncp apps/browser/browser.connector.json ~/.ailang-world/connectors/browser.connector.json",
+		SetupHint:    "mkdir -p ~/.ailang-world/connectors\npython3 -c 'import json,shutil; d=json.load(open(\"apps/browser/browser.connector.json\")); d[\"command\"]=[shutil.which(\"npx\") or \"/opt/homebrew/bin/npx\",\"-y\",\"@playwright/mcp@latest\",\"--headless\",\"--isolated\"]; open(\"'\"$HOME\"'/.ailang-world/connectors/browser.connector.json\",\"w\").write(json.dumps(d,indent=2)+\"\\n\")'",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "browser_console_messages", Mode: connector.ModeRead, Description: "Read browser console messages"},
 			{Name: "browser_navigate", Mode: connector.ModeRead, Description: "Navigate confined browser to an allowlisted URL"},
@@ -142,10 +143,11 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		SecretStatus: secretStatusMissingSecret,
 		SetupHint:    "mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\nsed \"s|/Users/operator|$HOME|g\" apps/sentry/sentry.connector.json > ~/.ailang-world/connectors/sentry.connector.json\nprintf '%s\\n' '<SENTRY_TOKEN>' > ~/.ailang-world/secrets/sentry.token && chmod 600 ~/.ailang-world/secrets/sentry.token",
 		Tools: []surfaceAppConnectorTool{
-			{Name: "get_issue", Mode: connector.ModeRead, Description: "Fetch details for a Sentry issue"},
-			{Name: "get_latest_event", Mode: connector.ModeRead, Description: "Fetch the latest event for a Sentry issue"},
+			{Name: "find_organizations", Mode: connector.ModeRead, Description: "List accessible Sentry organizations"},
+			{Name: "find_projects", Mode: connector.ModeRead, Description: "List accessible Sentry projects"},
+			{Name: "get_issue_details", Mode: connector.ModeRead, Description: "Fetch details and stack trace for a Sentry issue"},
 			{Name: "list_issues", Mode: connector.ModeRead, Description: "List Sentry issues matching project and query"},
-			{Name: "list_projects", Mode: connector.ModeRead, Description: "List accessible Sentry projects"},
+			{Name: "search_issues", Mode: connector.ModeRead, Description: "Search Sentry issues across projects"},
 		},
 	},
 }
@@ -176,7 +178,7 @@ func checkConnectorSecretsStatus(cfg *connector.Config) string {
 	hasInvalidPerms := false
 	for _, k := range names {
 		spec := cfg.Secrets[k]
-		if spec.Provider != connector.SecretProviderFile0600 || !filepath.IsAbs(spec.Path) {
+		if (spec.Provider != connector.SecretProviderFile0600 && spec.Provider != connector.SecretProviderFile0600Path) || !filepath.IsAbs(spec.Path) {
 			hasInvalidPerms = true
 			continue
 		}
@@ -541,16 +543,48 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 	if fn := surfaceConnectorCallFn; fn != nil {
 		callRec, callErr = fn(callCtx, cfg, toolName, args)
 	} else {
+		// Session-scoped browser connectors (e.g. @playwright/mcp) inspect the
+		// current page, so when the caller supplies a "url" argument for a
+		// follow-up inspection tool (browser_snapshot / browser_take_screenshot /
+		// browser_console_messages) and browser_navigate is allowlisted read-only,
+		// run browser_navigate first on the same warm session before inspecting.
+		navURL := ""
+		if cfg.SessionScoped && toolName != "browser_navigate" {
+			if navSpec, ok := cfg.Tools["browser_navigate"]; ok && navSpec.Mode == connector.ModeRead {
+				if rawURL, ok := args["url"].(string); ok && strings.TrimSpace(rawURL) != "" {
+					navURL = strings.TrimSpace(rawURL)
+				}
+			}
+		}
+		budget := 1
+		if navURL != "" {
+			budget = 2
+		}
 		var gw *connector.Gateway
 		gw, callErr = connector.NewGateway([]*connector.Config{cfg}, []connector.Grant{
-			{Scope: fmt.Sprintf("connector:%s:read", cfg.Name), Budget: 1},
+			{Scope: fmt.Sprintf("connector:%s:read", cfg.Name), Budget: budget},
 		})
 		if callErr == nil {
 			if closer, ok := any(gw).(interface{ Close() error }); ok {
 				defer func() { _ = closer.Close() }()
 			}
 			epCtx := connector.EpisodeContext{EpisodeID: "surface-ui"}
-			callRec, callErr = gw.Call(callCtx, epCtx, cfg.Name, toolName, args)
+			if navURL != "" {
+				_, callErr = gw.Call(callCtx, epCtx, cfg.Name, "browser_navigate", map[string]any{"url": navURL})
+			}
+			if callErr == nil {
+				callArgs := args
+				if navURL != "" {
+					callArgs = make(map[string]any, len(args))
+					for k, v := range args {
+						if k == "url" {
+							continue
+						}
+						callArgs[k] = v
+					}
+				}
+				callRec, callErr = gw.Call(callCtx, epCtx, cfg.Name, toolName, callArgs)
+			}
 		}
 	}
 	durationMS := time.Since(started).Milliseconds()

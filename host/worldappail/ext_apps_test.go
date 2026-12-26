@@ -44,8 +44,8 @@ func TestRunBigQueryAppLiveAILANG(t *testing.T) {
 	if !qp.OK {
 		t.Fatalf("expected valid query_plan OK, got error: %s", qp.Error)
 	}
-	if qp.Chain == nil || qp.Chain.NextApp != "bigquery/execute_sql_readonly" || qp.Chain.Mode != "read" {
-		t.Fatalf("expected chain to bigquery/execute_sql_readonly (read), got %+v", qp.Chain)
+	if qp.Chain == nil || qp.Chain.NextApp != "bigquery/execute_sql" || qp.Chain.Mode != "read" {
+		t.Fatalf("expected chain to bigquery/execute_sql (read), got %+v", qp.Chain)
 	}
 	if got := qp.Plan["row_limit"]; got != float64(1000) {
 		t.Fatalf("row_limit = %v, want 1000 (clamped)", got)
