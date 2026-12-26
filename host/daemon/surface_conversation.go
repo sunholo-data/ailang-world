@@ -31,16 +31,16 @@ const (
 )
 
 type surfaceConversation struct {
-	Schema      string               `json:"schema"`
-	Episode     string               `json:"episode"`
-	SourceState string               `json:"sourceState"`
-	Agent       string               `json:"agent,omitempty"`
-	Status      string               `json:"status"` // "verified", "live", "unavailable"
-	SHA256      string               `json:"sha256,omitempty"`
-	Reason      string               `json:"reason,omitempty"`
-	Total       int                  `json:"total"`
-	Truncated   bool                 `json:"truncated,omitempty"`
-	Messages    []conversationTurn   `json:"messages"`
+	Schema      string             `json:"schema"`
+	Episode     string             `json:"episode"`
+	SourceState string             `json:"sourceState"`
+	Agent       string             `json:"agent,omitempty"`
+	Status      string             `json:"status"` // "verified", "live", "unavailable"
+	SHA256      string             `json:"sha256,omitempty"`
+	Reason      string             `json:"reason,omitempty"`
+	Total       int                `json:"total"`
+	Truncated   bool               `json:"truncated,omitempty"`
+	Messages    []conversationTurn `json:"messages"`
 }
 
 type conversationMedia struct {
@@ -148,7 +148,7 @@ func unpackAgyToolLabel(name string, rawArgs, rawAlt json.RawMessage) string {
 		}
 		for _, k := range []string{"command", "CommandLine"} {
 			if v, ok := obj[k]; ok && json.Unmarshal(v, &cmd) == nil && strings.TrimSpace(cmd) != "" {
-				return name + " " + truncateRunes(strings.TrimSpace(cmd), 28)
+				return name + " " + truncateRunes(scrubConversationText(strings.TrimSpace(cmd)), 28)
 			}
 		}
 	}
@@ -385,6 +385,12 @@ func finalizeConversation(out surfaceConversation, status, digest string, turns 
 		out.Truncated = true
 		merged = merged[len(merged)-maxConversationTurns:]
 	}
+	// A tool label can quote a command or a path, so it is scrubbed like the text.
+	for i := range merged {
+		for j, label := range merged[i].Tools {
+			merged[i].Tools[j] = scrubConversationText(label)
+		}
+	}
 	out.Messages = merged
 	return out
 }
@@ -482,7 +488,55 @@ func agyMetaPaths(worldDir, ailangDir, homeDir, episode string) []string {
 	}
 }
 
+// readInflightStdout returns the transcript a headless launch is still writing. The launcher streams the
+// agent's output to sessions/.<episode>.stdout-* and seals it as <episode>.transcript.jsonl when the agent
+// exits, so these bytes have no digest yet: they are scrubbed, and a line still being written is left out.
+func readInflightStdout(worldDir, episode string) []byte {
+	if !surface.EpisodeGrammar.MatchString(episode) {
+		return nil
+	}
+	root := openSurfaceDir(filepath.Join(worldDir, "sessions"))
+	if root == nil {
+		return nil
+	}
+	defer root.Close()
+	dir, err := root.Open(".")
+	if err != nil {
+		return nil
+	}
+	defer dir.Close()
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		return nil
+	}
+	var newest os.FileInfo
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), "."+episode+".stdout-") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if newest == nil || info.ModTime().After(newest.ModTime()) {
+			newest = info
+		}
+	}
+	// An interactive launch leaves its file empty until it exits; an older file is not this launch's.
+	if newest == nil || newest.Size() == 0 {
+		return nil
+	}
+	data := readSurfaceFile(root, newest.Name(), maxConversationBytes)
+	if end := bytes.LastIndexByte(data, '\n') + 1; !json.Valid(data[end:]) {
+		data = data[:end]
+	}
+	return tokenScrubPattern.ReplaceAll(data, []byte("[redacted]"))
+}
+
 func readLiveHostTranscript(worldDir string, start *store.EpisodeStart) []byte {
+	if data := readInflightStdout(worldDir, start.Episode); len(data) > 0 {
+		return data
+	}
 	ailangDir := filepath.Dir(worldDir)
 	homeDir := filepath.Dir(ailangDir)
 	if envHome, err := os.UserHomeDir(); err == nil && envHome != "" {

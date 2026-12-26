@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -42,6 +43,7 @@ type trajectoryHarness struct {
 	Available bool              `json:"available"`
 	Events    []trajectoryEvent `json:"events"`
 	Truncated bool              `json:"truncated,omitempty"`
+	Latest    bool              `json:"latest,omitempty"` // a truncated list keeps its newest events, not its first
 }
 
 type trajectoryEvent struct {
@@ -136,20 +138,28 @@ func trajectorySelection(env surface.FollowIndex, selection surfacepage.FollowSt
 func (d *Daemon) readTrajectoryHarness(ctx context.Context, start *store.EpisodeStart, through time.Time) trajectoryHarness {
 	empty := trajectoryHarness{Events: []trajectoryEvent{}}
 	if !surface.EpisodeGrammar.MatchString(start.Episode) || d.cfg.DBPath == "" ||
-		len(start.Launches) == 0 || len(start.Launches) > maxSurfaceUsageLaunches {
+		len(start.Launches) > maxSurfaceUsageLaunches {
 		return empty
+	}
+	worldDir := filepath.Dir(d.cfg.DBPath)
+	if len(start.Launches) == 0 {
+		return readInflightHarness(ctx, worldDir, start, through)
 	}
 	last := start.Launches[len(start.Launches)-1]
 	finalDigest, err := hashref.Parse(last.TranscriptSHA256)
 	if err != nil || (last.TranscriptState != "kept" && last.TranscriptState != "scrubbed") {
 		return empty
 	}
-	root := openSurfaceDir(filepath.Join(filepath.Dir(d.cfg.DBPath), "sessions"))
+	root := openSurfaceDir(filepath.Join(worldDir, "sessions"))
 	if root == nil {
 		return empty
 	}
 	defer root.Close()
 	filename := start.Episode + ".transcript.jsonl"
+	// A later launch is running and no sealed transcript is on disk; one that is there must match its digest.
+	if _, err := root.Lstat(filename); errors.Is(err, fs.ErrNotExist) && start.LaunchesStarted > len(start.Launches) {
+		return readInflightHarness(ctx, worldDir, start, through)
+	}
 	data := readSurfaceFile(root, filename, maxSurfaceUsageBytes)
 	if len(data) == 0 || ctx.Err() != nil || hashref.SumSHA256(data) != finalDigest {
 		return empty
@@ -166,6 +176,32 @@ func (d *Daemon) readTrajectoryHarness(ctx context.Context, start *store.Episode
 		digests = append(digests, digest)
 	}
 	return projectTrajectoryHarness(ctx, start, through, data, digests)
+}
+
+// readInflightHarness projects the launch that is still running. Its transcript has no digest to check yet;
+// as with a sealed one, only event kinds and times leave the daemon. The newest events are kept.
+func readInflightHarness(ctx context.Context, worldDir string, start *store.EpisodeStart, through time.Time) trajectoryHarness {
+	out := trajectoryHarness{Events: []trajectoryEvent{}}
+	if start.Agent != "claude" && start.Agent != "codex" && start.Agent != "agy" {
+		return out
+	}
+	for _, line := range bytes.Split(readInflightStdout(worldDir, start.Episode), []byte{'\n'}) {
+		if ctx.Err() != nil {
+			return trajectoryHarness{Events: []trajectoryEvent{}}
+		}
+		event := harnessTrajectoryEvent(line)
+		if event.Kind == "" || !trajectoryThrough(through, event.At) {
+			continue
+		}
+		event.Launch = len(start.Launches) + 1
+		out.Events = append(out.Events, event)
+	}
+	if extra := len(out.Events) - maxTrajectoryEvents; extra > 0 {
+		out.Events = out.Events[extra:]
+		out.Truncated, out.Latest = true, true
+	}
+	out.Available = len(out.Events) > 0
+	return out
 }
 
 func trajectoryThrough(through time.Time, ts string) bool {
@@ -221,12 +257,17 @@ func trajectoryPrefixMatches(prefix []byte, want hashref.HashRef) bool {
 
 func harnessTrajectoryEvent(line []byte) trajectoryEvent {
 	var e struct {
-		Type      string            `json:"type"`
-		Subtype   string            `json:"subtype"`
-		Timestamp string            `json:"timestamp"`
-		CreatedAt string            `json:"created_at"`
-		ToolCalls []json.RawMessage `json:"tool_calls"`
-		Payload   struct {
+		Type       string            `json:"type"`
+		Subtype    string            `json:"subtype"`
+		Event      string            `json:"event"`
+		Timestamp  string            `json:"timestamp"`
+		CreatedAt  string            `json:"created_at"`
+		ToolCalls  []json.RawMessage `json:"tool_calls"`
+		StepUpdate struct {
+			State    string `json:"state"`
+			StepType string `json:"step_type"`
+		} `json:"step_update"`
+		Payload struct {
 			Type string `json:"type"`
 		} `json:"payload"`
 	}
@@ -275,6 +316,16 @@ func harnessTrajectoryEvent(line []byte) trajectoryEvent {
 		case "function_call":
 			kind = "tool-called"
 		case "function_call_output":
+			kind = "tool-result"
+		}
+	case "": // Antigravity's headless stream names its events differently.
+		done := e.StepUpdate.State == "DONE"
+		switch {
+		case e.Event == "result":
+			kind = "run-result"
+		case e.Event == "step_update" && e.StepUpdate.StepType == "agent_response" && done:
+			kind = "assistant-event"
+		case e.Event == "step_update" && e.StepUpdate.StepType == "tool" && (done || e.StepUpdate.State == "ERROR"):
 			kind = "tool-result"
 		}
 	}

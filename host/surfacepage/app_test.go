@@ -179,7 +179,7 @@ const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
 assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'REPO_ACCENTS', 'activityElevationOf', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appHashURL', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appChainBrief', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'crumbsHTML', 'decidedHTML', 'decisionNodesOf', 'episodeLifecyclePill', 'episodeLivePath', 'episodePrimaryActionHTML', 'episodeViewsPath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
-  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppHash', 'parseAppQuery', 'parseReviewHash', 'prettyModel', 'projectHeadsModel', 'railHTML', 'refusedReposHTML', 'repoAccentFor', 'reviewHashURL', 'reviewViewHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'todayHTML', 'verdict', 'waitingOnYouLabel',
+  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'clampTip', 'liveRefreshDelay', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'openRunningHTML', 'parseAppHash', 'parseAppQuery', 'parseReviewHash', 'prettyModel', 'projectHeadsModel', 'railHTML', 'refusedReposHTML', 'repoAccentFor', 'reviewHashURL', 'reviewViewHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'todayHTML', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY', 'projectFilter', 'osLauncher'].sort());
 assert.equal(app.operatorCardHref(null, 'ep'), '');
@@ -254,6 +254,15 @@ assert.throws(() => app.applyDelta({}, [{op:'add',path:'/lastIndex',value:1}]));
 let back = 0;
 for (const want of [1,2,4,8,16,30,30]) {back = app.nextBackoff(null,back); assert.equal(back,want);}
 assert.equal(app.nextBackoff('4',0),4);
+// Live refreshes: the first waits 300 ms, a later one until 2 s after the last ended, and a view change holds it 600 ms.
+assert.equal(app.liveRefreshDelay(5000, -Infinity, -Infinity), 300);
+assert.equal(app.liveRefreshDelay(5000, 4900, -Infinity), 1900);
+assert.equal(app.liveRefreshDelay(9000, 4900, -Infinity), 300);
+assert.equal(app.liveRefreshDelay(9000, 4900, 8900), 500);
+// The tooltip stays 8 px inside the stage; one larger than the stage starts at 8.
+assert.deepEqual(app.clampTip(900, 700, 360, 200, 1000, 800), {x: 632, y: 592});
+assert.deepEqual(app.clampTip(-40, -5, 360, 200, 1000, 800), {x: 8, y: 8});
+assert.deepEqual(app.clampTip(100, 100, 360, 900, 300, 800), {x: 8, y: 8});
 assert.deepEqual(app.liveRequest(1234,7), {threadId:'surface',runId:'surface-7',messages:[],state:{schema:'world/agui-state/v1',lastIndex:1234}});
 for (const [s,want] of [
  [{mode:'live',cursor:1234,checked:'14:05',count:0},'Live · up to entry 1234 · checked 14:05'],

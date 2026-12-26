@@ -332,6 +332,105 @@ func TestReadLiveHostTranscriptAgySessionMetaAndHerdr(t *testing.T) {
 	}
 }
 
+// writeInflightStdout creates the file a headless launch streams into, last written age ago.
+func writeInflightStdout(t *testing.T, worldDir, name, data string, age time.Duration) {
+	t.Helper()
+	dir := filepath.Join(worldDir, "sessions")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(-age)
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSurfaceConversationLiveHeadlessStdout(t *testing.T) {
+	cfg, _ := followFixture(t, 1)
+	d := newFollowDaemon(t, cfg)
+	worldDir := filepath.Dir(cfg.DBPath)
+	const wld, ghp = "wld_abcdefghijklmnop1234", "ghp_abcdefghijklmnopqrst1234"
+	live := `{"type":"item.completed","item":{"type":"agent_message","text":"Reading the header.\n` + wld + `"}}
+{"type":"item.completed","item":{"type":"mcp_tool_call","server":"world","tool":"ailang-read","arguments":{"path":"` + ghp + `"}}}
+{"type":"item.completed","item":{"type":"command_execution","command":"echo ` + ghp + ` ` + ghp + `"}}
+{"type":"item.completed","item":{"type":"agent_message","text":"half a li`
+	writeInflightStdout(t, worldDir, ".e1.stdout-1", `{"type":"item.completed","item":{"type":"agent_message","text":"an older launch"}}`+"\n", time.Hour)
+	writeInflightStdout(t, worldDir, ".e1.stdout-2", live, time.Minute)
+	writeInflightStdout(t, worldDir, ".e1-b.stdout-1", `{"type":"item.completed","item":{"type":"agent_message","text":"another episode"}}`+"\n", 0)
+
+	start := &store.EpisodeStart{Episode: "e1", Agent: "codex", LaunchesStarted: 1}
+	out := d.readEpisodeConversation(boundedTestContext(t), start, "repo0:episode:e1", time.Time{})
+	body := string(mustMarshal(t, out))
+	if out.Status != "live" || len(out.Messages) == 0 || !strings.HasPrefix(out.Messages[0].Text, "Reading the header.") {
+		t.Fatalf("live headless transcript not shown: %s", body)
+	}
+	for _, bad := range []string{"wld_", "ghp_", "an older launch", "another episode", "half a li"} {
+		if strings.Contains(body, bad) {
+			t.Errorf("conversation holds %q: %s", bad, body)
+		}
+	}
+	if !strings.Contains(body, "[redacted]") {
+		t.Errorf("no redaction marker: %s", body)
+	}
+}
+
+func TestReadInflightStdoutRefusals(t *testing.T) {
+	const line = `{"type":"assistant","message":{"content":"private"}}` + "\n"
+	t.Run("symlink", func(t *testing.T) {
+		worldDir := t.TempDir()
+		target := filepath.Join(t.TempDir(), "elsewhere.jsonl")
+		if err := os.WriteFile(target, []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(worldDir, "sessions"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(worldDir, "sessions", ".e1.stdout-1")); err != nil {
+			t.Fatal(err)
+		}
+		if got := readInflightStdout(worldDir, "e1"); got != nil {
+			t.Fatalf("followed a symlink: %q", got)
+		}
+	})
+	t.Run("symlinked sessions directory", func(t *testing.T) {
+		worldDir, other := t.TempDir(), t.TempDir()
+		writeInflightStdout(t, other, ".e1.stdout-1", line, 0)
+		if err := os.Symlink(filepath.Join(other, "sessions"), filepath.Join(worldDir, "sessions")); err != nil {
+			t.Fatal(err)
+		}
+		if got := readInflightStdout(worldDir, "e1"); got != nil {
+			t.Fatalf("followed a symlinked directory: %q", got)
+		}
+	})
+	t.Run("oversized", func(t *testing.T) {
+		worldDir := t.TempDir()
+		writeInflightStdout(t, worldDir, ".e1.stdout-1", line, 0)
+		if err := os.Truncate(filepath.Join(worldDir, "sessions", ".e1.stdout-1"), maxConversationBytes+1); err != nil {
+			t.Fatal(err)
+		}
+		if got := readInflightStdout(worldDir, "e1"); got != nil {
+			t.Fatalf("read %d bytes past the bound", len(got))
+		}
+	})
+	t.Run("newer launch has written nothing", func(t *testing.T) {
+		worldDir := t.TempDir()
+		writeInflightStdout(t, worldDir, ".e1.stdout-1", line, time.Hour)
+		writeInflightStdout(t, worldDir, ".e1.stdout-2", "", 0)
+		if got := readInflightStdout(worldDir, "e1"); got != nil {
+			t.Fatalf("offered an older launch: %q", got)
+		}
+	})
+	t.Run("episode name", func(t *testing.T) {
+		if got := readInflightStdout(t.TempDir(), "../e1"); got != nil {
+			t.Fatalf("read %q", got)
+		}
+	})
+}
+
 func TestParseTranscriptTurnsACPSessionUpdates(t *testing.T) {
 	t.Run("coalesce user and agent chunks with deduplicated tool calls and scrubbing", func(t *testing.T) {
 		raw := strings.Join([]string{

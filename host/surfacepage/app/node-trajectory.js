@@ -169,7 +169,7 @@
         li.setAttribute('data-harness-row', '1');
       }
     }
-    if (source.truncated) append(section, 'p', 'Only the first recorded entries are shown.', 'muted');
+    if (source.truncated) append(section, 'p', 'Only the ' + (source.latest ? 'latest' : 'first') + ' recorded entries are shown.', 'muted');
   }
 
   let current = null;

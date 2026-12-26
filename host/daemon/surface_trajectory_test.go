@@ -222,6 +222,93 @@ func TestSurfaceTrajectoryAgyTranscriptProjectsWithoutPrivateContent(t *testing.
 	}
 }
 
+func TestSurfaceTrajectoryHarnessReadsRunningLaunch(t *testing.T) {
+	cfg, _ := followFixture(t, 1)
+	d := newFollowDaemon(t, cfg)
+	ctx := boundedTestContext(t)
+	worldDir := filepath.Dir(cfg.DBPath)
+	const secret = "wld_abcdefghijklmnop1234"
+	const raw = `{"type":"system","subtype":"init","timestamp":"2026-12-25T10:00:00Z"}
+{"type":"assistant","timestamp":"2026-12-25T10:00:05Z","message":{"content":"` + secret + `"}}
+`
+	writeInflightStdout(t, worldDir, ".e1.stdout-1", raw, 0)
+	start := &store.EpisodeStart{Episode: "e1", Agent: "claude", LaunchesStarted: 1}
+
+	got := d.readTrajectoryHarness(ctx, start, time.Time{})
+	if !got.Available || got.Truncated || len(got.Events) != 2 ||
+		got.Events[0] != (trajectoryEvent{Launch: 1, Kind: "session-started", At: "2026-12-25T10:00:00Z"}) ||
+		got.Events[1].Kind != "assistant-event" {
+		t.Fatalf("running launch: %+v", got)
+	}
+	if body := string(mustMarshal(t, got)); strings.Contains(body, "wld_") || strings.Contains(body, "redacted") {
+		t.Fatalf("private content left the daemon: %s", body)
+	}
+	if past := d.readTrajectoryHarness(ctx, start, time.Date(2026, 12, 25, 10, 0, 1, 0, time.UTC)); len(past.Events) != 1 {
+		t.Fatalf("later event leaked into history: %+v", past)
+	}
+
+	// A second launch is running and the first one's transcript is not on disk.
+	sealed := []byte(raw)
+	start.Launches = []store.EpisodeLaunch{{Mode: "headless", TranscriptState: "kept", TranscriptSHA256: hashref.SumSHA256(sealed).String()}}
+	if got = d.readTrajectoryHarness(ctx, start, time.Time{}); got.Available {
+		t.Fatalf("no launch is running: %+v", got)
+	}
+	start.LaunchesStarted = 2
+	if got = d.readTrajectoryHarness(ctx, start, time.Time{}); !got.Available || got.Events[0].Launch != 2 {
+		t.Fatalf("second launch: %+v", got)
+	}
+
+	// Once a sealed transcript is there, only its digest decides.
+	path := filepath.Join(worldDir, "sessions", "e1.transcript.jsonl")
+	if err := os.WriteFile(path, append(sealed, "tampered"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got = d.readTrajectoryHarness(ctx, start, time.Time{}); got.Available {
+		t.Fatalf("tampered transcript was replaced by the running one: %+v", got)
+	}
+	if err := os.WriteFile(path, sealed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got = d.readTrajectoryHarness(ctx, start, time.Time{}); !got.Available || got.Events[0].Launch != 1 {
+		t.Fatalf("sealed transcript: %+v", got)
+	}
+}
+
+func TestSurfaceTrajectoryHarnessRunningLaunchBounds(t *testing.T) {
+	cfg, _ := followFixture(t, 1)
+	d := newFollowDaemon(t, cfg)
+	ctx := boundedTestContext(t)
+	worldDir := filepath.Dir(cfg.DBPath)
+
+	agy := `{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool"}}
+{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"tool"}}
+{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"agent_response"}}
+`
+	writeInflightStdout(t, worldDir, ".e1.stdout-1", agy, 0)
+	got := d.readTrajectoryHarness(ctx, &store.EpisodeStart{Episode: "e1", Agent: "agy"}, time.Time{})
+	if len(got.Events) != 2 || got.Events[0].Kind != "tool-result" || got.Events[1].Kind != "assistant-event" {
+		t.Fatalf("agy stream: %+v", got)
+	}
+
+	many := `{"type":"thread.started"}` + "\n" + strings.Repeat(`{"type":"item.completed"}`+"\n", maxTrajectoryEvents)
+	writeInflightStdout(t, worldDir, ".e2.stdout-1", many, 0)
+	got = d.readTrajectoryHarness(ctx, &store.EpisodeStart{Episode: "e2", Agent: "codex"}, time.Time{})
+	if len(got.Events) != maxTrajectoryEvents || !got.Truncated || !got.Latest || got.Events[0].Kind != "item-completed" {
+		t.Fatalf("%d events, truncated %v, latest %v", len(got.Events), got.Truncated, got.Latest)
+	}
+
+	target := filepath.Join(t.TempDir(), "elsewhere.jsonl")
+	if err := os.WriteFile(target, []byte(many), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(worldDir, "sessions", ".e3.stdout-1")); err != nil {
+		t.Fatal(err)
+	}
+	if got = d.readTrajectoryHarness(ctx, &store.EpisodeStart{Episode: "e3", Agent: "codex"}, time.Time{}); got.Available {
+		t.Fatalf("followed a symlink: %+v", got)
+	}
+}
+
 func TestSurfaceTrajectoryCallMetaSanitizesTargetsAndStatus(t *testing.T) {
 	cfg, _ := followFixture(t, 1)
 	d := newFollowDaemon(t, cfg)

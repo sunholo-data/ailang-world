@@ -15,7 +15,6 @@
   flex-wrap: wrap;
   align-items: center;
   background: color-mix(in srgb, var(--card) 92%, var(--panel));
-  backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
   color: var(--text);
 }
