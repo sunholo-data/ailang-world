@@ -399,6 +399,36 @@ async function runFlowTests() {
   assert.ok(openBtn && !openBtn.hidden, 'Open in Studio button must appear when runRef exists');
   await openBtn.dispatch('click');
   assert.equal(openedRef, 'app-run:bigquery/run-1700000001-123456/output.json');
+
+  // Ask AI button hands off the runRef to the app-scoped Assistant thread
+  let askedPrompt = '';
+  let askedAuto = false;
+  fakeWin.WorldOpenAssistantPrompt = (p, auto) => { askedPrompt = p; askedAuto = Boolean(auto); return true; };
+  const askBtn = inst.panel.findById('mcpw-ask-ai-btn');
+  assert.ok(askBtn && !askBtn.hidden, 'Ask AI button must appear when runRef exists');
+  await askBtn.dispatch('click');
+  assert.ok(askedPrompt.includes('app-run:bigquery/run-1700000001-123456/output.json') && askedAuto === true);
+
+  // Inline MCP image extraction: permits PNG/JPEG/WEBP, refuses SVG
+  const imgs = api.extractMCPImages({
+    content: [
+      { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
+      { type: 'image', mimeType: 'image/svg+xml', data: 'PHN2Zz4=' },
+    ],
+  });
+  assert.equal(imgs.length, 1);
+  assert.equal(imgs[0].mimeType, 'image/png');
+
+  // DOM-only Markdown rendering (headings, lists, code, zero innerHTML)
+  const mdHost = new FakeNode('div');
+  const mdDoc = {
+    createElement: (tag) => new FakeNode(tag),
+    createTextNode: (t) => { const n = new FakeNode('#text'); n.textContent = t; return n; },
+  };
+  api.renderMarkdownOutputToDOM(mdHost, '# Inbox\n- **Urgent** invoice.pdf\n> Quote', mdDoc);
+  assert.ok(mdHost.findAll(n => n.tagName === 'H3').length === 1, 'Markdown heading rendered');
+  assert.ok(mdHost.findAll(n => n.tagName === 'LI').length === 1, 'Markdown list rendered');
+  assert.ok(mdHost.findAll(n => n.tagName === 'BLOCKQUOTE').length === 1, 'Markdown blockquote rendered');
 }
 
 runFlowTests().catch(err => {

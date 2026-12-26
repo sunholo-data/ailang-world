@@ -492,6 +492,143 @@
     return String(val);
   }
 
+  const SAFE_IMAGE_MIMES = Object.freeze(['image/png', 'image/jpeg', 'image/webp']);
+  const BASE64_DATA_RE = /^[A-Za-z0-9+/=\s]+$/;
+
+  function extractMCPImages(raw) {
+    let parsed = raw;
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed || (trimmed[0] !== '{' && trimmed[0] !== '[')) return [];
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (_) {
+        return [];
+      }
+    }
+    if (!parsed || typeof parsed !== 'object') return [];
+    if (parsed.schema === 'world/connector-output/v1' && parsed.result !== undefined) {
+      parsed = parsed.result;
+    }
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.content)) return [];
+    const out = [];
+    for (const item of parsed.content) {
+      if (!item || typeof item !== 'object' || item.type !== 'image') continue;
+      const mime = String(item.mimeType || item.mime_type || '').trim().toLowerCase();
+      const data = String(item.data || '').trim();
+      if (!SAFE_IMAGE_MIMES.includes(mime)) continue;
+      if (!data || data.length > 8 * 1024 * 1024 || !BASE64_DATA_RE.test(data)) continue;
+      out.push({ mimeType: mime, data: data.replace(/\s+/g, '') });
+    }
+    return out;
+  }
+
+  function appendInlineMarkdownDOM(parent, text, doc) {
+    const src = String(text || '');
+    const re = /(\*\*([^*]+)\*\*|`([^`]+)`)/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(src)) !== null) {
+      if (m.index > last) {
+        parent.appendChild(doc.createTextNode(src.slice(last, m.index)));
+      }
+      if (m[2] !== undefined) {
+        const strong = doc.createElement('strong');
+        strong.textContent = m[2];
+        parent.appendChild(strong);
+      } else if (m[3] !== undefined) {
+        const code = doc.createElement('code');
+        code.className = 'mcpw-inline-code';
+        code.textContent = m[3];
+        parent.appendChild(code);
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < src.length) {
+      parent.appendChild(doc.createTextNode(src.slice(last)));
+    }
+  }
+
+  function renderMarkdownOutputToDOM(container, text, doc) {
+    const wrap = doc.createElement('div');
+    wrap.className = 'mcpw-md-body';
+    const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+    let inFence = false;
+    let fenceBuf = [];
+    let listEl = null;
+
+    const flushList = () => { listEl = null; };
+
+    for (const line of lines) {
+      if (line.trim().startsWith('```')) {
+        flushList();
+        if (inFence) {
+          const pre = doc.createElement('pre');
+          pre.className = 'mcpw-md-code';
+          pre.textContent = fenceBuf.join('\n');
+          wrap.appendChild(pre);
+          fenceBuf = [];
+          inFence = false;
+        } else {
+          inFence = true;
+        }
+        continue;
+      }
+      if (inFence) {
+        fenceBuf.push(line);
+        continue;
+      }
+      const trimmed = line.trim();
+      if (!trimmed) {
+        flushList();
+        continue;
+      }
+      const hMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+      if (hMatch) {
+        flushList();
+        const tag = hMatch[1].length === 1 ? 'h3' : 'h4';
+        const h = doc.createElement(tag);
+        h.className = 'mcpw-md-h';
+        appendInlineMarkdownDOM(h, hMatch[2], doc);
+        wrap.appendChild(h);
+        continue;
+      }
+      const bqMatch = trimmed.match(/^>\s?(.*)$/);
+      if (bqMatch) {
+        flushList();
+        const bq = doc.createElement('blockquote');
+        bq.className = 'mcpw-md-quote';
+        appendInlineMarkdownDOM(bq, bqMatch[1], doc);
+        wrap.appendChild(bq);
+        continue;
+      }
+      const liMatch = trimmed.match(/^[-*+]\s+(.*)$/) || trimmed.match(/^\d+\.\s+(.*)$/);
+      if (liMatch) {
+        if (!listEl) {
+          listEl = doc.createElement('ul');
+          listEl.className = 'mcpw-md-list';
+          wrap.appendChild(listEl);
+        }
+        const li = doc.createElement('li');
+        appendInlineMarkdownDOM(li, liMatch[1], doc);
+        listEl.appendChild(li);
+        continue;
+      }
+      flushList();
+      const p = doc.createElement('p');
+      p.className = 'mcpw-md-p';
+      appendInlineMarkdownDOM(p, trimmed, doc);
+      wrap.appendChild(p);
+    }
+    if (inFence && fenceBuf.length > 0) {
+      const pre = doc.createElement('pre');
+      pre.className = 'mcpw-md-code';
+      pre.textContent = fenceBuf.join('\n');
+      wrap.appendChild(pre);
+    }
+    container.appendChild(wrap);
+  }
+
   function formatPrettyOutput(raw) {
     if (raw === null || raw === undefined) return '';
     let parsed = raw;
@@ -867,9 +1004,14 @@
     openStudioBtn.type = 'button';
     openStudioBtn.id = 'mcpw-open-studio-btn';
     openStudioBtn.hidden = true;
+    const askAIBtn = el('button', 'mcpw-ghost-btn', 'Ask AI');
+    askAIBtn.type = 'button';
+    askAIBtn.id = 'mcpw-ask-ai-btn';
+    askAIBtn.hidden = true;
     const downloadLink = el('a', 'mcpw-ghost-btn', 'Download');
     downloadLink.hidden = true;
     outputHeadRight.appendChild(viewToggleBtn);
+    outputHeadRight.appendChild(askAIBtn);
     outputHeadRight.appendChild(openStudioBtn);
     outputHeadRight.appendChild(copyRefBtn);
     outputHeadRight.appendChild(downloadLink);
@@ -1297,9 +1439,12 @@
         copyRefBtn.title = 'Copy ' + out.runRef;
         openStudioBtn.hidden = false;
         openStudioBtn.title = 'Open ' + out.runRef + ' in Document Studio';
+        askAIBtn.hidden = false;
+        askAIBtn.title = 'Open this app\'s Assistant thread to render as A2UI or evolve this view';
       } else {
         copyRefBtn.hidden = true;
         openStudioBtn.hidden = true;
+        askAIBtn.hidden = true;
       }
 
       const safeDl = safeBlobHref(out.downloadUrl);
@@ -1312,16 +1457,35 @@
       }
 
       const rawText = out.response || out.previewJSON || '';
+      const images = extractMCPImages(rawText);
       const tab = extractTabularRows(rawText);
-      if (tab) {
+      const prettyText = formatPrettyOutput(rawText) || '';
+      const isRichMarkdown = !tab && images.length === 0 && prettyText !== '' && prettyText[0] !== '{' && prettyText[0] !== '[';
+      const hasRichView = Boolean(tab || images.length > 0 || isRichMarkdown);
+      if (hasRichView) {
         viewToggleBtn.hidden = false;
-        viewToggleBtn.textContent = state.outputMode === 'table' ? 'Raw JSON' : 'Table view';
+        viewToggleBtn.textContent = state.outputMode === 'table' ? 'Raw JSON' : (tab ? 'Table view' : 'Formatted view');
       } else {
         viewToggleBtn.hidden = true;
       }
 
       outputSlot.replaceChildren();
-      if (tab && state.outputMode === 'table') {
+      if (state.outputMode === 'table' && images.length > 0) {
+        const gallery = el('div', 'mcpw-image-gallery');
+        for (const imgObj of images) {
+          const fig = el('figure', 'mcpw-image-card');
+          const img = doc.createElement('img');
+          img.className = 'mcpw-image';
+          img.setAttribute('src', `data:${imgObj.mimeType};base64,${imgObj.data}`);
+          img.setAttribute('alt', `${state.activeApp || 'MCP'} captured image`);
+          fig.appendChild(img);
+          gallery.appendChild(fig);
+        }
+        outputSlot.appendChild(gallery);
+        if (prettyText && prettyText[0] !== '{' && prettyText[0] !== '[') {
+          renderMarkdownOutputToDOM(outputSlot, prettyText, doc);
+        }
+      } else if (tab && state.outputMode === 'table') {
         const wrap = el('div', 'mcpw-table-wrap');
         const table = el('table', 'mcpw-table');
         const thead = el('thead');
@@ -1338,8 +1502,10 @@
         table.appendChild(tbody);
         wrap.appendChild(table);
         outputSlot.appendChild(wrap);
+      } else if (isRichMarkdown && state.outputMode === 'table') {
+        renderMarkdownOutputToDOM(outputSlot, prettyText, doc);
       } else {
-        const pre = el('pre', 'mcpw-output-pre', formatPrettyOutput(rawText) || '(empty response)');
+        const pre = el('pre', 'mcpw-output-pre', prettyText || '(empty response)');
         outputSlot.appendChild(pre);
       }
     };
@@ -1618,6 +1784,14 @@
       }
     });
 
+    askAIBtn.addEventListener('click', () => {
+      const out = state.callResultByApp[state.activeApp];
+      const ref = out && out.runRef;
+      if (ref && typeof win.WorldOpenAssistantPrompt === 'function') {
+        win.WorldOpenAssistantPrompt(`Summarise and render ${ref} as helpful A2UI cards, or suggest how to improve this app's output view.`, true);
+      }
+    });
+
     viewToggleBtn.addEventListener('click', () => {
       state.outputMode = state.outputMode === 'table' ? 'json' : 'table';
       renderOutput();
@@ -1698,6 +1872,8 @@
     buildAILRequest,
     buildConnectorCallRequest,
     extractTabularRows,
+    extractMCPImages,
+    renderMarkdownOutputToDOM,
     formatPrettyOutput,
     renderA2UICardsToDOM,
     initMCPWorkbench,

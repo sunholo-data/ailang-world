@@ -1013,10 +1013,26 @@
       return turn;
     };
 
-    const readStoredMessages = () => {
+    const threadStorageKey = (scope) => {
+      const clean = String(scope || '').trim().toLowerCase();
+      if (!clean || clean === 'world' || clean === 'assistant') {
+        return MESSAGES_STORAGE_KEY;
+      }
+      return `${MESSAGES_STORAGE_KEY}.${clean}`;
+    };
+
+    const detectThreadScope = () => {
+      if (state && state.dedicated) return 'world';
+      const vc = captureViewContext(doc, win);
+      const slug = vc && vc.active_app ? String(vc.active_app).trim().toLowerCase() : '';
+      if (slug && slug !== 'assistant') return slug;
+      return 'world';
+    };
+
+    const readStoredMessages = (scope) => {
       try {
         if (!win.localStorage || typeof win.localStorage.getItem !== 'function') return [];
-        const raw = win.localStorage.getItem(MESSAGES_STORAGE_KEY);
+        const raw = win.localStorage.getItem(threadStorageKey(scope));
         if (!raw) return [];
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed)) return [];
@@ -1031,9 +1047,10 @@
       }
     };
 
-    const writeStoredMessages = (turns) => {
+    const writeStoredMessages = (turns, scope) => {
       try {
         if (!win.localStorage || typeof win.localStorage.setItem !== 'function') return;
+        const targetScope = scope !== undefined ? scope : (state ? state.threadScope : 'world');
         const capped = (Array.isArray(turns) ? turns : []).slice(-MAX_PERSISTED_TURNS).map(t => ({
           role: t.role,
           text: String(t.content !== undefined ? t.content : (t.text || '')),
@@ -1047,24 +1064,31 @@
           hasViewContext: Boolean(t.hasViewContext),
           hasScreenshot: Boolean(t.hasScreenshot),
         }));
-        win.localStorage.setItem(MESSAGES_STORAGE_KEY, JSON.stringify(capped));
+        win.localStorage.setItem(threadStorageKey(targetScope), JSON.stringify(capped));
       } catch (_) {}
     };
 
-    const clearStoredMessages = () => {
+    const clearStoredMessages = (scope) => {
       try {
         if (!win.localStorage) return;
+        const key = threadStorageKey(scope !== undefined ? scope : (state ? state.threadScope : 'world'));
         if (typeof win.localStorage.removeItem === 'function') {
-          win.localStorage.removeItem(MESSAGES_STORAGE_KEY);
+          win.localStorage.removeItem(key);
         } else if (typeof win.localStorage.setItem === 'function') {
-          win.localStorage.setItem(MESSAGES_STORAGE_KEY, '[]');
+          win.localStorage.setItem(key, '[]');
         }
       } catch (_) {}
     };
 
-    const initialTurns = readStoredMessages();
+    const initialScope = (() => {
+      const vc = captureViewContext(doc, win);
+      const slug = vc && vc.active_app ? String(vc.active_app).trim().toLowerCase() : '';
+      return slug && slug !== 'assistant' ? slug : 'world';
+    })();
+    const initialTurns = readStoredMessages(initialScope);
     const state = {
       engine: readStoredEngine(),
+      threadScope: initialScope,
       dedicated: false,
       drawerOpen: false,
       running: false,
@@ -1073,7 +1097,7 @@
       capturing: false,
       error: '',
       healthLoaded: false,
-      historyHydrated: initialTurns.length > 0,
+      historyHydrated: initialScope !== 'world' || initialTurns.length > 0,
       health: {
         active_episodes: 0,
         paused_schedules: 0,
@@ -1311,8 +1335,24 @@
       }
     };
 
+    const syncThreadScope = (forceScope) => {
+      const nextScope = forceScope !== undefined ? String(forceScope || 'world').trim().toLowerCase() || 'world' : detectThreadScope();
+      if (nextScope === state.threadScope) return false;
+      if (state.turns.length > 0) {
+        writeStoredMessages(state.turns, state.threadScope);
+      }
+      state.threadScope = nextScope;
+      state.turns = readStoredMessages(nextScope);
+      state.error = '';
+      state.historyHydrated = nextScope !== 'world' || state.turns.length > 0;
+      renderError();
+      renderThread();
+      return true;
+    };
+
     const openDrawer = () => {
       if (state.dedicated || !drawerView || !drawerView.root) return;
+      syncThreadScope();
       state.drawerOpen = true;
       drawerView.root.hidden = false;
       drawerView.root.setAttribute('aria-hidden', 'false');
@@ -1323,7 +1363,7 @@
       if (!state.healthLoaded) {
         loadHealth();
       }
-      if (!state.historyHydrated && state.turns.length === 0) {
+      if (state.threadScope === 'world' && !state.historyHydrated && state.turns.length === 0) {
         hydrateHistoryFromRuns();
       }
       refreshDrawerAppEvolution();
@@ -1337,6 +1377,13 @@
       if (slug === 'files') return 'Document Studio';
       if (slug === 'docparse') return 'Docparse';
       if (slug === 'agentq') return 'Agent Session Search';
+      if (slug === 'bigquery') return 'BigQuery';
+      if (slug === 'sentry') return 'Sentry';
+      if (slug === 'browser') return 'Confined Browser';
+      if (slug === 'email') return 'Email Archive';
+      if (slug === 'gcs') return 'Cloud Storage';
+      if (slug === 'docs') return 'Gemini & Dev Docs';
+      if (slug === 'github') return 'GitHub Triage';
       return slug;
     };
 
@@ -2044,7 +2091,7 @@
     };
 
     const hydrateHistoryFromRuns = async () => {
-      if (state.historyHydrated || state.turns.length > 0) return;
+      if (state.threadScope !== 'world' || state.historyHydrated || state.turns.length > 0) return;
       state.historyHydrated = true;
       try {
         const res = await win.fetch(ASSISTANT_RUNS_URL, { credentials: 'omit', cache: 'no-store' });
@@ -2082,9 +2129,9 @@
             });
           }
         }
-        if (hydrated.length > 0) {
+        if (hydrated.length > 0 && state.threadScope === 'world') {
           state.turns = hydrated.slice(-MAX_PERSISTED_TURNS);
-          writeStoredMessages(state.turns);
+          writeStoredMessages(state.turns, 'world');
           renderThread();
         }
       } catch (_) {
@@ -2782,8 +2829,11 @@
         }
         mountIntoAppsSpace();
         setDedicatedMode(true);
+        syncThreadScope('world');
       } else {
         setDedicatedMode(false);
+        syncThreadScope();
+        if (state.drawerOpen) refreshDrawerAppEvolution();
       }
     };
 
@@ -2794,16 +2844,19 @@
         const obs = new win.MutationObserver(() => {
           mountIntoAppsSpace();
           syncDedicatedButtons();
+          if (syncThreadScope() && state.drawerOpen) {
+            refreshDrawerAppEvolution();
+          }
         });
-        obs.observe(space, { childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+        obs.observe(space, { childList: true, attributes: true, attributeFilter: ['hidden', 'class', 'data-active-app'] });
       }
     }
     if (typeof win.addEventListener === 'function') {
       win.addEventListener('hashchange', handleHash);
       win.addEventListener('storage', (ev) => {
         if (!ev) return;
-        if (ev.key === MESSAGES_STORAGE_KEY) {
-          state.turns = readStoredMessages();
+        if (ev.key === threadStorageKey(state.threadScope)) {
+          state.turns = readStoredMessages(state.threadScope);
           renderThread();
         } else if (ev.key === ENGINE_STORAGE_KEY) {
           state.engine = readStoredEngine();
@@ -2832,16 +2885,35 @@
     syncFabVisibility();
     consumePendingSpotlight(doc, win);
 
-    return {
+    const openWithPrompt = (promptText, autoSend) => {
+      syncThreadScope();
+      if (!state.dedicated && !state.drawerOpen) {
+        openDrawer();
+      }
+      const text = String(promptText || '').trim();
+      if (text) {
+        if (autoSend) {
+          sendPrompt(text);
+        } else if (drawerView && drawerView.input) {
+          drawerView.input.value = text;
+          if (typeof drawerView.input.focus === 'function') drawerView.input.focus();
+        }
+      }
+      return true;
+    };
+
+    const instance = {
       panel,
       drawer: drawerView ? drawerView.root : null,
       fab: fabBtn,
       state,
       mountIntoAppsSpace,
       setDedicatedMode,
+      syncThreadScope,
       openDrawer,
       closeDrawer,
       toggleDrawer,
+      openWithPrompt,
       captureCurrentView,
       captureScreenshot,
       clearAttachment,
@@ -2852,6 +2924,13 @@
       renderMarkdownDOM,
       renderA2UICardsDOM,
     };
+    if (win) {
+      win.WorldOpenAssistantPrompt = (promptText, autoSend) => openWithPrompt(promptText, autoSend);
+    }
+    if (globalThis.WorldAssistantWorkbench) {
+      globalThis.WorldAssistantWorkbench._instance = instance;
+    }
+    return instance;
   }
 
   globalThis.WorldAssistantWorkbench = {

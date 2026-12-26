@@ -1786,6 +1786,42 @@ const api = globalThis.WorldAssistantWorkbench;
   assert.ok(cliDetails && cliDetails.tagName === 'DETAILS' && cliDetails.open === true, 'collapsible details card rendered');
   const cliPre = space.querySelector('.asw-cli-pre');
   assert.ok(cliPre && cliPre.textContent.includes('daemon: healthy'), 'CLI output rendered in monospace pre');
+
+  // 3. Per-app thread scoping: switching to BigQuery starts a clean app-scoped thread
+  // without leaking global World history, and switching back restores World OS thread.
+  inst.setDedicatedMode(false);
+  win.location.hash = '#apps/bigquery';
+  space.dataset = { activeApp: 'bigquery' };
+  inst.syncThreadScope();
+  assert.equal(inst.state.threadScope, 'bigquery');
+  assert.equal(inst.state.turns.length, 0, 'fresh app thread must start clean without global history');
+
+  inst.openWithPrompt('Improve BigQuery layout', true);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.ok(storageMap.has('world.assistant.messages.v1.bigquery'), 'BigQuery turns saved under app-scoped storage key');
+
+  // Switch to Email -> separate fresh thread
+  win.location.hash = '#apps/email';
+  space.dataset = { activeApp: 'email' };
+  inst.syncThreadScope();
+  assert.equal(inst.state.threadScope, 'email');
+  assert.equal(inst.state.turns.length, 0, 'Email thread isolated from BigQuery');
+
+  // Switch back to BigQuery -> BigQuery thread restored
+  win.location.hash = '#apps/bigquery';
+  space.dataset = { activeApp: 'bigquery' };
+  inst.syncThreadScope();
+  assert.ok(inst.state.turns.length >= 2, 'BigQuery thread restored on return');
+
+  // clearChat in BigQuery must NOT wipe the global World OS thread
+  inst.clearChat();
+  assert.equal(inst.state.turns.length, 0);
+  win.location.hash = '#apps';
+  space.dataset = {};
+  inst.syncThreadScope();
+  assert.equal(inst.state.threadScope, 'world');
+  assert.ok(inst.state.turns.length >= 2, 'World OS thread preserved after clearing BigQuery thread');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -752,3 +752,81 @@
     border-top: 1px solid var(--line);
   }
 }
+
+/* Inline MCP images & DOM-only Markdown output */
+.mcpw-image-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+
+.mcpw-image-card {
+  margin: 0;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.mcpw-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.mcpw-md-body {
+  padding: 14px 18px;
+  font: 400 13.5px/1.6 var(--font);
+  color: var(--ink, var(--text));
+  overflow-wrap: anywhere;
+}
+
+.mcpw-md-h {
+  margin: 14px 0 6px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.mcpw-md-body > .mcpw-md-h:first-child {
+  margin-top: 0;
+}
+
+.mcpw-md-p {
+  margin: 0 0 8px;
+}
+
+.mcpw-md-list {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+
+.mcpw-md-list li {
+  margin-bottom: 4px;
+}
+
+.mcpw-md-quote {
+  margin: 6px 0 10px;
+  padding: 6px 12px;
+  border-left: 3px solid var(--app, #0f766e);
+  background: var(--panel);
+  color: var(--sub);
+}
+
+.mcpw-md-code {
+  margin: 6px 0 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font: 400 12px/1.5 var(--mono);
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+.mcpw-inline-code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--panel);
+  font: 500 12px/1.3 var(--mono);
+}
