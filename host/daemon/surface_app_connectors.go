@@ -116,7 +116,7 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		Name:         "bigquery",
 		Transport:    connector.TransportStdio,
 		SecretStatus: secretStatusMissingSecret,
-		SetupHint:    "mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\n# Run from your ailang-world checkout (and place your GCP service account key at bigquery-sa.json):\nsed \"s|/Users/operator|$HOME|g\" apps/bigquery/bigquery.connector.json > ~/.ailang-world/connectors/bigquery.connector.json\ncp /path/to/your-gcp-sa.json ~/.ailang-world/secrets/bigquery-sa.json && chmod 600 ~/.ailang-world/secrets/bigquery-sa.json",
+		SetupHint:    "mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\nsed \"s|/Users/operator|$HOME|g\" apps/bigquery/bigquery.connector.json > ~/.ailang-world/connectors/bigquery.connector.json\ncp /path/to/your-gcp-sa.json ~/.ailang-world/secrets/bigquery-sa.json && chmod 600 ~/.ailang-world/secrets/bigquery-sa.json",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "execute_sql_readonly", Mode: connector.ModeRead, Description: "Run read-only BigQuery SQL query"},
 			{Name: "get_table_schema", Mode: connector.ModeRead, Description: "Inspect BigQuery table schema"},
@@ -128,7 +128,7 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		Name:         "browser",
 		Transport:    connector.TransportStdio,
 		SecretStatus: secretStatusReady,
-		SetupHint:    "mkdir -p ~/.ailang-world/connectors\n# Run from your ailang-world checkout (confined to allowed_domains; no secret file required):\ncp apps/browser/browser.connector.json ~/.ailang-world/connectors/browser.connector.json",
+		SetupHint:    "mkdir -p ~/.ailang-world/connectors\ncp apps/browser/browser.connector.json ~/.ailang-world/connectors/browser.connector.json",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "browser_console_messages", Mode: connector.ModeRead, Description: "Read browser console messages"},
 			{Name: "browser_navigate", Mode: connector.ModeRead, Description: "Navigate confined browser to an allowlisted URL"},
@@ -140,7 +140,7 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		Name:         "sentry",
 		Transport:    connector.TransportHTTP,
 		SecretStatus: secretStatusMissingSecret,
-		SetupHint:    "mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\n# Run from your ailang-world checkout (write your Sentry read-only token to sentry.token):\nsed \"s|/Users/operator|$HOME|g\" apps/sentry/sentry.connector.json > ~/.ailang-world/connectors/sentry.connector.json\nprintf '%s\\n' '<SENTRY_TOKEN>' > ~/.ailang-world/secrets/sentry.token && chmod 600 ~/.ailang-world/secrets/sentry.token",
+		SetupHint:    "mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\nsed \"s|/Users/operator|$HOME|g\" apps/sentry/sentry.connector.json > ~/.ailang-world/connectors/sentry.connector.json\nprintf '%s\\n' '<SENTRY_TOKEN>' > ~/.ailang-world/secrets/sentry.token && chmod 600 ~/.ailang-world/secrets/sentry.token",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "get_issue", Mode: connector.ModeRead, Description: "Fetch details for a Sentry issue"},
 			{Name: "get_latest_event", Mode: connector.ModeRead, Description: "Fetch the latest event for a Sentry issue"},
