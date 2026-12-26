@@ -1201,22 +1201,7 @@ Welcome to **Document Studio** — a calm, multi-format workspace inside AILANG 
     const mountIntoAppsSpace = () => {
       const space = doc.getElementById('apps-space');
       if (!space) return false;
-      const activeBar = doc.getElementById('apps-active-bar');
-      const docparseEl = doc.getElementById('docparse-workbench');
-      const catalogSlot = doc.getElementById('apps-catalog-slot');
-      if (activeBar && activeBar.parentNode === space) {
-        if (shell.parentNode !== space || activeBar.nextSibling !== shell) {
-          space.insertBefore(shell, activeBar.nextSibling);
-        }
-      } else if (docparseEl && docparseEl.parentNode === space) {
-        if (shell.parentNode !== space || shell.nextSibling !== docparseEl) {
-          space.insertBefore(shell, docparseEl);
-        }
-      } else if (catalogSlot && catalogSlot.parentNode === space) {
-        if (shell.parentNode !== space || shell.nextSibling !== catalogSlot) {
-          space.insertBefore(shell, catalogSlot);
-        }
-      } else if (shell.parentNode !== space) {
+      if (shell.parentNode !== space) {
         space.appendChild(shell);
       }
       const isActive = Boolean(space.dataset && space.dataset.activeApp === 'files');

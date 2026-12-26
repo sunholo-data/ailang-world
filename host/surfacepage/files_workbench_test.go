@@ -61,9 +61,10 @@ const fs = require('node:fs');
 
 const src = fs.readFileSync(process.argv[1], 'utf8');
 
-// 1. Static security checks: zero innerHTML/outerHTML/insertAdjacentHTML or inline event handlers.
+// 1. Static security & anti-loop checks: zero innerHTML/outerHTML/insertAdjacentHTML, inline handlers, or insertBefore fighting docparse/agentq MutationObservers.
 assert.equal(/\.innerHTML\s*=|\.outerHTML\s*=|insertAdjacentHTML/.test(src), false, 'files-workbench.js must be 100% DOM-only');
 assert.equal(/\bon[a-z]+\s*=/i.test(src), false, 'files-workbench.js must not use inline event handlers');
+assert.equal(/insertBefore\(/.test(src), false, 'files-workbench.js must not reorder siblings inside #apps-space (prevents MutationObserver ping-pong with docparse/agentq)');
 
 // 2. Tailscale Cookie Rule: every fetch() call must pass credentials: 'omit' and cache: 'no-store'.
 const fetchCalls = src.match(/win\.fetch\([\s\S]*?\}\)/g) || [];
