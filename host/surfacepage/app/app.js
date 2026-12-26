@@ -4669,6 +4669,9 @@
   let APPS = [], appsFilter = 'all';
   const appsViewActive = () => $('stage')?.dataset.view === 'apps';
   const reviewViewActive = () => $('stage')?.dataset.view === 'review';
+  const setupViewActive = () => $('stage')?.dataset.view === 'setup';
+  // setup-wizard.js, or null where this script runs without it.
+  const setupWizard = globalThis.WorldSetupWizard?.createSetupWizard(document, window) || null;
   const reviewState = {
     episodeId: '',
     tab: 'evidence',
@@ -5160,7 +5163,9 @@
   const railIdx = () => F ? Math.max(0, RAIL.findIndex(r => r.id === F.id)) : 0;
   const setView = v => {
     $('stage').dataset.view = v;
-    if (v === 'brane' || v === 'apps' || !T) { showHeadRibbon(false); placeNow(false); }
+    const setup = $('setup-space');
+    if (setup && v !== 'setup') { setup.hidden = true; setup.inert = true; }
+    if (v === 'brane' || v === 'apps' || v === 'setup' || !T) { showHeadRibbon(false); placeNow(false); }
     syncProjectFilterBarVisibility(v);
   };
 
@@ -5387,7 +5392,7 @@
   });
 
   function markAngle(which) {
-    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps'], ['assistant-angle','assistant']]) {
+    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps'], ['assistant-angle','assistant'], ['setup-btn','setup']]) {
       const el = $(id);
       if (!el) continue;
       if (name === which) el.setAttribute('aria-current', 'page');
@@ -5461,8 +5466,62 @@
     fromApps = false;
     if (keyboard) $(isAssistant ? 'assistant-angle' : 'apps-angle')?.focus({preventScroll:true});
   }
+  // The setup checklist (setup-wizard.js) over the stage. It needs no model, so a new World with
+  // nothing on its timeline can still open it.
+  function openSetupView({navigate=true, keyboard=false} = {}) {
+    const space = $('setup-space');
+    if (!space || !setupWizard) return;
+    yieldToView();
+    openSeq++;
+    if (appModeHost) closeAppPreview({ navigate: false });
+    if (reviewViewActive()) closeReviewView({ navigate: false });
+    closeBuiltinApp({ restoreFocus: false });
+    hideAppPops();
+    for (const id of ['keys', 'look']) { $(id).hidden = true; $(id + '-btn').setAttribute('aria-expanded', 'false'); }
+    $('stage').classList.remove('head-approach','head-return');
+    stackFlight?.cancel();
+    if (st.d === 1) {
+      resetFinishLinks();
+      dismissFilePreview();
+      closeFile(false);
+      st.d = 0;
+      $('root').classList.remove('zoomed');
+      renderCrumbs();
+    }
+    if (camera.active) camera.hide();
+    $('L0').inert = true;
+    $('L1').inert = true;
+    $('head-space').hidden = true;
+    $('head-space').inert = true;
+    const appsEl = $('apps-space');
+    if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
+    $('tip').hidden = true;
+    space.hidden = false;
+    space.inert = false;
+    space.scrollTop = 0;
+    setView('setup');
+    markAngle('setup');
+    if (navigate) cameraURL('/surface#setup', true);
+    fromHeads = false;
+    fromApps = false;
+    setupWizard.open(space);
+    if (keyboard) space.querySelector('h1')?.focus({preventScroll:true});
+  }
   function chooseAngle(heads, {navigate=true, instant=false, keyboard=false, anchor=null} = {}) {
-    if (!T) return;
+    if (!T) {
+      // Nothing to draw, but Setup and Apps still close onto the page that says so.
+      if (!setupViewActive() && !appsViewActive()) return;
+      if (appModeHost) closeAppPreview({ navigate: false });
+      closeBuiltinApp({ restoreFocus: false });
+      hideAppPops();
+      const appsEl = $('apps-space');
+      if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
+      $('L0').inert = false;
+      setView(voidKind);
+      markAngle('timeline');
+      if (navigate) cameraURL('/surface', true);
+      return;
+    }
     yieldToView();
     openSeq++;
     if (appModeHost) closeAppPreview({ navigate: false });
@@ -5471,6 +5530,8 @@
     hideAppPops();
     const appsEl = $('apps-space');
     if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
+    const setupEl = $('setup-space');   // the camera sets its own view name, so setView may not run
+    if (setupEl) { setupEl.hidden = true; setupEl.inert = true; }
     const wasStack = st.d === 1;
     $('stage').classList.remove('head-approach','head-return');
     stackFlight?.cancel();
@@ -6591,14 +6652,17 @@
   }
 
   // The empty and refused states: the reason, quietly, where the timeline would be.
+  let voidKind = 'error';
   function renderVoid(kind, reason, repos) {
     T = null;
+    voidKind = kind;
     painted.delete($('tl'));
     $('tl').innerHTML = `<div data-void style="position:absolute;left:${PL}px;top:360px;width:${PW}px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center">
       <div style="font-size:15px;font-weight:700;color:var(--sub)">${kind === 'empty' ? 'Nothing to show yet' : 'The world could not be read'}</div>
       <div style="font-size:13px;color:var(--sub);max-width:640px">${esc(reason)}</div>
       ${(repos || []).map(r => `<div style="font-size:12.5px;color:${r.warn ? 'var(--you)' : 'var(--sub)'};max-width:640px" data-repo="${esc(r.id)}">${esc(r.line)}</div>`).join('')}</div>`;
-    setView(kind);
+    // A poll that still finds nothing must not close Setup or Apps under the reader.
+    setView(setupViewActive() ? 'setup' : appsViewActive() ? 'apps' : kind);
     return false;
   }
 
@@ -8252,6 +8316,7 @@
       renderTimeline(); renderCrumbs(); setView('timeline');
       const appHash = parseDirectAppHash(location.hash);
       if (location.hash === '#heads') chooseAngle(true, {navigate:false, instant:true});
+      else if (location.hash === '#setup') openSetupView({navigate:false});
       else if (location.hash === '#apps' || location.hash === '#assistant' || appHash) {
         if (appHash && builtinAppBySlug(appHash) && appHash !== 'assistant') {
           openBuiltinApp(appHash, { navigate: false });
@@ -8266,7 +8331,7 @@
     const active = document.activeElement, activeId = active && active.id;
     const activeKey = active && ['data-id', 'data-state', 'data-go', 'data-rail', 'data-lane'].find(k => active.hasAttribute(k));
     const activeValue = activeKey && active.getAttribute(activeKey);
-    const focus = st.focus, u = view.u, L = view.L, pinned = atNow(), depth = st.d, inApps = appsViewActive();
+    const focus = st.focus, u = view.u, L = view.L, pinned = atNow(), depth = st.d, inApps = appsViewActive(), inSetup = setupViewActive();
     const railTop = $('rail') ? $('rail').scrollTop : 0, address = $('addr').value;
     setModel(r.model);
     st.focus = N[focus] ? focus : T.aliasOf[focus] || defaultFocus();
@@ -8281,7 +8346,7 @@
       cameraURL(nodeURL(), false); renderCrumbs();
     }
     st.d = depth;
-    setView(depth === 1 ? 'brane' : camera.active ? 'heads' : inApps ? 'apps' : 'timeline');
+    setView(depth === 1 ? 'brane' : camera.active ? 'heads' : inSetup ? 'setup' : inApps ? 'apps' : 'timeline');
     if (inApps) {
       renderAppsSpace();
       if (!activeBuiltinApp && !$('apps-space')?.classList.contains('is-assistant-dedicated') && !appModeHost) {
@@ -8542,7 +8607,7 @@
     globalThis.WorldNodeTrajectory?.clear();
     if (st.d === 0) {
       if (camera.active) chooseAngle(false, {keyboard:headRibbon.contains(document.activeElement)});
-      else if (appsViewActive()) chooseAngle(false);
+      else if (appsViewActive() || setupViewActive()) chooseAngle(false);
       return;
     }
     if (fromHeads) { chooseAngle(true, {keyboard:true}); return; }
@@ -8689,11 +8754,21 @@
     if (typeof SEAMS.saveLook === 'function') SEAMS.saveLook(storage, stored);
     else try { storage.setItem('world.appearance', JSON.stringify(stored)); } catch (_) { /* this browser keeps no look */ }
   }
+  // The same choice as Setup's last step: what a plain /surface opens in this browser.
+  function startViewHTML() {
+    const wizard = globalThis.WorldSetupWizard;
+    if (!wizard) return '';
+    const current = wizard.readStartView(storage);
+    const buttons = wizard.START_VIEWS.map(s => { const on = s.value === current; return `<button type="button" data-start-view="${esc(s.value)}" aria-pressed="${on}" style="font:inherit;flex:1 0 30%;min-height:44px;border-radius:var(--r);cursor:pointer;border:1px solid ${on ? 'var(--you)' : 'var(--ctl)'};background:${on ? 'var(--you)' : 'var(--btn)'};color:${on ? 'var(--onYou)' : 'var(--text)'};font-weight:${on ? 700 : 500};font-size:13px">${esc(s.label)}</button>`; }).join('');
+    return `<div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:12.5px;color:var(--sub)">Default start screen</div><div class="look-start" role="group" aria-label="Default start screen">${buttons}</div>
+      <div style="font-size:12px;color:var(--sub)">${esc(wizard.START_NOTE)} <a class="look-setup" href="/surface#setup">Open Setup</a></div></div>`;
+  }
   function renderLook() {
     const opt = (key, v, label) => { const on = look[key] === v; return `<button type="button" data-look="${key}:${v}" aria-pressed="${on}" style="font:inherit;flex:1;min-height:44px;border-radius:var(--r);cursor:pointer;border:1px solid ${on ? 'var(--you)' : 'var(--ctl)'};background:${on ? 'var(--you)' : 'var(--btn)'};color:${on ? 'var(--onYou)' : 'var(--text)'};font-weight:${on ? 700 : 500};font-size:13px">${label}</button>`; };
     $('look').innerHTML = `<div style="font-size:15px;font-weight:700">Appearance</div>
       <div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:12.5px;color:var(--sub)">Theme</div><div style="display:flex;gap:6px">${opt('theme', 'paper', 'Light (Paper)')}${opt('theme', 'night', 'Night')}</div></div>
       <div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:12.5px;color:var(--sub)">Motion</div><div style="display:flex;gap:6px">${opt('motion', 'full', 'Full')}${opt('motion', 'reduced', 'Reduced')}</div></div>
+      ${startViewHTML()}
       <div style="display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding-top:12px;font-size:12px;color:var(--sub)">Warm Daylight (Paper) and Night palettes. Your choices stay on this device.</div>`;
   }
   function toggle(which) {
@@ -9009,7 +9084,7 @@
   // Scroll / trackpad: sideways (or plain wheel) pans; ⌘/Ctrl-wheel and pinch zoom around the pointer.
   let wq = null;
   $('stage').addEventListener('wheel', e => {
-    if (appModeHost || !T || camera.active || appsViewActive() || st.d !== 0 || narrow.matches) return;
+    if (appModeHost || !T || camera.active || appsViewActive() || setupViewActive() || st.d !== 0 || narrow.matches) return;
     e.preventDefault();
     const r = $('tl').getBoundingClientRect(), ax = Math.max(PL, Math.min(PR, (e.clientX - r.left) / scale));
     const unit = e.deltaMode === 1 ? 16 : 1;
@@ -9035,7 +9110,12 @@
     e.preventDefault();
     if (appModeHost) { closeAppPreview({ navigate: false }); chooseAngle(false); return; }
     if (reviewViewActive()) { closeReviewView({ navigate: false }); chooseAngle(false); return; }
-    if (st.d === 1) out(); else if (camera.active || appsViewActive()) chooseAngle(false); else if (T) goNow();
+    if (st.d === 1) out(); else if (camera.active || appsViewActive() || setupViewActive()) chooseAngle(false); else if (T) goNow();
+  });
+  $('setup-btn')?.addEventListener('click', event => {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openSetupView({keyboard:event.detail === 0});
   });
   for (const [id, heads] of [['head-angle',true],['timeline-angle',false]]) {
     $(id).addEventListener('click', event => {
@@ -9322,6 +9402,8 @@
       if (reviewViewActive()) closeReviewView({ navigate: false });
       closeBuiltinApp({ restoreFocus: false });
       const place = tabLocation(); fromHeads = place.heads; openState(q.brane, q.at, false, place.tab);
+    } else if (location.hash === '#setup') {
+      if (!setupViewActive()) openSetupView({ navigate: false });
     } else if (reviewEp) {
       closeBuiltinApp({ restoreFocus: false });
       if (!reviewViewActive() || reviewState.episodeId !== reviewEp) {
@@ -9368,6 +9450,15 @@
   $('waiting-btn')?.addEventListener('click', jumpToWaitingEpisode);
   $('keys-btn').addEventListener('click', () => toggle('keys'));
   $('look-btn').addEventListener('click', () => toggle('look'));
+  $('look').addEventListener('click', e => {
+    if (e.target.closest('.look-setup') && setupViewActive()) toggle('look');   // already there
+    const choice = e.target.closest('[data-start-view]');
+    if (!choice) return;
+    if (!globalThis.WorldSetupWizard.writeStartView(storage, choice.dataset.startView)) { say('This browser does not keep the choice'); return; }
+    renderLook();
+    setupWizard?.syncStart();
+    $('look').querySelector(`[data-start-view="${choice.dataset.startView}"]`)?.focus({ preventScroll: true });
+  });
   $('look').addEventListener('click', e => { const b = e.target.closest('[data-look]'); if (!b) return; const [k, v] = b.dataset.look.split(':'); look[k] = v; saveLook(); applyLook(); renderLook(); });
   $('addr').addEventListener('keydown', e => {
     e.stopPropagation();
@@ -9379,12 +9470,12 @@
     if (appModeCtrl || appModeHost) return;
     if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable || e.target.closest?.('dialog, [contenteditable="true"], [data-ui-feedback-ui="1"], #compose-btn, .state-branch, #verb:has(#operator-task)'))) return;
     const k = e.key; let done = true;
-    if (e.target.closest?.('.camera-angles') && k === 'Enter') return;
+    if (e.target.closest?.('.camera-angles, #setup-btn, #setup-banner, #look') && k === 'Enter') return;
     if (e.target.closest?.('#project-filter-bar') && (k === 'Enter' || k === ' ')) return;
     if (e.target.closest?.('.stack-disclosure summary, .file-path, .file-evidence button') && k === 'Enter') return;
     if (e.target.closest?.('.file-evidence') && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k)) return;
     if (e.target.matches?.('.stack-body, [role=tabpanel]') && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k)) return;
-    if ((camera.active || appsViewActive() || reviewViewActive()) && st.d === 0 && !['Escape','?',',','/','n','N'].includes(k)) return;
+    if ((camera.active || appsViewActive() || reviewViewActive() || setupViewActive()) && st.d === 0 && !['Escape','?',',','/','n','N'].includes(k)) return;
     if (k === 'Enter' && e.target && e.target.id === 'home') return;   // the link's own activation: its click goes home
     if (k === 'Enter' && e.target && e.target.closest && e.target.closest('[data-now]')) return;   // the now card's links and buttons activate themselves
     if (k === '?') toggle('keys');
@@ -9449,6 +9540,13 @@
   async function boot() {
     applyLook();
     $('L1').inert = true;
+    // A plain /surface opens the start view this browser chose, through the hash routes below.
+    const wizard = globalThis.WorldSetupWizard;
+    const bare = Boolean(wizard?.isBareSurface(location));
+    const start = bare ? wizard.startURL({ location, referrer: document.referrer, view: wizard.readStartView(storage),
+      navigation: performance.getEntriesByType?.('navigation')?.[0]?.type || '' }) : '';
+    if (start && !start.includes('#')) { location.replace(start); return; }
+    if (start) history.replaceState(null, '', start);
     const heads = location.hash === '#heads' || location.hash === '#heads/activity';
     const appHashName = parseDirectAppHash(location.hash);
     const reviewHashEp = parseReviewHash(location.hash);
@@ -9464,6 +9562,8 @@
     if (ok && q && q.brane != null) await openState(q.brane, q.at, true, tabLocation().tab);   // a deep link, or a reload inside a brane
     if (!q?.brane && reviewHashEp) {
       await openReviewView(reviewHashEp, { navigate: false });
+    } else if (!q?.brane && location.hash === '#setup') {
+      if (!setupViewActive()) openSetupView({ navigate: false });
     } else if (!q?.brane && appsHash) {
       if (appHashName && builtinAppBySlug(appHashName) && appHashName !== 'assistant') {
         openBuiltinApp(appHashName, { navigate: false });
@@ -9481,6 +9581,7 @@
     }
     $('stage').classList.remove('camera-loading');
     document.documentElement.dataset.ready = '1';
+    if (bare) void setupWizard?.offerBanner();
     if (!(ok && !q?.brane && activity && focusActivity()) && !document.querySelector('dialog[open]') && !$('verb')?.contains(document.activeElement)) $('root').focus({ preventScroll: true });
   }
   boot();

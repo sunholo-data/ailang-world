@@ -1347,7 +1347,9 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /surface/apps/docparse/run", d.approvalRoute(d.handleSurfaceDocparseRun))
 	mux.HandleFunc("POST /surface/apps/agentq/run", d.approvalRoute(d.handleSurfaceAgentQRun))
 	mux.HandleFunc("POST /surface/apps/assistant/run", d.approvalRoute(d.handleSurfaceAssistantRun))
+	mux.HandleFunc("POST /surface/apps/assistant/stream", d.approvalRoute(d.handleSurfaceAssistantStream))
 	mux.HandleFunc("POST /surface/apps/assistant/cli", d.approvalRoute(d.handleSurfaceAssistantCLI))
+	mux.HandleFunc("GET /surface/setup-status.json", d.approvalRoute(d.handleSurfaceSetupStatus))
 	mux.HandleFunc("GET /surface/app-runs.json", d.approvalRoute(d.handleSurfaceAppRuns))
 	mux.HandleFunc("GET /surface/app-runs/blob", d.approvalRoute(d.handleSurfaceAppRunsBlob))
 	mux.HandleFunc("GET /surface/repo-files.json", d.approvalRoute(d.handleSurfaceRepoFiles)) // read-only repo HEAD file browser for World Apps

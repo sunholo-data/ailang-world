@@ -285,6 +285,10 @@
   opacity: 0.9;
 }
 
+.asw-stream-body[hidden] {
+  display: none;
+}
+
 .asw-thinking-body {
   display: inline-flex;
   align-items: center;

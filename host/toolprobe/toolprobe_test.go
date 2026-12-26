@@ -52,6 +52,32 @@ func TestOutputEnvBoundedOmitsOverflow(t *testing.T) {
 	}
 }
 
+func TestStreamEnvBoundedTimeoutDeliversChunksBeforeExit(t *testing.T) {
+	var chunks []string
+	var first time.Time
+	out, _, err := StreamEnvBoundedTimeout(context.Background(), 10*time.Second, "/bin/sh", t.TempDir(), nil, 8, 1024, func(p []byte) {
+		if first.IsZero() {
+			first = time.Now()
+		}
+		chunks = append(chunks, string(p))
+	}, "-c", "printf one; sleep 0.5; printf two")
+	exited := time.Now()
+	if err != nil || string(out) != "onetwo" || !reflect.DeepEqual(chunks, []string{"one", "two"}) {
+		t.Fatalf("out=%q chunks=%q err=%v", out, chunks, err)
+	}
+	if lead := exited.Sub(first); lead < 300*time.Millisecond {
+		t.Fatalf("first chunk arrived %v before exit; output was held until the process ended", lead)
+	}
+
+	streamed := ""
+	_, _, err = StreamEnvBoundedTimeout(context.Background(), 10*time.Second, "/bin/sh", t.TempDir(), nil, 4, 1024, func(p []byte) {
+		streamed += string(p)
+	}, "-c", "printf 123456")
+	if !errors.Is(err, ErrOutputTooLarge) || streamed != "1234" {
+		t.Fatalf("overflow streamed=%q err=%v", streamed, err)
+	}
+}
+
 func TestOutputEnvBoundedTimeout(t *testing.T) {
 	t.Run("explicit_timeout_cancels_slow_command", func(t *testing.T) {
 		start := time.Now()

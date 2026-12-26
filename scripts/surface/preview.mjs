@@ -27,6 +27,7 @@ const SCRIPT_PARTS = [
   'camera-controller.js',
   'node-trajectory.js',
   'a2ui.js',
+  'setup-wizard.js',
   'app.js',
   'composer.js',
   'ui-feedback.js',
@@ -51,6 +52,7 @@ const STYLE_PARTS = [
   'docparse-workbench.css',
   'agentq-workbench.css',
   'assistant-workbench.css',
+  'setup-wizard.css',
 ];
 
 const STYLESHEET_LINK = '<link rel="stylesheet" href="/surface/app.css">';
@@ -60,6 +62,7 @@ const READ_ONLY_GET_PATHS = new Set([
   '/surface/index.json',
   '/surface/follow-status.json',
   '/surface/home-summary.json',
+  '/surface/setup-status.json',
   '/surface/model.json',
   '/surface/stack.json',
   '/surface/file.json',

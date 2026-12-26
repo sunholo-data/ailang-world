@@ -1,11 +1,12 @@
 // AILANG World OS Assistant Workbench — mounts at the top of /surface#apps (and #assistant)
 // AND as a persistent right-hand floating drawer (⌘J / λ Assistant) across /surface and /surface/repos.
-// Talks to POST /surface/apps/assistant/run, POST /surface/schedules, POST /surface/episode-launch,
+// Talks to POST /surface/apps/assistant/stream (or /run without streaming), POST /surface/schedules, POST /surface/episode-launch,
 // and read-only health endpoints (/surface/schedules.json, /surface/allowances.json, /surface/ui-feedback.json).
 (() => {
   'use strict';
 
   const ASSISTANT_RUN_URL = '/surface/apps/assistant/run';
+  const ASSISTANT_STREAM_URL = '/surface/apps/assistant/stream';
   const ASSISTANT_CLI_URL = '/surface/apps/assistant/cli';
   const ASSISTANT_RUNS_URL = '/surface/app-runs.json?app=assistant&limit=5';
   const SCHEDULES_URL = '/surface/schedules';
@@ -36,6 +37,38 @@
   ];
   const VALID_ENGINES = new Set(ENGINE_OPTIONS.map(o => o.value));
   const NEAR_BOTTOM_PX = 48;
+
+  // Splits server-sent events out of text that arrives in arbitrary pieces.
+  function createSSEParser(onEvent) {
+    let rest = '';
+    return (text) => {
+      rest += text;
+      for (let end = rest.indexOf('\n\n'); end >= 0; end = rest.indexOf('\n\n')) {
+        const frame = rest.slice(0, end);
+        rest = rest.slice(end + 2);
+        let name = 'message';
+        const data = [];
+        for (const line of frame.split('\n')) {
+          if (line.startsWith('event:')) name = line.slice(6).trim();
+          else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+        }
+        if (data.length > 0) onEvent(name, data.join('\n'));
+      }
+    };
+  }
+
+  // The part of an unfinished reply worth showing: its A2UI card source is hidden, and so is a
+  // fence that may still turn into one. The cards arrive with the finished reply.
+  const A2UI_FENCE = '```world-a2ui';
+  function visibleStreamText(raw) {
+    const text = String(raw || '').replace(/```world-a2ui[\s\S]*?\n```/g, '');
+    const open = text.indexOf(A2UI_FENCE);
+    if (open >= 0) return text.slice(0, open);
+    for (let n = A2UI_FENCE.length - 1; n > 3; n--) {
+      if (text.endsWith(A2UI_FENCE.slice(0, n))) return text.slice(0, -n);
+    }
+    return text;
+  }
 
   function isThreadNearBottom(threadEl, threshold) {
     if (!threadEl) return true;
@@ -882,6 +915,7 @@
       dedicated: false,
       drawerOpen: false,
       running: false,
+      live: { status: '', text: '' }, // the streamed reply so far
       listening: false,
       capturing: false,
       error: '',
@@ -1601,11 +1635,38 @@
       return card;
     };
 
+    // Shows state.live in the thinking turn renderThread made.
+    const paintLive = (v) => {
+      if (!v.live) return;
+      const status = state.live.status || 'Thinking…';
+      if (v.live.statusEl.textContent !== status) v.live.statusEl.textContent = status;
+      const text = visibleStreamText(state.live.text).trim();
+      v.live.partial.hidden = !text;
+      if (text) renderMarkdownDOM(v.live.partial, text);
+    };
+
+    let liveQueued = false;
+    const queueLivePaint = () => {
+      if (liveQueued) return;
+      liveQueued = true;
+      const paint = () => {
+        liveQueued = false;
+        for (const v of views) {
+          paintLive(v);
+          if (v.stickToBottom) scrollThreadToBottom(v, false);
+          else syncJumpLatest(v);
+        }
+      };
+      if (typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(paint);
+      else paint();
+    };
+
     const renderThread = (opts) => {
       const forceScroll = Boolean(opts && opts.forceScroll);
       const smooth = Boolean(opts && opts.smooth);
       for (const v of views) {
         v.thread.textContent = '';
+        v.live = null;
         if (state.turns.length === 0 && !state.running) {
           const empty = el('div', 'asw-empty');
           empty.append(
@@ -1663,10 +1724,16 @@
           const meta = el('div', 'asw-turn-meta');
           meta.append(el('span', 'asw-turn-role', 'World Assistant'));
           thinking.append(meta);
+          const partial = el('div', 'asw-turn-body asw-stream-body');
+          partial.setAttribute('aria-live', 'off'); // the status line is announced, not every piece
+          partial.hidden = true;
           const bodyEl = el('div', 'asw-turn-body asw-thinking-body');
-          bodyEl.append(el('span', 'asw-spinner'), el('span', 'asw-thinking-text', 'Thinking…'));
-          thinking.append(bodyEl);
+          const statusEl = el('span', 'asw-thinking-text', 'Thinking…');
+          bodyEl.append(el('span', 'asw-spinner'), statusEl);
+          thinking.append(partial, bodyEl);
           v.thread.append(thinking);
+          v.live = { partial, statusEl };
+          paintLive(v);
         }
 
         if (forceScroll || v.stickToBottom) {
@@ -1756,6 +1823,71 @@
       renderThread();
     };
 
+    // Reads one reply from the stream route into state.live. Resolves to {ok, status, data} like
+    // the run route's answer, or to null when this daemon or browser cannot stream.
+    const streamReply = async (payload) => {
+      if (typeof win.ReadableStream !== 'function' || typeof win.TextDecoder !== 'function') return null;
+      const res = await win.fetch(ASSISTANT_STREAM_URL, {
+        method: 'POST',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify(payload),
+      });
+      if (res.status === 404 || res.status === 405) return null;
+      if (!res.ok) return { ok: false, status: res.status, data: await res.json().catch(() => ({})) };
+      const type = String((res.headers && res.headers.get && res.headers.get('Content-Type')) || '');
+      if (!type.startsWith('text/event-stream') || !res.body || typeof res.body.getReader !== 'function') return null;
+
+      let result = null;
+      let events = 0;
+      const push = createSSEParser((name, raw) => {
+        events++;
+        const data = JSON.parse(raw);
+        if (name === 'status') {
+          // A new engine attempt starts its answer again.
+          if (data.stage === 'engine' || data.stage === 'fallback') state.live.text = '';
+          state.live.status = String(data.message || '');
+        } else if (name === 'delta') {
+          state.live.text += String(data.text || '');
+        } else if (name === 'done') {
+          result = { ok: true, status: res.status, data };
+        } else if (name === 'error') {
+          result = { ok: false, status: res.status, data };
+        }
+        if (!result) queueLivePaint();
+      });
+      const reader = res.body.getReader();
+      const decoder = new win.TextDecoder();
+      while (!result) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        push(decoder.decode(value, { stream: true }));
+      }
+      if (result) {
+        Promise.resolve(reader.cancel()).catch(() => {});
+        return result;
+      }
+      // Asking again after a reply began could run the engine and record the run twice.
+      if (events > 0) throw new Error('the reply stopped before it finished');
+      return null;
+    };
+
+    const requestReply = async (payload) => {
+      if (typeof win.ReadableStream === 'function' && typeof win.TextDecoder === 'function') {
+        const streamed = await streamReply(payload);
+        if (streamed) return streamed;
+      }
+      const res = await win.fetch(ASSISTANT_RUN_URL, {
+        method: 'POST',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) };
+    };
+
     const sendPrompt = async (promptText, opts) => {
       const cleanPrompt = String(promptText || '').trim();
       if (!cleanPrompt) {
@@ -1800,6 +1932,7 @@
       state.error = '';
       renderError();
       state.running = true;
+      state.live = { status: '', text: '' };
       syncSendButton();
 
       state.turns.push({
@@ -1819,14 +1952,8 @@
 
       let replyRendered = false;
       try {
-        const res = await win.fetch(ASSISTANT_RUN_URL, {
-          method: 'POST',
-          credentials: 'omit',
-          cache: 'no-store',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(built.payload),
-        });
-        const data = await res.json().catch(() => ({}));
+        const res = await requestReply(built.payload);
+        const data = res.data;
         if (!res.ok) {
           const msg = (data && data.error && data.error.message) || data.reason || ('Assistant request failed (HTTP ' + res.status + ')');
           state.error = msg;
@@ -2410,6 +2537,8 @@
     SPOTLIGHT_STORAGE_KEY,
     buildAssistantPayload,
     formatEngineLabel,
+    createSSEParser,
+    visibleStreamText,
     isThreadNearBottom,
     safeActionHref,
     safeHashTarget,

@@ -1878,9 +1878,15 @@ func buildAssistantLLMArgs(engine, fullPrompt, screenshotPath string) (binName s
 	}
 }
 
-func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt, screenshotPath string) (string, error) {
+// invokeAssistantLLM runs one engine and returns its whole reply. A non-nil sink
+// also receives the engine's stdout as the CLI writes it.
+func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt, screenshotPath string, sink *assistantStreamSink) (string, error) {
 	if d.assistantRunner != nil {
-		return d.assistantRunner(ctx, engine, fullPrompt)
+		out, err := d.assistantRunner(ctx, engine, fullPrompt)
+		if err == nil {
+			sink.delta([]byte(out))
+		}
+		return out, err
 	}
 	fallback := assistantFallbackDirs()
 	env := enrichedGHEnv(os.Environ(), fallback)
@@ -1902,7 +1908,7 @@ func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt, scr
 	if err != nil {
 		return "", err
 	}
-	stdout, stderr, err := toolprobe.OutputEnvBoundedTimeout(ctx, assistantLLMTimeout, bin, "", env, 2<<20, 64<<10, args...)
+	stdout, stderr, err := toolprobe.StreamEnvBoundedTimeout(ctx, assistantLLMTimeout, bin, "", env, 2<<20, 64<<10, sink.delta, args...)
 	if err != nil {
 		detail := strings.TrimSpace(string(stderr))
 		if detail == "" {
@@ -1920,6 +1926,18 @@ func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt, scr
 	return reply, nil
 }
 
+func assistantEngineLabel(engine string) string {
+	switch engine {
+	case "agy":
+		return "Agy"
+	case "codex":
+		return "Codex"
+	case "claude":
+		return "Claude"
+	}
+	return engine
+}
+
 func formatAssistantFallbackError(engine string, err error) string {
 	if err == nil {
 		return engine + ": empty response"
@@ -1930,15 +1948,7 @@ func formatAssistantFallbackError(engine string, err error) string {
 	}
 	raw := strings.TrimSpace(err.Error())
 	lower := strings.ToLower(raw)
-	label := engine
-	switch engine {
-	case "agy":
-		label = "Agy"
-	case "codex":
-		label = "Codex"
-	case "claude":
-		label = "Claude"
-	}
+	label := assistantEngineLabel(engine)
 	switch {
 	case strings.Contains(lower, "401") ||
 		strings.Contains(lower, "token_expired") ||
@@ -1963,7 +1973,14 @@ func formatAssistantFallbackError(engine string, err error) string {
 }
 
 func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, cliResults []AssistantCLIResult, deterministicMD, screenshotPath string) (replyMD, engineUsed, fallbackNote string) {
+	return d.streamAssistantEngine(ctx, req, snap, actions, cliResults, deterministicMD, screenshotPath, nil)
+}
+
+// streamAssistantEngine is runAssistantEngine reporting to sink (nil: nobody). Each engine
+// attempt starts with an "engine" or "fallback" status, which voids the deltas before it.
+func (d *Daemon) streamAssistantEngine(ctx context.Context, req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, cliResults []AssistantCLIResult, deterministicMD, screenshotPath string, sink *assistantStreamSink) (replyMD, engineUsed, fallbackNote string) {
 	if req.Engine == "instant" {
+		sink.delta([]byte(deterministicMD))
 		return deterministicMD, "instant", ""
 	}
 	fullPrompt := buildAssistantLLMPrompt(req, snap, actions, cliResults, screenshotPath != "")
@@ -1979,8 +1996,9 @@ func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantR
 
 	var errs []string
 	for _, eng := range engines {
+		sink.status("engine", eng, "Asking "+assistantEngineLabel(eng)+"…")
 		llmCtx, cancel := context.WithTimeout(ctx, assistantLLMTimeout)
-		out, err := d.invokeAssistantLLM(llmCtx, eng, fullPrompt, screenshotPath)
+		out, err := d.invokeAssistantLLM(llmCtx, eng, fullPrompt, screenshotPath, sink)
 		cancel()
 		if err == nil && strings.TrimSpace(out) != "" {
 			return strings.TrimSpace(out), eng, ""
@@ -1988,6 +2006,8 @@ func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantR
 		errs = append(errs, formatAssistantFallbackError(eng, err))
 	}
 
+	sink.status("fallback", "instant", "No AI engine answered. Showing the instant summary…")
+	sink.delta([]byte(deterministicMD))
 	return deterministicMD, "instant", "Using instant mode (" + strings.Join(errs, "; ") + ")"
 }
 
@@ -2022,6 +2042,21 @@ func writeAssistantArtifact(outputsDir, runID, name string, data []byte) (AppRun
 
 // handleSurfaceAssistantRun serves POST /surface/apps/assistant/run behind approvalRoute.
 func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Request, origins []string) {
+	validated, bodyBytes, ok := d.admitAssistantRequest(w, r, origins)
+	if !ok {
+		return
+	}
+	reply, err := d.executeAssistantRun(r.Context(), validated, bodyBytes, nil)
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+	writeApprovalJSON(w, http.StatusOK, reply)
+}
+
+// admitAssistantRequest applies the guards the run and stream routes share: origin, media
+// type, size and request validation. When ok is false the refusal is already written.
+func (d *Daemon) admitAssistantRequest(w http.ResponseWriter, r *http.Request, origins []string) (validated validatedAssistantRequest, bodyBytes []byte, ok bool) {
 	setSurfaceInputHeaders(w)
 	if r.URL.RawQuery != "" {
 		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", unknownSurfaceKeyMessage)
@@ -2050,14 +2085,13 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 	}
 	extendSurfaceAppWriteDeadline(w)
 
-	runsRoot := d.appRunsRoot()
-	if runsRoot == "" {
-		d.approvalInternal(w, r, errors.New("app-runs store path is not configured"))
+	if d.appRunsRoot() == "" {
+		d.approvalInternal(w, r, errAppRunsUnconfigured)
 		return
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxAssistantRequestBytes)
-	bodyBytes, err := io.ReadAll(r.Body)
+	bodyBytes, err = io.ReadAll(r.Body)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
@@ -2080,16 +2114,29 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	validated, err := validateAssistantRequest(req)
+	validated, err = validateAssistantRequest(req)
 	if err != nil {
 		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", err.Error())
 		return
 	}
+	return validated, bodyBytes, true
+}
+
+var errAppRunsUnconfigured = errors.New("app-runs store path is not configured")
+
+// executeAssistantRun answers one admitted request and persists its app-run record. A non-nil
+// sink receives progress while it works; the returned reply is the same either way.
+func (d *Daemon) executeAssistantRun(ctx context.Context, validated validatedAssistantRequest, bodyBytes []byte, sink *assistantStreamSink) (surfaceAssistantReply, error) {
+	var none surfaceAssistantReply
+	runsRoot := d.appRunsRoot()
+	if runsRoot == "" {
+		return none, errAppRunsUnconfigured
+	}
+	sink.status("snapshot", validated.Engine, "Inspecting live World state…")
 
 	var randBuf [3]byte
 	if _, err := rand.Read(randBuf[:]); err != nil {
-		d.approvalInternal(w, r, err)
-		return
+		return none, err
 	}
 	nowUnix := d.approveNow()
 	started := time.Now()
@@ -2100,12 +2147,10 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 	inputsDir := filepath.Join(runDir, "inputs")
 	outputsDir := filepath.Join(runDir, "outputs")
 	if err := os.MkdirAll(inputsDir, 0o700); err != nil {
-		d.approvalInternal(w, r, err)
-		return
+		return none, err
 	}
 	if err := os.MkdirAll(outputsDir, 0o700); err != nil {
-		d.approvalInternal(w, r, err)
-		return
+		return none, err
 	}
 
 	inputName := assistantTruncateRunes(strings.ReplaceAll(validated.Prompt, "\n", " "), 72)
@@ -2123,16 +2168,14 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 	}
 	promptArt, _, err := writeAssistantInputFile(inputsDir, "prompt.txt", "text/plain; charset=utf-8", promptBytes)
 	if err != nil {
-		d.approvalInternal(w, r, err)
-		return
+		return none, err
 	}
 	runInputs = append(runInputs, promptArt)
 
 	if len(validated.ViewContextRaw) > 0 {
 		vcArt, _, err := writeAssistantInputFile(inputsDir, "view_context.json", "application/json; charset=utf-8", validated.ViewContextRaw)
 		if err != nil {
-			d.approvalInternal(w, r, err)
-			return
+			return none, err
 		}
 		runInputs = append(runInputs, vcArt)
 	}
@@ -2141,20 +2184,20 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 	if len(validated.ScreenshotPNG) > 0 {
 		shotArt, shotPath, err := writeAssistantInputFile(inputsDir, "screenshot.png", "image/png", validated.ScreenshotPNG)
 		if err != nil {
-			d.approvalInternal(w, r, err)
-			return
+			return none, err
 		}
 		screenshotPath = shotPath
 		runInputs = append(runInputs, shotArt)
 	}
 
-	snap := d.collectAssistantSnapshot(r.Context())
+	snap := d.collectAssistantSnapshot(ctx)
 
 	cliCommands := mergeAssistantCLICommands(validated.CLICommands, detectAssistantCLIIntents(validated.Prompt))
 	var cliResults []AssistantCLIResult
 	var cliArtifacts []AppRunArtifact
 	for i, cmd := range cliCommands {
-		res := d.runAssistantCLI(r.Context(), cmd.Command, cmd.Arg)
+		sink.status("inspect", validated.Engine, "Running a read-only World check…")
+		res := d.runAssistantCLI(ctx, cmd.Command, cmd.Arg)
 		cliResults = append(cliResults, res)
 		var outBuf strings.Builder
 		outBuf.WriteString("$ " + res.Display + "\n")
@@ -2167,14 +2210,13 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 		artName := assistantCLIArtifactName(res.Command, i)
 		cliArt, err := writeAssistantArtifact(outputsDir, runID, artName, []byte(outBuf.String()))
 		if err != nil {
-			d.approvalInternal(w, r, err)
-			return
+			return none, err
 		}
 		cliArtifacts = append(cliArtifacts, cliArt)
 	}
 
 	deterministicMD, actions, deterministicCards, summary := synthesizeAssistantResponse(validated.Prompt, snap, validated.ViewContext, cliResults)
-	rawReplyMD, engineUsed, fallbackNote := d.runAssistantEngine(r.Context(), validated, snap, actions, cliResults, deterministicMD, screenshotPath)
+	rawReplyMD, engineUsed, fallbackNote := d.streamAssistantEngine(ctx, validated, snap, actions, cliResults, deterministicMD, screenshotPath, sink)
 	replyMD, parsedCards := extractAssistantA2UICards(rawReplyMD)
 	a2uiCards := parsedCards
 	if len(a2uiCards) == 0 && len(deterministicCards) > 0 {
@@ -2188,20 +2230,17 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 	}
 	snapBytes, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
-		d.approvalInternal(w, r, err)
-		return
+		return none, err
 	}
 	snapBytes = append(snapBytes, '\n')
 
 	replyArt, err := writeAssistantArtifact(outputsDir, runID, "reply.md", replyBytes)
 	if err != nil {
-		d.approvalInternal(w, r, err)
-		return
+		return none, err
 	}
 	snapArt, err := writeAssistantArtifact(outputsDir, runID, "snapshot.json", snapBytes)
 	if err != nil {
-		d.approvalInternal(w, r, err)
-		return
+		return none, err
 	}
 
 	runOutputs := make([]AppRunArtifact, 0, 2+len(cliArtifacts))
@@ -2226,11 +2265,10 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 	writeErr := writeAppRunRecordAtomic(runDir, rec)
 	d.appRunsMu.Unlock()
 	if writeErr != nil {
-		d.approvalInternal(w, r, writeErr)
-		return
+		return none, writeErr
 	}
 
-	writeApprovalJSON(w, http.StatusOK, surfaceAssistantReply{
+	return surfaceAssistantReply{
 		Schema:        SurfaceAssistantReplySchema,
 		Run:           rec,
 		ReplyMarkdown: replyMD,
@@ -2240,7 +2278,7 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 		A2UICards:     a2uiCards,
 		CLIResults:    cliResults,
 		Summary:       summary,
-	})
+	}, nil
 }
 
 // handleSurfaceAssistantCLI serves POST /surface/apps/assistant/cli behind approvalRoute.
