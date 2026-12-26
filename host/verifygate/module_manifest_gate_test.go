@@ -93,8 +93,8 @@ func buildIsolatedGateRoot(root string) error {
 	if err != nil {
 		return err
 	}
-	if files != 48 || ailFiles != 46 {
-		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 48 / 46", files, ailFiles)
+	if files != 49 || ailFiles != 47 {
+		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 49 / 47", files, ailFiles)
 	}
 	return nil
 }
@@ -596,6 +596,7 @@ func TestModuleManifestEmptyAllowlistFailsLoudly(t *testing.T) {
   design_docs/sketches/effectbroker.ail
   design_docs/sketches/effectplan.ail
   design_docs/sketches/execargs.ail
+  design_docs/sketches/filesstudio.ail
   design_docs/sketches/logepoch.ail
   design_docs/sketches/messagesauthority.ail
   design_docs/sketches/narrow.ail

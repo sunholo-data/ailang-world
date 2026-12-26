@@ -4,6 +4,7 @@
   "bindings": [
     {"source": "design_docs/sketches/scheduleoutcome.ail", "laws": ["episodeOutcome", "deliveryAutoMergeAllowed", "episodeStartCount", "episodeEndsEarly"], "test": "host/schedule/outcome_test.go", "func": "TestScheduleOutcomeSketchDrift", "go": "host/schedule/outcome.go"},
     {"source": "design_docs/sketches/scheduleblock.ail", "laws": ["scheduleOverdue", "blockChanged", "agentLaunchAdmitted"], "test": "host/schedule/block_test.go", "func": "TestScheduleBlockSketchDrift", "go": "host/schedule/block.go"},
+    {"source": "design_docs/sketches/filesstudio.ail", "laws": ["formatMode", "exportTargetOk", "exportNeedsDocparse", "defaultExportExt", "contentSizeOk", "runRefShapeOk", "chainDepthOk", "filesActionOk"], "test": "host/daemon/surface_app_files_law_drift_test.go", "func": "TestFilesStudioLawDrift", "go": "host/daemon/surface_app_files_law.go"},
     {"source": "design_docs/sketches/messagesauthority.ail", "laws": ["toolClass", "modeAdmitted", "draftArgAllowed", "draftSizeOk", "correlationOk", "senderStamp", "inboxNameOk", "inboxGranted", "messageInInbox", "readArgAllowed", "listLimit", "messagesStoreOk", "storeSettingOk", "messagesRefusal"], "test": "host/connector/messages_law_drift_test.go", "func": "TestMessagesLawDrift", "go": "host/connector/messages_law.go"},
     {"source": "packages/se-tools/se_tools/package_scope.ail", "laws": ["packageSourceContains", "packageReservationOverlap", "packageSourceAllowed", "packageEffectSelectable", "packageStateAllowed", "packageWorkerGrantAllowed"], "test": "host/broker/package_scope_law_drift_test.go", "func": "TestPackageScopeLawDrift", "go": "host/broker/package_scope_laws.go"},
     {"source":"packages/se-tools/se_tools/world_history.ail","test":"host/daemon/world_history_law_drift_test.go","func":"TestWorldHistoryLawDrift","laws":["exactlyOne","digitOrEnd","rowOk","prOk","pathOk","sameRepo","resultCount","before","argKeyAllowed","opAllowed","episodeOk","completeFileList","sourceRefusal","matchStatus"]},
@@ -47,6 +48,7 @@
     {"path": "design_docs/sketches/scheduleoutcome.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/scheduleblock.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/execargs.ail", "role": "mirrored"},
+    {"path": "design_docs/sketches/filesstudio.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/effectbroker.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/effectplan.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/decisionpacket.ail", "role": "mirrored"},

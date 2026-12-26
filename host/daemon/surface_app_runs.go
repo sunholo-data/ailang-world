@@ -99,6 +99,12 @@ type AppRunRecord struct {
 	Outputs         []AppRunArtifact `json:"outputs"`
 	PreviewMarkdown string           `json:"preview_markdown,omitempty"`
 	PreviewJSON     string           `json:"preview_json,omitempty"`
+	ParentRunRef    string           `json:"parent_run_ref,omitempty"`
+	ChainedApp      string           `json:"chained_app,omitempty"`
+	ChainedRunID    string           `json:"chained_run_id,omitempty"`
+	ChainTrail      []string         `json:"chain_trail,omitempty"`
+	SourceRepo      string           `json:"source_repo,omitempty"`
+	SourcePath      string           `json:"source_path,omitempty"`
 }
 
 type surfaceAppRunsResponse struct {
@@ -239,6 +245,102 @@ func appRunBlobURL(app, runID, fileName string, download bool) string {
 		q.Set("download", "1")
 	}
 	return "/surface/app-runs/blob?" + q.Encode()
+}
+
+func formatAppRunRef(app, runID, fileName string) string {
+	return "app-run:" + app + "/" + runID + "/" + fileName
+}
+
+func parseAppRunRef(ref string) (app, runID, fileName string, ok bool) {
+	ref = strings.TrimSpace(ref)
+	if !AppRunRefShapeOk(ref) {
+		return "", "", "", false
+	}
+	body := strings.TrimPrefix(ref, "app-run:")
+	parts := strings.Split(body, "/")
+	if len(parts) != 3 {
+		return "", "", "", false
+	}
+	app, runID, rawFile := parts[0], parts[1], parts[2]
+	if !appRunNameRe.MatchString(app) || !appRunIDRe.MatchString(runID) {
+		return "", "", "", false
+	}
+	safeFile, validFile := sanitizeAppInputFilename(rawFile)
+	if !validFile {
+		return "", "", "", false
+	}
+	return app, runID, safeFile, true
+}
+
+func resolveAppRunArtifact(runsRoot, ref string) (string, AppRunRecord, AppRunArtifact, error) {
+	app, runID, safeFile, ok := parseAppRunRef(ref)
+	if !ok {
+		return "", AppRunRecord{}, AppRunArtifact{}, errors.New("invalid app-run reference (want app-run:<app>/<run-id>/<file>)")
+	}
+	runDir := filepath.Join(runsRoot, app, runID)
+	outputsRoot := filepath.Join(runDir, "outputs")
+	targetPath := filepath.Join(outputsRoot, safeFile)
+	rel, relErr := filepath.Rel(outputsRoot, targetPath)
+	if relErr != nil || !filepath.IsLocal(rel) || strings.HasPrefix(rel, "..") {
+		return "", AppRunRecord{}, AppRunArtifact{}, errors.New("invalid app-run artifact path")
+	}
+	info, err := os.Lstat(targetPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", AppRunRecord{}, AppRunArtifact{}, errors.New("referenced app-run artifact not found")
+		}
+		return "", AppRunRecord{}, AppRunArtifact{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return "", AppRunRecord{}, AppRunArtifact{}, errors.New("referenced app-run artifact must be a regular file")
+	}
+	if info.Size() > maxDocparseUploadBytes {
+		return "", AppRunRecord{}, AppRunArtifact{}, errors.New("referenced app-run artifact exceeds 25 MiB limit")
+	}
+
+	var rec AppRunRecord
+	recPath := filepath.Join(runDir, "run.json")
+	if raw, err := os.ReadFile(recPath); err == nil {
+		_ = json.Unmarshal(raw, &rec)
+	}
+	if !AppRunChainDepthOk(len(rec.ChainTrail) + 1) {
+		return "", AppRunRecord{}, AppRunArtifact{}, errors.New("app-run chain depth limit exceeded")
+	}
+
+	var matched AppRunArtifact
+	for _, out := range rec.Outputs {
+		if out.Name == safeFile {
+			matched = out
+			break
+		}
+	}
+	if matched.SHA256 != "" {
+		rawBytes, err := os.ReadFile(targetPath)
+		if err != nil {
+			return "", AppRunRecord{}, AppRunArtifact{}, err
+		}
+		sum := sha256.Sum256(rawBytes)
+		if !strings.EqualFold(hex.EncodeToString(sum[:]), matched.SHA256) {
+			return "", AppRunRecord{}, AppRunArtifact{}, errors.New("referenced app-run artifact failed SHA-256 verification")
+		}
+	}
+	if matched.Name == "" {
+		matched = AppRunArtifact{
+			Name:        safeFile,
+			Bytes:       info.Size(),
+			MimeType:    detectArtifactMimeType(safeFile),
+			DownloadURL: appRunBlobURL(app, runID, safeFile, true),
+		}
+	}
+	return targetPath, rec, matched, nil
+}
+
+func newAppRunID(nowUnix int64) (string, error) {
+	var randBuf [3]byte
+	if _, err := rand.Read(randBuf[:]); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("run-%d-%s", nowUnix, hex.EncodeToString(randBuf[:])), nil
 }
 
 func boundedUTF8Preview(data []byte, limit int) string {
@@ -440,14 +542,33 @@ func (d *Daemon) handleSurfaceDocparseRun(w http.ResponseWriter, r *http.Request
 	}()
 
 	fileHeaders := r.MultipartForm.File["file"]
-	if len(fileHeaders) == 0 {
-		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "missing required file upload")
-		return
-	}
-	mainFH := fileHeaders[0]
-	safeInputName, ok := sanitizeAppInputFilename(rawFileHeaderFilename(mainFH))
-	if !ok {
-		writeApprovalRefusal(w, http.StatusBadRequest, "BadFilename", "invalid filename: use a plain basename without slashes, '..', or leading '.'")
+	inputRunRef := strings.TrimSpace(r.FormValue("input_run_ref"))
+	var mainFH *multipart.FileHeader
+	var chainedSrcPath string
+	var parentChainTrail []string
+	var safeInputName string
+	if len(fileHeaders) > 0 {
+		mainFH = fileHeaders[0]
+		var ok bool
+		safeInputName, ok = sanitizeAppInputFilename(rawFileHeaderFilename(mainFH))
+		if !ok {
+			writeApprovalRefusal(w, http.StatusBadRequest, "BadFilename", "invalid filename: use a plain basename without slashes, '..', or leading '.'")
+			return
+		}
+	} else if inputRunRef != "" {
+		srcPath, parentRec, matchedArt, refErr := resolveAppRunArtifact(runsRoot, inputRunRef)
+		if refErr != nil {
+			writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", refErr.Error())
+			return
+		}
+		chainedSrcPath = srcPath
+		safeInputName = matchedArt.Name
+		parentChainTrail = append([]string(nil), parentRec.ChainTrail...)
+		if len(parentChainTrail) == 0 && parentRec.App != "" {
+			parentChainTrail = append(parentChainTrail, parentRec.App)
+		}
+	} else {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "missing required file upload or input_run_ref")
 		return
 	}
 
@@ -503,7 +624,13 @@ func (d *Daemon) handleSurfaceDocparseRun(w http.ResponseWriter, r *http.Request
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	inputPath := filepath.Join(tmpDir, safeInputName)
-	inBytes, inSHA, err := saveUploadedHeader(inputPath, mainFH, maxDocparseUploadBytes)
+	var inBytes int64
+	var inSHA string
+	if mainFH != nil {
+		inBytes, inSHA, err = saveUploadedHeader(inputPath, mainFH, maxDocparseUploadBytes)
+	} else {
+		inBytes, inSHA, err = copyAndHashFile(chainedSrcPath, inputPath)
+	}
 	if err != nil {
 		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", err.Error())
 		return
@@ -567,6 +694,11 @@ func (d *Daemon) handleSurfaceDocparseRun(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	var chainTrail []string
+	if inputRunRef != "" {
+		chainTrail = append(append([]string(nil), parentChainTrail...), "docparse")
+	}
+
 	rec := AppRunRecord{
 		Schema:       AppRunSchema,
 		ID:           runID,
@@ -578,6 +710,8 @@ func (d *Daemon) handleSurfaceDocparseRun(w http.ResponseWriter, r *http.Request
 		DurationMS:   durationMS,
 		Inputs:       inputs,
 		Outputs:      []AppRunArtifact{},
+		ParentRunRef: inputRunRef,
+		ChainTrail:   chainTrail,
 	}
 
 	if runErr != nil {

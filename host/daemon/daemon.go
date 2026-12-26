@@ -1345,6 +1345,8 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/directory.json", d.approvalRoute(d.handleSurfaceDirectory)) // W3-3: unified component & app directory
 	mux.HandleFunc("POST /surface/app-inputs", d.approvalRoute(d.handleSurfaceAppInputs))    // staged local input upload for World Apps
 	mux.HandleFunc("POST /surface/apps/docparse/run", d.approvalRoute(d.handleSurfaceDocparseRun))
+	mux.HandleFunc("POST /surface/apps/files/open", d.approvalRoute(d.handleSurfaceFilesOpen))
+	mux.HandleFunc("POST /surface/apps/files/run", d.approvalRoute(d.handleSurfaceFilesRun))
 	mux.HandleFunc("POST /surface/apps/agentq/run", d.approvalRoute(d.handleSurfaceAgentQRun))
 	mux.HandleFunc("POST /surface/apps/assistant/run", d.approvalRoute(d.handleSurfaceAssistantRun))
 	mux.HandleFunc("POST /surface/apps/assistant/cli", d.approvalRoute(d.handleSurfaceAssistantCLI))
