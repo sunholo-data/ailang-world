@@ -331,13 +331,25 @@
       btn.disabled = false;
       statusEl.textContent = text;
     };
+    const stallHintFor = (preset) =>
+      'Waiting for Touch ID… If no prompt appeared (unsigned World.app does not support passkeys yet), open ' +
+      location.origin + '/surface/repos in Safari/Chrome, or run: ailang-worldd allowance grant --preset ' + preset;
+
     confirmBtn.addEventListener('click', async () => {
       confirmBtn.disabled = true;
+      let stallTimer = null;
       try {
         const pending = requestAllowanceAssertion(passkeyGroup, hash);
         statusEl.textContent = 'Waiting for passkey to grant allowance for ' + presetName + '…';
-        await recordAllowanceGrant(presetName, prep, await pending);
+        stallTimer = setTimeout(() => {
+          statusEl.textContent = stallHintFor(presetName);
+          confirmBtn.disabled = false;
+        }, 5000);
+        const cred = await pending;
+        if (stallTimer) clearTimeout(stallTimer);
+        await recordAllowanceGrant(presetName, prep, cred);
       } catch (err) {
+        if (stallTimer) clearTimeout(stallTimer);
         if (err && err.name === 'NotAllowedError') {
           confirmBtn.disabled = false;
           statusEl.textContent = ask;
@@ -374,14 +386,21 @@
       const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', msg));
 
       statusEl.textContent = 'Waiting for passkey to grant allowance for ' + presetName + '…';
+      let stallTimer = setTimeout(() => {
+        statusEl.textContent =
+          'Waiting for Touch ID… If no prompt appeared (unsigned World.app does not support passkeys yet), open ' +
+          location.origin + '/surface/repos in Safari/Chrome, or run: ailang-worldd allowance grant --preset ' + presetName;
+      }, 5000);
       let cred;
       try {
         cred = await requestAllowanceAssertion(passkeyGroup, hash);
       } catch (err) {
+        clearTimeout(stallTimer);
         if (!err || err.name !== 'NotAllowedError') throw err;
         offerPasskeyConfirm(presetName, passkeyGroup, prep, hash, btn, row);
         return;
       }
+      clearTimeout(stallTimer);
       await recordAllowanceGrant(presetName, prep, cred);
     } catch (err) {
       statusEl.textContent = 'Allowance grant failed: ' + (err && err.message ? err.message : String(err));

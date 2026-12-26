@@ -23,3 +23,8 @@ If Herdr is unavailable, give the operator the exact command to run in their ter
 ## AILANG-First Rule
 - Implement new pure policy logic, grading/autonomy evaluators, A2UI view builders, and World Apps in **AILANG** first, keeping Go in `host/` and `cmd/` strictly as the thin OS/I/O boundary.
 - If a genuine AILANG limitation prevents implementing a component in AILANG (e.g. bytecode VM gap, startup latency, missing stdlib/builtin, Z3 verify gap), document the reason and file an issue on `sunholo-data/ailang` (with `from:ailang-world`) instead of silently falling back to Go.
+
+## UI Restraint Rule
+- Every UI element (top-bar button, badge, banner, checklist step, or control) must earn its place for day-to-day use.
+- Keep occasional, administrative, or onboarding flows (such as Setup) tucked inside Settings (`#look-btn` / `,`) rather than permanent top-bar chrome; first-run banners must self-hide once setup is complete and stay permanently dismissible.
+- Every checklist or status step must represent real, actionable state that turns `Ready` when satisfied — never add informational-only filler steps that cannot be checked off.

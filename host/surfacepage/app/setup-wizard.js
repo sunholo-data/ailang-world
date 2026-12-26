@@ -1,6 +1,6 @@
-// World Setup: the checklist at /surface#setup, the "Finish World Setup" banner, and the default
-// start view that the checklist and the Appearance popover both set. It only reads
-// GET /surface/setup-status.json; every fix is a command the operator copies into a terminal.
+// World Setup: the checklist at /surface#setup (reached from Settings), the "Finish World Setup"
+// banner, and the default start view that the checklist and Settings popover both set. It only
+// reads GET /surface/setup-status.json; every fix is a command the operator copies into a terminal.
 (() => {
   'use strict';
 
@@ -142,22 +142,14 @@
       links: [{ label: 'Open Repos', href: '/surface/repos' }] };
   }
 
-  function appsStep(s) {
-    const lines = [s.apps.installedCount ? `Installed: ${s.apps.installedNames.join(', ')}` : 'No extra apps are installed.',
-      'Assistant, Docparse and AgentQ are built in.'];
-    if (unread(s, 'apps')) lines[0] = 'The app catalog could not be read. The daemon log has the reason.';
-    return { id: 'apps', title: 'World Apps & Assistant', badge: unread(s, 'apps') ? 'action' : s.apps.installedCount ? 'ready' : 'optional', lines, commands: [],
-      links: [{ label: 'Open Apps', href: '/surface#apps' }, { label: 'Open Assistant', href: '/surface#assistant' }] };
-  }
-
   const startStep = chosen => ({ id: 'start', title: 'Default Start Screen', badge: chosen ? 'ready' : 'optional',
     lines: [`What a plain /surface opens in this browser. ${START_NOTE}`], commands: [], links: [], startView: chosen || 'timeline' });
 
-  // The six steps for one status. Without a status only the start screen can be shown.
+  // The five steps for one status. Without a status only the start screen can be shown.
   function setupSteps(status, chosen) {
     const start = startStep(chosen);
     if (!isStatus(status)) return [start];
-    return [coreStep, passkeyStep, runnerStep, reposStep, appsStep].map(f => ({ links: [], ...f(status) })).concat(start);
+    return [coreStep, passkeyStep, runnerStep, reposStep].map(f => ({ links: [], ...f(status) })).concat(start);
   }
 
   // ---------- Page ----------
@@ -285,7 +277,7 @@
       }
       head.append(title, again, words);
       const list = el('ol', 'setup-steps');
-      const first = 7 - steps.length;
+      const first = 6 - steps.length;
       steps.forEach((s, i) => list.append(stepCard(s, first + i)));
       wrap.append(head, list);
       space.replaceChildren(wrap);

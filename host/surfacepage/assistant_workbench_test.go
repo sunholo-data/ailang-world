@@ -1213,11 +1213,39 @@ const api = globalThis.WorldAssistantWorkbench;
   assert.deepEqual(inst.state.attachment.viewContext.viewport, { w: 1440, h: 900 });
   assert.equal(inst.drawer.querySelector('#asw-drawer-attach-bar').hidden, false, 'attachment chip visible');
 
-  // Screenshot button gracefully reports fallback when getDisplayMedia unavailable
+  // Screenshot button gracefully falls back when both getDisplayMedia and loopback screenshot fail
   const shotBtn = inst.drawer.querySelector('#asw-drawer-screenshot');
   shotBtn.click();
   await new Promise(r => setImmediate(r));
-  assert.ok(inst.state.error.includes('Screen capture is unavailable'), 'calm fallback error when getDisplayMedia unsupported');
+  await new Promise(r => setImmediate(r));
+  const shotAttempt = fetches.find(f => f.url === '/surface/apps/assistant/screenshot');
+  assert.ok(shotAttempt, 'POST /surface/apps/assistant/screenshot attempted when getDisplayMedia unavailable');
+  assert.equal(shotAttempt.opts.credentials, 'omit');
+  assert.equal(shotAttempt.opts.cache, 'no-store');
+  assert.ok(inst.state.error.includes('Screen capture is unavailable'), 'calm fallback error when both getDisplayMedia and loopback screenshot unavailable');
+
+  // When loopback screenshot endpoint succeeds (World.app / WKWebView path), attaches PNG cleanly
+  const origFetch = win.fetch;
+  win.fetch = async (url, opts) => {
+    if (url === '/surface/apps/assistant/screenshot') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, png_b64: 'iVBORw0KGgo=', width: 1280, height: 800, bytes: 8 }),
+      };
+    }
+    return origFetch(url, opts);
+  };
+  shotBtn.click();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.equal(inst.state.error, '', 'no error when daemon loopback screenshot succeeds');
+  assert.equal(inst.state.attachment.screenshotB64, 'iVBORw0KGgo=', 'loopback screenshot attached');
+  assert.equal(inst.state.attachment.screenshotWidth, 1280);
+  assert.equal(inst.state.attachment.screenshotHeight, 800);
+  // Clear screenshot before checking view-only prompt send below
+  inst.state.attachment.screenshotB64 = '';
+  win.fetch = origFetch;
 
   // Send prompt -> includes view_context in POST body and renders Action Card with How-To + Show me
   await inst.sendPrompt('What am I looking at?');
@@ -1253,6 +1281,18 @@ const api = globalThis.WorldAssistantWorkbench;
   assert.equal(storedSpot.selector, '#head-status-toggle');
   assert.equal(storedSpot.label, 'Head status');
   assert.equal(win.location.href, '/surface#heads');
+
+  // Drawer lightened UI checks:
+  // - Health strip hidden when all 4 counters are 0
+  // - Quick-prompt chips auto-hide once conversation has turns, reappear on New chat
+  const drawerHealth = inst.drawer.querySelector('.asw-health-strip');
+  assert.ok(drawerHealth && drawerHealth.hidden === true, 'drawer health strip hidden when all counts are 0');
+  const drawerChips = inst.drawer.querySelector('.asw-chips');
+  assert.ok(drawerChips && drawerChips.hidden === true, 'drawer chips hidden once conversation has turns');
+  const drawerNewChat = inst.drawer.querySelector('#asw-drawer-new-chat');
+  assert.ok(drawerNewChat, 'drawer New chat icon button exists');
+  drawerNewChat.click();
+  assert.equal(drawerChips.hidden, false, 'drawer chips reappear on empty thread after New chat');
 
   // Escape closes drawer
   inst.openDrawer();

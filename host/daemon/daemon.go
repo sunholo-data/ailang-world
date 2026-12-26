@@ -457,8 +457,9 @@ type Daemon struct {
 	docparseRunner          func(ctx context.Context, workdir string, args []string) ([]byte, error)
 	agentqBin               string
 	agentqRunner            func(ctx context.Context, workdir string, args []string) ([]byte, error)
-	assistantRunner         func(ctx context.Context, engine, prompt string) (string, error)
-	assistantCLIRunner      func(ctx context.Context, args []string) (string, error)
+	assistantRunner           func(ctx context.Context, engine, prompt string) (string, error)
+	assistantCLIRunner        func(ctx context.Context, args []string) (string, error)
+	assistantScreenshotRunner func(ctx context.Context, url string, width, height int) ([]byte, error)
 	earlyEnd                earlyEndState
 	episodeLauncher         func(episodeLaunchExec) error
 	claudeTokenLookup       func() (string, string)
@@ -1351,6 +1352,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /surface/apps/assistant/run", d.approvalRoute(d.handleSurfaceAssistantRun))
 	mux.HandleFunc("POST /surface/apps/assistant/stream", d.approvalRoute(d.handleSurfaceAssistantStream))
 	mux.HandleFunc("POST /surface/apps/assistant/cli", d.approvalRoute(d.handleSurfaceAssistantCLI))
+	mux.HandleFunc("POST /surface/apps/assistant/screenshot", d.approvalRoute(d.handleSurfaceAssistantScreenshot))
 	mux.HandleFunc("GET /surface/setup-status.json", d.approvalRoute(d.handleSurfaceSetupStatus))
 	mux.HandleFunc("GET /surface/app-runs.json", d.approvalRoute(d.handleSurfaceAppRuns))
 	mux.HandleFunc("GET /surface/app-runs/blob", d.approvalRoute(d.handleSurfaceAppRunsBlob))

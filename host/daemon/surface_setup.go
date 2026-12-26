@@ -288,20 +288,30 @@ func (d *Daemon) readSetupRunner(ctx context.Context, ro *store.Credentials) (su
 const maxRunnerRecordBytes = 1 << 20
 
 func (d *Daemon) runnerRecordInstalled() bool {
-	if d.cfg.DBPath == "" {
-		return false
+	var dirs []string
+	if d.presetsDir != "" {
+		// Production writes operator-runner.json beside ~/.ailang-world/presets.
+		dirs = append(dirs, filepath.Dir(d.presetsDir))
 	}
-	path := filepath.Join(filepath.Dir(d.cfg.DBPath), "operator-runner.json")
-	fi, err := os.Stat(path)
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxRunnerRecordBytes {
-		return false
+	if d.cfg.DBPath != "" {
+		dirs = append(dirs, filepath.Dir(d.cfg.DBPath))
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return false
+	for _, dir := range dirs {
+		path := filepath.Join(dir, "operator-runner.json")
+		fi, err := os.Stat(path)
+		if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxRunnerRecordBytes {
+			continue
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var rec struct {
+			Uninstalled bool `json:"uninstalled"`
+		}
+		if json.Unmarshal(raw, &rec) == nil {
+			return !rec.Uninstalled
+		}
 	}
-	var rec struct {
-		Uninstalled bool `json:"uninstalled"`
-	}
-	return json.Unmarshal(raw, &rec) == nil && !rec.Uninstalled
+	return false
 }
