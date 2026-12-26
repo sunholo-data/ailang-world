@@ -5464,7 +5464,7 @@
 
   function markAngle(which) {
     const active = which === 'assistant' ? 'apps' : which;
-    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps'], ['setup-btn','setup']]) {
+    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps']]) {
       const el = $(id);
       if (!el) continue;
       if (name === active) el.setAttribute('aria-current', 'page');
@@ -8796,7 +8796,7 @@
       const rows = [['← →', 'Bring the neighboring lane’s latest entry forward'], ['↑ / +', 'Move into history'],
         ['↓ / −', 'Move toward the present'],
         ['Enter', 'Open the focused state'], ['Esc', 'Return to Timeline'], ['/', 'Address bar'],
-        ['N', 'What needs you'], [',', 'Appearance'], ['?', 'These keys']];
+        ['N', 'What needs you'], [',', 'Settings'], ['?', 'These keys']];
       $('keys').innerHTML = '<div class="kgrid heads-keys"><strong>Heads</strong>' +
         rows.map(([key, action]) => `<span><span class="kbd">${key}</span></span><span>${action}</span>`).join('') +
         '</div><p>Hold an arrow to keep moving. Drag sideways to switch threads or vertically to travel in time. Double-click the grid to hop there.</p>';
@@ -8833,11 +8833,12 @@
     const current = wizard.readStartView(storage);
     const buttons = wizard.START_VIEWS.map(s => { const on = s.value === current; return `<button type="button" data-start-view="${esc(s.value)}" aria-pressed="${on}" style="font:inherit;flex:1 0 30%;min-height:44px;border-radius:var(--r);cursor:pointer;border:1px solid ${on ? 'var(--you)' : 'var(--ctl)'};background:${on ? 'var(--you)' : 'var(--btn)'};color:${on ? 'var(--onYou)' : 'var(--text)'};font-weight:${on ? 700 : 500};font-size:13px">${esc(s.label)}</button>`; }).join('');
     return `<div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:12.5px;color:var(--sub)">Default start screen</div><div class="look-start" role="group" aria-label="Default start screen">${buttons}</div>
-      <div style="font-size:12px;color:var(--sub)">${esc(wizard.START_NOTE)} <a class="look-setup" href="/surface#setup">Open Setup</a></div></div>`;
+      <div style="font-size:12px;color:var(--sub)">${esc(wizard.START_NOTE)}</div></div>
+      <div class="look-setup-row"><a class="look-setup" href="/surface#setup">Setup &amp; onboarding →</a></div>`;
   }
   function renderLook() {
     const opt = (key, v, label) => { const on = look[key] === v; return `<button type="button" data-look="${key}:${v}" aria-pressed="${on}" style="font:inherit;flex:1;min-height:44px;border-radius:var(--r);cursor:pointer;border:1px solid ${on ? 'var(--you)' : 'var(--ctl)'};background:${on ? 'var(--you)' : 'var(--btn)'};color:${on ? 'var(--onYou)' : 'var(--text)'};font-weight:${on ? 700 : 500};font-size:13px">${label}</button>`; };
-    $('look').innerHTML = `<div style="font-size:15px;font-weight:700">Appearance</div>
+    $('look').innerHTML = `<div style="font-size:15px;font-weight:700">Settings</div>
       <div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:12.5px;color:var(--sub)">Theme</div><div style="display:flex;gap:6px">${opt('theme', 'paper', 'Light (Paper)')}${opt('theme', 'night', 'Night')}</div></div>
       <div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:12.5px;color:var(--sub)">Motion</div><div style="display:flex;gap:6px">${opt('motion', 'full', 'Full')}${opt('motion', 'reduced', 'Reduced')}</div></div>
       ${startViewHTML()}
@@ -9190,11 +9191,6 @@
     if (reviewViewActive()) { closeReviewView({ navigate: false }); chooseAngle(false); return; }
     if (st.d === 1) out(); else if (camera.active || appsViewActive() || setupViewActive()) chooseAngle(false); else if (T) goNow();
   });
-  $('setup-btn')?.addEventListener('click', event => {
-    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    openSetupView({keyboard:event.detail === 0});
-  });
   for (const [id, heads] of [['head-angle',true],['timeline-angle',false]]) {
     $(id).addEventListener('click', event => {
       if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -9535,7 +9531,11 @@
   $('keys-btn').addEventListener('click', () => toggle('keys'));
   $('look-btn').addEventListener('click', () => toggle('look'));
   $('look').addEventListener('click', e => {
-    if (e.target.closest('.look-setup') && setupViewActive()) toggle('look');   // already there
+    if (e.target.closest('.look-setup') && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      openSetupView({keyboard: e.detail === 0});
+      return;
+    }
     const choice = e.target.closest('[data-start-view]');
     if (!choice) return;
     if (!globalThis.WorldSetupWizard.writeStartView(storage, choice.dataset.startView)) { say('This browser does not keep the choice'); return; }
@@ -9554,7 +9554,7 @@
     if (appModeCtrl || appModeHost) return;
     if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable || e.target.closest?.('dialog, [contenteditable="true"], [data-ui-feedback-ui="1"], #compose-btn, .state-branch, #verb:has(#operator-task)'))) return;
     const k = e.key; let done = true;
-    if (e.target.closest?.('.camera-angles, #setup-btn, #setup-banner, #look') && k === 'Enter') return;
+    if (e.target.closest?.('.camera-angles, #setup-banner, #look') && k === 'Enter') return;
     if (e.target.closest?.('#project-filter-bar') && (k === 'Enter' || k === ' ')) return;
     if (e.target.closest?.('.stack-disclosure summary, .file-path, .file-evidence button') && k === 'Enter') return;
     if (e.target.closest?.('.file-evidence') && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k)) return;

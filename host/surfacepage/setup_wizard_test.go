@@ -40,8 +40,11 @@ func runNodeHarness(t *testing.T, harness string, files map[string][]byte) {
 }
 
 func TestSetupWizardMarkup(t *testing.T) {
+	if bytes.Contains(AppShell, []byte(`id="setup-btn"`)) {
+		t.Error("Setup must live behind Settings (#look-btn), not as permanent top-bar chrome")
+	}
 	for _, want := range []string{
-		`id="setup-btn" href="/surface#setup" aria-label="Setup"`,
+		`id="look-btn" aria-label="Settings"`,
 		`<aside id="setup-banner" class="setup-banner" aria-label="Setup reminder" hidden></aside>`,
 		`<section id="setup-space" aria-label="Setup" hidden inert></section>`,
 		// The camera-angle links are as they were.
@@ -53,6 +56,9 @@ func TestSetupWizardMarkup(t *testing.T) {
 		if !bytes.Contains(AppShell, []byte(want)) {
 			t.Errorf("the shell lacks %s", want)
 		}
+	}
+	if !bytes.Contains(AppScript, []byte(`class="look-setup" href="/surface#setup"`)) {
+		t.Error("Settings popover must link to /surface#setup")
 	}
 	for _, want := range []string{"#setup-space[hidden]", ".setup-banner[hidden]", `#stage[data-view="setup"] #L0`} {
 		if !bytes.Contains(AppStyle, []byte(want)) {
@@ -137,7 +143,7 @@ const none = { enrolledCount: 0, matchingOriginCount: 0, approvers: [] };
 const byID = (s, chosen = '') => Object.fromEntries(w.setupSteps(s, chosen).map(x => [x.id, x]));
 
 { const steps = w.setupSteps(status(), 'apps');
-  assert.deepEqual(steps.map(s => s.id), ['core', 'passkey', 'runner', 'repos', 'apps', 'start']);
+  assert.deepEqual(steps.map(s => s.id), ['core', 'passkey', 'runner', 'repos', 'start']);
   assert(steps.every(s => s.badge === 'ready'), JSON.stringify(steps.map(s => [s.id, s.badge])));
   assert(steps[0].lines.includes('Interpreter pinned: AILANG v0.41.0')); }
 assert.equal(byID(status()).start.badge, 'optional');
@@ -164,7 +170,6 @@ for (const [runner, badge] of [[{ installed: false, startReady: false, finishRea
   assert(r.commands.some(c => c.text === runnerCommand));
 }
 assert.equal(byID(status({ repos: { profileCount: 1, presetCount: 0, activeAllowanceCount: 0, staleAllowanceCount: 0 } })).repos.badge, 'action');
-assert.equal(byID(status({ apps: { installedCount: 0, installedNames: [] } })).apps.badge, 'optional');
 
 assert.equal(w.needsSetup(status()), false);
 assert.equal(w.needsSetup(status({ passkey: none })), true);
@@ -210,7 +215,7 @@ const settle = () => new Promise(r => setImmediate(r));
   assert(p.space.textContent.includes('Checking this World'));
   await settle();
   assert.deepEqual(p.calls[0], { url: '/surface/setup-status.json', opts: { credentials: 'omit', cache: 'no-store' } });
-  assert.equal(p.space.querySelectorAll('.setup-step').length, 6);
+  assert.equal(p.space.querySelectorAll('.setup-step').length, 5);
   assert(p.space.textContent.includes('1 step needs action'), p.space.textContent);
   await p.space.querySelector('[data-setup-step="passkey"]').querySelector('.setup-copy').fire('click');
   assert.deepEqual(p.copied, ['ailang-worldd approver enroll --name laptop --format webauthn --origin http://localhost:7644']);

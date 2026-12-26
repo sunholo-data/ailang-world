@@ -127,6 +127,18 @@ func TestSurfaceSetupStatusRunner(t *testing.T) {
 			}
 		})
 	}
+	t.Run("record beside presets dir", func(t *testing.T) {
+		a := newApprovalRig(t)
+		root := t.TempDir()
+		a.d.presetsDir = filepath.Join(root, "presets")
+		if err := os.WriteFile(filepath.Join(root, "operator-runner.json"), []byte(`{"uninstalled":false}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want := surfaceSetupRunner{Installed: true, Status: setupRunnerUnavailable}
+		if got, _ := getSetupStatus(t, a, apLoopback); got.Runner != want {
+			t.Errorf("runner = %+v, want %+v", got.Runner, want)
+		}
+	})
 }
 
 func TestSurfaceSetupStatusReposAndUnavailable(t *testing.T) {
