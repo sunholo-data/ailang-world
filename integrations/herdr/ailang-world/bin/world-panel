@@ -297,6 +297,7 @@ EOF
     _prov=$("$WORLDD" --addr "$WORLD_ADDR" provenance --episode "$S_EP" </dev/null 2>&1)
     _range=$(printf '%s\n' "$_prov" | sed -n 's/.* entries=\([0-9][0-9]*-[0-9][0-9]*\).*/\1/p' | tail -n 1)
     if [ -n "$_range" ]; then
+      S_LAST=${_range##*-}
       printf '  %strace%s   entries #%s\n' "$C_DIM" "$C_RST" "$_range"
     fi
     if [ -n "$S_REASON" ]; then
@@ -321,7 +322,7 @@ EOF
 }
 
 frame() {
-  S_URL=$SURFACE S_MARK= S_REASON= S_PRESET=
+  S_URL=$SURFACE S_MARK= S_REASON= S_PRESET= S_LAST=
   ROWS=$(rows)
   NROWS=$(printf '%s\n' "$ROWS" | sed '/^$/d' | wc -l | tr -d ' ')
   [ "$SEL" -le "$NROWS" ] || SEL=$NROWS
@@ -424,7 +425,12 @@ open_url() {
 }
 
 why() {
-  ask_line 'Entry index: '
+  if [ "$mode" = tty ] && [ -n "${S_LAST:-}" ]; then
+    ask_line "Entry index [${S_LAST}]: "
+    [ -n "$LINE" ] || LINE=$S_LAST
+  else
+    ask_line 'Entry index: '
+  fi
   case $LINE in
     '' | *[!0-9]*) say "\"$LINE\" is not an entry index: w takes a number, such as the last entry shown."; return 0 ;;
   esac
