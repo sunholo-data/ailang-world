@@ -44,6 +44,7 @@ func TestSurfaceAppEvolutionPostAndHistory(t *testing.T) {
 		config: surfacefollow.Config{
 			Repos: []surfacefollow.Repo{{ID: "ailang-world", Repo: repoDir}},
 		},
+		snapshot: func() *surfacefollow.Snapshot { return &surfacefollow.Snapshot{} },
 	}
 	origins := []string{"http://localhost:7644"}
 
