@@ -73,6 +73,16 @@ type Config struct {
 	// explicit allowlist of "owner/name" repositories.
 	AllowedRepos []string `json:"allowed_repos,omitempty"`
 
+	// SessionScoped keeps one stdio MCP child process warm for the lifetime of
+	// a Gateway session instead of respawning per tool call (essential for
+	// stateful headless browser sessions).
+	SessionScoped bool `json:"session_scoped,omitempty"`
+
+	// AllowedDomains optionally restricts browser/URL arguments (`url`,
+	// `target_url`, `href`) to an explicit fail-closed allowlist of hostnames
+	// (exact domain, `*.example.com`, or explicit `localhost`/`127.0.0.1`).
+	AllowedDomains []string `json:"allowed_domains,omitempty"`
+
 	// Digest is the canonical "sha256:<hex>" of the raw config bytes as loaded.
 	Digest string `json:"-"`
 }
@@ -180,6 +190,14 @@ func ParseConfig(raw []byte) (*Config, error) {
 	}
 	if (cfg.Repo != "" || len(cfg.AllowedRepos) > 0) && cfg.Transport != TransportGHTriage {
 		return nil, fmt.Errorf("repo/allowed_repos is only valid with transport %q", TransportGHTriage)
+	}
+	if cfg.SessionScoped && cfg.Transport != TransportStdio {
+		return nil, fmt.Errorf("session_scoped is only valid with transport %q", TransportStdio)
+	}
+	for _, domain := range cfg.AllowedDomains {
+		if err := validateAllowedDomainPattern(domain); err != nil {
+			return nil, fmt.Errorf("invalid allowed_domains entry %q: %w", domain, err)
+		}
 	}
 	if cfg.Repo != "" && !isValidGHRepo(cfg.Repo) {
 		return nil, fmt.Errorf("invalid repo %q (want owner/name)", cfg.Repo)
