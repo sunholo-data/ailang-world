@@ -109,4 +109,41 @@ func TestSurfaceAppEvolutionPostAndHistory(t *testing.T) {
 	if badRec.Code != http.StatusBadRequest {
 		t.Fatalf("bad run_ref status=%d, want 400", badRec.Code)
 	}
+
+	// 4. Folded Assistant integration: asking Assistant to evolve while inside Document Studio
+	// logs an evolution note, attaches an App Evolution A2UI card with git commits, and offers
+	// a 1-click episode_launch action card.
+	asstBody, _ := json.Marshal(map[string]any{
+		"prompt": "Personalise this app to add a cover page option on Word export",
+		"engine": "instant",
+		"view_context": map[string]any{
+			"hash":         "#apps/files",
+			"active_angle": "apps",
+			"active_app":   "files",
+			"app_state":    map[string]any{"filename": "proposal.docx", "export_ext": ".docx"},
+			"app_run_refs": []string{"app-run:files/run-1798275880-b9b033/welcome-to-world.docx"},
+		},
+	})
+	asstReq := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/apps/assistant/run", bytes.NewReader(asstBody))
+	asstReq.Header.Set("Origin", "http://localhost:7644")
+	asstReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	asstReq.Header.Set("Content-Type", "application/json")
+	asstRec := httptest.NewRecorder()
+	d.handleSurfaceAssistantRun(asstRec, asstReq, origins)
+	if asstRec.Code != http.StatusOK {
+		t.Fatalf("POST assistant/run evolve status=%d body=%s", asstRec.Code, asstRec.Body.String())
+	}
+	var asstResp surfaceAssistantReply
+	if err := json.Unmarshal(asstRec.Body.Bytes(), &asstResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(asstResp.Actions) == 0 || asstResp.Actions[0].Kind != "episode_launch" || !strings.Contains(asstResp.Actions[0].Label, "Evolve Document Studio") {
+		t.Fatalf("expected Evolve Document Studio episode_launch action, got %+v", asstResp.Actions)
+	}
+	if len(asstResp.A2UICards) == 0 || asstResp.A2UICards[0].Title != "Document Studio Evolution" {
+		t.Fatalf("expected Document Studio Evolution A2UI card, got %+v", asstResp.A2UICards)
+	}
+	if !strings.Contains(asstResp.ReplyMarkdown, "Evolving Document Studio") {
+		t.Fatalf("expected Evolving Document Studio section in reply, got %q", asstResp.ReplyMarkdown)
+	}
 }

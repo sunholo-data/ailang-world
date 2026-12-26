@@ -4939,15 +4939,6 @@
       const actionsWrap = document.createElement('div');
       actionsWrap.className = 'os-active-actions';
 
-      const evolveBtn = document.createElement('button');
-      evolveBtn.type = 'button';
-      evolveBtn.id = 'apps-active-evolve';
-      evolveBtn.className = 'os-icon-action';
-      evolveBtn.setAttribute('data-apps-evolve', '1');
-      evolveBtn.title = 'Personalise app & view evolution history';
-      evolveBtn.setAttribute('aria-label', 'Personalise app and view evolution history');
-      evolveBtn.textContent = '✦';
-
       const fsBtn = document.createElement('button');
       fsBtn.type = 'button';
       fsBtn.id = 'apps-active-fullscreen';
@@ -4958,7 +4949,6 @@
       fsBtn.setAttribute('aria-label', appFullScreen ? 'Exit full screen' : 'Full screen');
       fsBtn.textContent = appFullScreen ? '⤢' : '⛶';
 
-      actionsWrap.appendChild(evolveBtn);
       actionsWrap.appendChild(fsBtn);
 
       bar.appendChild(backBtn);
@@ -8951,15 +8941,6 @@
     }
     const n = e.target.closest('#tl .node');
     if (n) return open(n.dataset.id);
-    const aev = e.target.closest('[data-apps-evolve]');
-    if (aev) {
-      e.stopPropagation();
-      const def = builtinAppBySlug(activeBuiltinApp);
-      if (def && window.WorldAppEvolution?._instance?.open) {
-        window.WorldAppEvolution._instance.open(def.slug, def.title);
-      }
-      return;
-    }
     const afs = e.target.closest('[data-apps-fullscreen]');
     if (afs) {
       e.stopPropagation();

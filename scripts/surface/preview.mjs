@@ -32,7 +32,6 @@ const SCRIPT_PARTS = [
   'ui-feedback.js',
   'docparse-workbench.js',
   'files-workbench.js',
-  'app-evolution.js',
   'agentq-workbench.js',
   'assistant-workbench.js',
 ];
@@ -52,7 +51,6 @@ const STYLE_PARTS = [
   'ui-feedback.css',
   'docparse-workbench.css',
   'files-workbench.css',
-  'app-evolution.css',
   'agentq-workbench.css',
   'assistant-workbench.css',
 ];

@@ -470,3 +470,172 @@ func (d *Daemon) handleSurfaceAppEvolutionPost(w http.ResponseWriter, r *http.Re
 		EpisodePrompt: prompt,
 	})
 }
+
+func appEvolutionDisplayName(slug string) string {
+	switch slug {
+	case "files":
+		return "Document Studio"
+	case "docparse":
+		return "Docparse"
+	case "agentq":
+		return "Agent Session Search"
+	case "assistant":
+		return "World Assistant"
+	default:
+		return slug
+	}
+}
+
+// enrichAssistantAppEvolution folds active-app evolution history and 1-click
+// confined improvement episode launching directly into the AI Assistant so the
+// operator never needs a second drawer or extra top-bar buttons.
+func (d *Daemon) enrichAssistantAppEvolution(
+	ctx context.Context,
+	prompt string,
+	viewCtx *assistantViewContext,
+	snap AssistantSnapshot,
+	replyMD *string,
+	actions *[]AssistantAction,
+	cards *[]AssistantA2UICard,
+) {
+	if viewCtx == nil {
+		return
+	}
+	app := strings.ToLower(strings.TrimSpace(viewCtx.ActiveApp))
+	if app == "" || !appRunNameRe.MatchString(app) {
+		return
+	}
+	lower := strings.ToLower(strings.TrimSpace(prompt))
+
+	wantsHistory := promptMatchesAny(lower,
+		"history", "evolution", "commits", "changelog", "revisions", "what changed", "how has this app",
+	)
+	wantsEvolve := promptMatchesAny(lower,
+		"evolve", "personalise", "personalize", "improve", "fix", "change", "tweak", "add ", "remove ",
+		"make this app", "make it ", "instead of", "keeps ", "broken", "bug", "export", "layout", "theme", "button",
+	)
+	if !wantsHistory && !wantsEvolve {
+		return
+	}
+
+	files := appEvolutionSourceFiles(app)
+	commits := d.appEvolutionGitCommits(ctx, files, 8)
+	var notes []AppEvolutionNote
+	root := d.appEvolutionRoot()
+	if root != "" {
+		d.appRunsMu.Lock()
+		notes, _ = listAppEvolutionNotesLocked(root, app, 12)
+		d.appRunsMu.Unlock()
+	}
+
+	var safeRefs []string
+	for _, rawRef := range viewCtx.AppRunRefs {
+		ref := strings.TrimSpace(rawRef)
+		if _, _, _, ok := parseAppRunRef(ref); ok {
+			safeRefs = append(safeRefs, ref)
+		}
+	}
+	var ctxJSON string
+	if len(viewCtx.AppState) > 0 {
+		if raw, err := json.MarshalIndent(viewCtx.AppState, "", "  "); err == nil && EvolutionContextSizeOk(len(raw)) {
+			ctxJSON = string(raw)
+		}
+	}
+
+	appTitle := appEvolutionDisplayName(app)
+	var recordedID string
+	if wantsEvolve && root != "" && EvolutionNoteSizeOk(len(strings.TrimSpace(prompt))) {
+		if id, err := newAppEvolutionID(d.approveNow()); err == nil {
+			rec := AppEvolutionNote{
+				Schema:      AppEvolutionNoteSchema,
+				ID:          id,
+				App:         app,
+				Status:      "noted",
+				Note:        strings.TrimSpace(prompt),
+				CreatedAt:   time.Unix(d.approveNow(), 0).UTC().Format(time.RFC3339),
+				RunRefs:     safeRefs,
+				ContextJSON: ctxJSON,
+			}
+			d.appRunsMu.Lock()
+			if writeAppEvolutionNoteAtomic(filepath.Join(root, app), rec) == nil {
+				recordedID = id
+				notes = append([]AppEvolutionNote{rec}, notes...)
+			}
+			d.appRunsMu.Unlock()
+		}
+	}
+
+	var extraMD strings.Builder
+	if wantsEvolve {
+		targetPreset, hasAllowance := pickWorldAppPreset(snap.Presets)
+		desc := fmt.Sprintf("Runs a confined %s episode targeting %s (%d source files + live state)", targetPreset, appTitle, len(files))
+		if hasAllowance {
+			desc += " · Active standing allowance"
+		} else {
+			desc += " · Standing allowance or Passkey review required"
+		}
+		episodePrompt := buildAppEvolutionEpisodePrompt(app, prompt, files, safeRefs, ctxJSON)
+		evolveAction := AssistantAction{
+			Kind:        "episode_launch",
+			Label:       fmt.Sprintf("Evolve %s (%s)", appTitle, targetPreset),
+			Description: desc,
+			HowTo:       fmt.Sprintf("Click Launch to run a confined episode evolving %s with full git provenance", appTitle),
+			Preset:      targetPreset,
+			Task:        episodePrompt,
+		}
+		*actions = append([]AssistantAction{evolveAction}, *actions...)
+
+		fmt.Fprintf(&extraMD, "\n\n#### Evolving %s\n", appTitle)
+		if recordedID != "" {
+			fmt.Fprintf(&extraMD, "Logged your personalisation request (`%s`) in **%s**'s evolution history and prepared a confined improvement episode targeting:\n", recordedID, appTitle)
+		} else {
+			fmt.Fprintf(&extraMD, "Prepared a confined improvement episode for **%s** targeting:\n", appTitle)
+		}
+		for _, f := range files {
+			fmt.Fprintf(&extraMD, "- `%s`\n", f)
+		}
+		if len(safeRefs) > 0 {
+			fmt.Fprintf(&extraMD, "- Attached `app-run:` evidence: `%s`\n", strings.Join(safeRefs, "`, `"))
+		}
+	}
+
+	if wantsHistory || len(commits) > 0 || len(notes) > 0 {
+		var rows [][]string
+		for i, c := range commits {
+			if i >= 6 {
+				break
+			}
+			rows = append(rows, []string{c.ShortSHA, "commit", c.Subject})
+		}
+		for i, n := range notes {
+			if i >= 4 {
+				break
+			}
+			rows = append(rows, []string{n.Status, "note", assistantTruncateRunes(n.Note, 84)})
+		}
+		card := AssistantA2UICard{
+			Title:    appTitle + " Evolution",
+			Subtitle: fmt.Sprintf("%d source files · %d commits · %d notes", len(files), len(commits), len(notes)),
+			Badge:    app,
+			KPIs: []AssistantA2UIKPI{
+				{Label: "Commits", Value: strconv.Itoa(len(commits)), Tone: "ok"},
+				{Label: "Notes", Value: strconv.Itoa(len(notes)), Tone: "neutral"},
+				{Label: "Source files", Value: strconv.Itoa(len(files)), Tone: "neutral"},
+			},
+		}
+		if len(rows) > 0 {
+			card.Table = &AssistantA2UITable{
+				Columns: []string{"Ref", "Kind", "Summary"},
+				Rows:    rows,
+			}
+		}
+		*cards = append([]AssistantA2UICard{card}, *cards...)
+		if wantsHistory {
+			fmt.Fprintf(&extraMD, "\n\n#### %s Evolution History\n- **%d** git commits touching `%s` source files, **%d** recorded personalisation notes.\n", appTitle, len(commits), app, len(notes))
+		}
+	}
+
+	if extraMD.Len() > 0 {
+		*replyMD = strings.TrimSpace(*replyMD) + extraMD.String()
+	}
+}
