@@ -15,6 +15,7 @@
   const ALLOWANCES_JSON_URL = '/surface/allowances.json';
   const UI_FEEDBACK_JSON_URL = '/surface/ui-feedback.json?status=open';
   const APP_EVOLUTION_JSON_URL = '/surface/app-evolution.json';
+  const HEALTH_JSON_URL = '/v1/health';
   const EPISODE_LAUNCH_URL = '/surface/episode-launch';
 
   const MAX_HISTORY_TURNS = 10;
@@ -1104,6 +1105,7 @@
         stale_allowances: 0,
         open_ui_notes: 0,
       },
+      activeSessions: new Set(),
       turns: initialTurns,
       get messages() { return this.turns; },
       set messages(v) { this.turns = Array.isArray(v) ? v : []; },
@@ -1793,8 +1795,84 @@
         || '';
     };
 
+    const matchingActiveEpisode = (preset) => {
+      const p = String(preset || '').trim().toLowerCase();
+      if (!p || !state.activeSessions || state.activeSessions.size === 0) return '';
+      const prefix = p + '-';
+      for (const ep of state.activeSessions) {
+        const low = String(ep || '').toLowerCase();
+        if (low === p || low.startsWith(prefix)) return ep;
+      }
+      return '';
+    };
+
+    let episodePollTimer = null;
+    const stopEpisodePoll = () => {
+      if (episodePollTimer !== null && typeof win.clearInterval === 'function') {
+        win.clearInterval(episodePollTimer);
+      }
+      episodePollTimer = null;
+    };
+
+    const hasTrackedWorkingEpisodes = () => {
+      for (const t of state.turns) {
+        if (!t || !Array.isArray(t.actions)) continue;
+        for (const a of t.actions) {
+          if (a && a.kind === 'episode_launch' && (a.launchState === 'working' || a.launchState === 'launching')) {
+            return true;
+          }
+        }
+      }
+      return state.activeSessions && state.activeSessions.size > 0;
+    };
+
+    const ensureEpisodePoll = () => {
+      if (episodePollTimer !== null || typeof win.setInterval !== 'function') return;
+      episodePollTimer = win.setInterval(() => {
+        if (!hasTrackedWorkingEpisodes()) {
+          stopEpisodePoll();
+          return;
+        }
+        loadHealth();
+      }, 5000);
+    };
+
+    const reconcileEpisodeActionStates = () => {
+      let changed = false;
+      const now = Date.now();
+      for (const t of state.turns) {
+        if (!t || !Array.isArray(t.actions)) continue;
+        for (const a of t.actions) {
+          if (!a || a.kind !== 'episode_launch') continue;
+          const ep = String(a.launchedEpisode || '').trim();
+          if (ep && state.activeSessions.has(ep)) {
+            if (a.launchState !== 'working') {
+              a.launchState = 'working';
+              changed = true;
+            }
+          } else if (a.launchState === 'working' && ep) {
+            const age = now - Number(a.launchedAt || 0);
+            if (age > 15000) {
+              a.launchState = 'finished';
+              changed = true;
+            }
+          }
+        }
+      }
+      if (changed) {
+        writeStoredMessages(state.turns);
+      }
+      if (hasTrackedWorkingEpisodes()) {
+        ensureEpisodePoll();
+      } else {
+        stopEpisodePoll();
+      }
+      return changed;
+    };
+
     const executeEpisodeLaunch = async (action, cardBtn, statusEl, extraHost, chosenAgent) => {
       cardBtn.disabled = true;
+      action.launchState = 'launching';
       statusEl.textContent = 'Launching…';
       statusEl.className = 'asw-action-status';
       extraHost.textContent = '';
@@ -1811,15 +1889,19 @@
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
-          const label = data.episode || data.preset || action.preset;
-          statusEl.textContent = 'Launched ' + label + ' ✓';
-          statusEl.className = 'asw-action-status is-ok';
-          const headsLink = el('a', 'asw-inline-link', 'Open #heads');
-          headsLink.href = '#heads';
-          extraHost.append(headsLink);
+          const epId = String(data.episode || '').trim();
+          action.launchState = 'working';
+          action.launchedEpisode = epId || String(data.preset || action.preset || '');
+          action.launchedAt = Date.now();
+          if (agent) action.agent = agent;
+          if (epId) state.activeSessions.add(epId);
+          writeStoredMessages(state.turns);
+          renderThread();
+          ensureEpisodePoll();
           loadHealth();
           return;
         }
+        action.launchState = '';
         const approvalUrl = safeActionHref(data && data.approval_url);
         const errClass = data && data.error && data.error.class ? String(data.error.class) : '';
         const errMsg = (data && data.error && data.error.message) || data.reason || ('HTTP ' + res.status);
@@ -1848,6 +1930,7 @@
         }
         cardBtn.disabled = false;
       } catch (err) {
+        action.launchState = '';
         statusEl.textContent = 'Failed: ' + (err && err.message ? err.message : 'network error');
         statusEl.className = 'asw-action-status is-err';
         cardBtn.disabled = false;
@@ -1924,19 +2007,43 @@
         btn.addEventListener('click', () => executeScheduleAction(action, btn, statusEl));
         controls.append(btn, statusEl);
       } else if (action.kind === 'episode_launch') {
-        const agentSel = el('select', 'asw-launch-agent-select');
-        agentSel.setAttribute('aria-label', 'Episode agent');
-        agentSel.title = 'Agent that will run this confined episode';
-        for (const opt of LAUNCH_AGENT_OPTIONS) {
-          const o = el('option', '', opt.label);
-          o.value = opt.value;
-          agentSel.append(o);
+        const liveMatch = matchingActiveEpisode(action.preset);
+        const isWorking = action.launchState === 'working' || (action.launchState !== 'finished' && Boolean(liveMatch));
+        const isFinished = action.launchState === 'finished' && !liveMatch;
+        const epLabel = action.launchedEpisode || liveMatch || '';
+
+        if (isWorking) {
+          statusEl.textContent = '● Working · ' + (epLabel || action.preset);
+          statusEl.className = 'asw-action-status is-ok';
+          const headsLink = el('a', 'asw-inline-link', 'Watch in #heads');
+          headsLink.href = '#heads';
+          extraHost.append(headsLink);
+          controls.append(statusEl, extraHost);
+        } else {
+          const agentSel = el('select', 'asw-launch-agent-select');
+          agentSel.setAttribute('aria-label', 'Episode agent');
+          agentSel.title = 'Agent that will run this confined episode';
+          for (const opt of LAUNCH_AGENT_OPTIONS) {
+            const o = el('option', '', opt.label);
+            o.value = opt.value;
+            agentSel.append(o);
+          }
+          agentSel.value = defaultLaunchAgentFor(action, turnEngine);
+          const btn = el('button', 'asw-action-btn', isFinished ? 'Run again' : 'Launch');
+          btn.type = 'button';
+          btn.disabled = action.launchState === 'launching';
+          if (action.launchState === 'launching') {
+            statusEl.textContent = 'Launching…';
+          } else if (isFinished) {
+            statusEl.textContent = '✓ Finished · ' + (epLabel || action.preset);
+            statusEl.className = 'asw-action-status is-ok';
+            const headsLink = el('a', 'asw-inline-link', 'Review in #heads');
+            headsLink.href = '#heads';
+            extraHost.append(headsLink);
+          }
+          btn.addEventListener('click', () => executeEpisodeLaunch(action, btn, statusEl, extraHost, agentSel.value));
+          controls.append(agentSel, btn, statusEl, extraHost);
         }
-        agentSel.value = defaultLaunchAgentFor(action, turnEngine);
-        const btn = el('button', 'asw-action-btn', 'Launch');
-        btn.type = 'button';
-        btn.addEventListener('click', () => executeEpisodeLaunch(action, btn, statusEl, extraHost, agentSel.value));
-        controls.append(agentSel, btn, statusEl, extraHost);
       } else if (action.kind === 'cli_inspect') {
         const btn = el('button', 'asw-action-btn', 'Run check');
         btn.type = 'button';
@@ -2106,16 +2213,36 @@
     const loadHealth = async () => {
       state.healthLoaded = true;
       try {
-        const [schedRes, alwRes, fbRes] = await Promise.all([
+        const [schedRes, alwRes, fbRes, healthRes] = await Promise.all([
           win.fetch(SCHEDULES_JSON_URL, { credentials: 'omit', cache: 'no-store' }),
           win.fetch(ALLOWANCES_JSON_URL, { credentials: 'omit', cache: 'no-store' }),
           win.fetch(UI_FEEDBACK_JSON_URL, { credentials: 'omit', cache: 'no-store' }),
+          win.fetch(HEALTH_JSON_URL, { credentials: 'omit', cache: 'no-store' }).catch(() => null),
         ]);
         const schedDoc = schedRes && schedRes.ok ? await schedRes.json().catch(() => null) : null;
         const alwDoc = alwRes && alwRes.ok ? await alwRes.json().catch(() => null) : null;
         const fbDoc = fbRes && fbRes.ok ? await fbRes.json().catch(() => null) : null;
-        state.health = summarizeHealthFromEndpoints(schedDoc, alwDoc, fbDoc);
+        const healthDoc = healthRes && healthRes.ok ? await healthRes.json().catch(() => null) : null;
+        const nextHealth = summarizeHealthFromEndpoints(schedDoc, alwDoc, fbDoc);
+        const prevActive = Array.from(state.activeSessions || []).sort().join(',');
+        const nextActiveSet = new Set();
+        const sessions = healthDoc && healthDoc.active && Array.isArray(healthDoc.active.sessions)
+          ? healthDoc.active.sessions
+          : [];
+        for (const s of sessions) {
+          if (s && s.episode) nextActiveSet.add(String(s.episode));
+        }
+        state.activeSessions = nextActiveSet;
+        if (nextActiveSet.size > nextHealth.active_episodes) {
+          nextHealth.active_episodes = nextActiveSet.size;
+        }
+        state.health = nextHealth;
         renderHealthStrip();
+        const nextActive = Array.from(nextActiveSet).sort().join(',');
+        const reconciled = reconcileEpisodeActionStates();
+        if (reconciled || prevActive !== nextActive) {
+          renderThread();
+        }
       } catch (_) {
         // Keep last known health strip on transient read errors.
       }
