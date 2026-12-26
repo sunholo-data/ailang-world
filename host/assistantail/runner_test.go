@@ -50,6 +50,8 @@ func TestEvaluateProposalsLiveAILANG(t *testing.T) {
 		AppTitle:    "Document Studio",
 		SourceFiles: []string{"apps/files/app.json", "host/surfacepage/app/files-workbench.js"},
 		AppRunRefs:  []string{"app-run:files/run-123"},
+		Commits:     []CommitSummary{{ShortSHA: "3ea4f57e", Subject: "feat(assistant,ailang): live AILANG policy"}},
+		Notes:       []NoteSummary{{Status: "noted", Note: "Use cleaner icons"}},
 		UserPrompt:  "can we simplify the ui to icons?",
 	}
 
@@ -76,7 +78,29 @@ func TestEvaluateProposalsLiveAILANG(t *testing.T) {
 	if !res.RecordEvolution || res.EvolutionApp != "files" {
 		t.Fatalf("expected RecordEvolution=true for files, got %v / %q", res.RecordEvolution, res.EvolutionApp)
 	}
+	if len(res.A2UICards) != 1 || !strings.Contains(string(res.A2UICards[0]), `"Document Studio Evolution"`) {
+		t.Fatalf("expected AILANG-built Evolution A2UI card, got %+v", res.A2UICards)
+	}
 	if len(res.Rejected) != 3 {
 		t.Fatalf("expected 3 rejected proposals, got %d (%+v)", len(res.Rejected), res.Rejected)
+	}
+
+	// Verify AILANG A2UI card sanitization normalizes invalid tones/statuses and drops empty cards.
+	cardEnv := Envelope{
+		A2UICards: []json.RawMessage{
+			json.RawMessage(`{"title":"Live Health","kpis":[{"label":"Episodes","value":"2","tone":"BOGUS"}],"checklist":[{"label":"Allowance","status":"INVALID"}]}`),
+			json.RawMessage(`{}`),
+		},
+	}
+	cardRes, err := EvaluateProposals(ctx, bin, cardEnv)
+	if err != nil {
+		t.Fatalf("EvaluateProposals a2ui cards failed: %v", err)
+	}
+	if len(cardRes.A2UICards) != 1 {
+		t.Fatalf("expected 1 sanitized A2UI card, got %d", len(cardRes.A2UICards))
+	}
+	gotCard := string(cardRes.A2UICards[0])
+	if !strings.Contains(gotCard, `"tone":"neutral"`) || !strings.Contains(gotCard, `"status":"pending"`) {
+		t.Fatalf("expected AILANG to normalize tone/status, got %s", gotCard)
 	}
 }

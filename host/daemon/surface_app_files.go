@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sunholo-data/ailang-world/host/surfacefollow"
+	"github.com/sunholo-data/ailang-world/host/worldappail"
 )
 
 const (
@@ -691,9 +692,33 @@ func (d *Daemon) handleSurfaceFilesRun(w http.ResponseWriter, r *http.Request, o
 	}
 	createdAt := time.Unix(nowUnix, 0).UTC().Format(time.RFC3339)
 
+	// Decide export routing via live-executed apps/files/app.ail when a pinned AILANG binary
+	// is available (falling back to the drift-bound mirror only when no binary is configured).
+	needsDocparse := FilesExportNeedsDocparse(targetExt)
+	if action == "export" {
+		if bin := d.resolveAssistantAilangBin(); bin != "" {
+			if planResp, planErr := worldappail.Run(r.Context(), bin, d.appsDir, worldappail.Request{
+				App:    "files",
+				Action: "export_plan",
+				Params: map[string]any{
+					"filename":      req.Filename,
+					"export_ext":    targetExt,
+					"content_bytes": len(req.Content),
+					"chain_depth":   len(parentTrail),
+				},
+			}); planErr == nil {
+				if !planResp.OK {
+					writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", planResp.Error)
+					return
+				}
+				needsDocparse = planResp.Chain != nil && planResp.Chain.NextApp == "docparse"
+			}
+		}
+	}
+
 	// Decide the saved source filename (direct format for save, or .md intermediate before docparse convert).
 	sourceExt := targetExt
-	if action == "export" && FilesExportNeedsDocparse(targetExt) {
+	if action == "export" && needsDocparse {
 		// Keep .json intact for CAD/BIM specs, otherwise author as .md for docparse convert.
 		if targetExt == ".dxf" || targetExt == ".ifc" {
 			sourceExt = ".json"
@@ -739,7 +764,7 @@ func (d *Daemon) handleSurfaceFilesRun(w http.ResponseWriter, r *http.Request, o
 	}
 
 	// If exporting to an Office/HTML/Quarto/CAD/BIM target, chain into docparse --convert!
-	if action == "export" && FilesExportNeedsDocparse(targetExt) {
+	if action == "export" && needsDocparse {
 		dpRunID, idErr := newAppRunID(d.approveNow())
 		if idErr != nil {
 			d.approvalInternal(w, r, idErr)

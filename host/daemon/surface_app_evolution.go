@@ -84,6 +84,7 @@ func appEvolutionSourceFiles(app string) []string {
 	case "files":
 		return []string{
 			"apps/files/app.json",
+			"apps/files/app.ail",
 			"design_docs/sketches/filesstudio.ail",
 			"host/daemon/surface_app_files.go",
 			"host/daemon/surface_app_files_law.go",
@@ -516,9 +517,12 @@ func (d *Daemon) formatActiveAppPromptContext(ctx context.Context, viewCtx *assi
 }
 
 // buildAssistantPolicyEnvelope prepares the JSON envelope evaluated by live
-// AILANG module host/assistantail/policy.ail.
+// AILANG module host/assistantail/policy.ail (including commits & notes so
+// AILANG builds the Evolution A2UI card directly).
 func (d *Daemon) buildAssistantPolicyEnvelope(
+	ctx context.Context,
 	proposals []json.RawMessage,
+	a2uiCards []json.RawMessage,
 	snap AssistantSnapshot,
 	viewCtx *assistantViewContext,
 	userPrompt string,
@@ -539,6 +543,7 @@ func (d *Daemon) buildAssistantPolicyEnvelope(
 	}
 	env := assistantail.Envelope{
 		Proposals:  proposals,
+		A2UICards:  a2uiCards,
 		Presets:    presets,
 		Schedules:  schedules,
 		UserPrompt: strings.TrimSpace(userPrompt),
@@ -546,13 +551,31 @@ func (d *Daemon) buildAssistantPolicyEnvelope(
 	if viewCtx != nil {
 		app := strings.ToLower(strings.TrimSpace(viewCtx.ActiveApp))
 		if app != "" && appRunNameRe.MatchString(app) {
+			files := appEvolutionSourceFiles(app)
 			env.ActiveApp = app
 			env.AppTitle = appEvolutionDisplayName(app)
-			env.SourceFiles = appEvolutionSourceFiles(app)
+			env.SourceFiles = files
 			for _, rawRef := range viewCtx.AppRunRefs {
 				ref := strings.TrimSpace(rawRef)
 				if _, _, _, ok := parseAppRunRef(ref); ok {
 					env.AppRunRefs = append(env.AppRunRefs, ref)
+				}
+			}
+			for _, c := range d.appEvolutionGitCommits(ctx, files, 8) {
+				env.Commits = append(env.Commits, assistantail.CommitSummary{
+					ShortSHA: c.ShortSHA,
+					Subject:  c.Subject,
+				})
+			}
+			if root := d.appEvolutionRoot(); root != "" {
+				d.appRunsMu.Lock()
+				notes, _ := listAppEvolutionNotesLocked(root, app, 8)
+				d.appRunsMu.Unlock()
+				for _, n := range notes {
+					env.Notes = append(env.Notes, assistantail.NoteSummary{
+						Status: n.Status,
+						Note:   n.Note,
+					})
 				}
 			}
 		}
@@ -560,20 +583,17 @@ func (d *Daemon) buildAssistantPolicyEnvelope(
 	return env
 }
 
-// recordAssistantEvolutionFromAILANG persists an app-evolution note and returns
-// an Evolution A2UI card when live AILANG policy (assistantail/policy.ail) approves
-// an AI-proposed episode_launch targeting the active app.
-func (d *Daemon) recordAssistantEvolutionFromAILANG(
-	ctx context.Context,
-	app, prompt string,
-	viewCtx *assistantViewContext,
-) *AssistantA2UICard {
+// persistAssistantEvolutionNote is the thin filesystem boundary called when
+// live AILANG policy (assistantail/policy.ail) sets record_evolution=true.
+func (d *Daemon) persistAssistantEvolutionNote(app, prompt string, viewCtx *assistantViewContext) {
 	cleanApp := strings.ToLower(strings.TrimSpace(app))
 	if cleanApp == "" || !appRunNameRe.MatchString(cleanApp) {
-		return nil
+		return
 	}
-	files := appEvolutionSourceFiles(cleanApp)
-	commits := d.appEvolutionGitCommits(ctx, files, 8)
+	root := d.appEvolutionRoot()
+	if root == "" || !EvolutionNoteSizeOk(len(strings.TrimSpace(prompt))) {
+		return
+	}
 	var safeRefs []string
 	var ctxJSON string
 	if viewCtx != nil {
@@ -589,61 +609,21 @@ func (d *Daemon) recordAssistantEvolutionFromAILANG(
 			}
 		}
 	}
-	var notes []AppEvolutionNote
-	root := d.appEvolutionRoot()
-	if root != "" {
-		d.appRunsMu.Lock()
-		notes, _ = listAppEvolutionNotesLocked(root, cleanApp, 12)
-		if EvolutionNoteSizeOk(len(strings.TrimSpace(prompt))) {
-			if id, err := newAppEvolutionID(d.approveNow()); err == nil {
-				rec := AppEvolutionNote{
-					Schema:      AppEvolutionNoteSchema,
-					ID:          id,
-					App:         cleanApp,
-					Status:      "noted",
-					Note:        strings.TrimSpace(prompt),
-					CreatedAt:   time.Unix(d.approveNow(), 0).UTC().Format(time.RFC3339),
-					RunRefs:     safeRefs,
-					ContextJSON: ctxJSON,
-				}
-				if writeAppEvolutionNoteAtomic(filepath.Join(root, cleanApp), rec) == nil {
-					notes = append([]AppEvolutionNote{rec}, notes...)
-				}
-			}
+	d.appRunsMu.Lock()
+	defer d.appRunsMu.Unlock()
+	if id, err := newAppEvolutionID(d.approveNow()); err == nil {
+		rec := AppEvolutionNote{
+			Schema:      AppEvolutionNoteSchema,
+			ID:          id,
+			App:         cleanApp,
+			Status:      "noted",
+			Note:        strings.TrimSpace(prompt),
+			CreatedAt:   time.Unix(d.approveNow(), 0).UTC().Format(time.RFC3339),
+			RunRefs:     safeRefs,
+			ContextJSON: ctxJSON,
 		}
-		d.appRunsMu.Unlock()
+		_ = writeAppEvolutionNoteAtomic(filepath.Join(root, cleanApp), rec)
 	}
-	appTitle := appEvolutionDisplayName(cleanApp)
-	var rows [][]string
-	for i, c := range commits {
-		if i >= 6 {
-			break
-		}
-		rows = append(rows, []string{c.ShortSHA, "commit", c.Subject})
-	}
-	for i, n := range notes {
-		if i >= 4 {
-			break
-		}
-		rows = append(rows, []string{n.Status, "note", assistantTruncateRunes(n.Note, 84)})
-	}
-	card := AssistantA2UICard{
-		Title:    appTitle + " Evolution",
-		Subtitle: fmt.Sprintf("%d source files · %d commits · %d notes", len(files), len(commits), len(notes)),
-		Badge:    cleanApp,
-		KPIs: []AssistantA2UIKPI{
-			{Label: "Commits", Value: strconv.Itoa(len(commits)), Tone: "ok"},
-			{Label: "Notes", Value: strconv.Itoa(len(notes)), Tone: "neutral"},
-			{Label: "Source files", Value: strconv.Itoa(len(files)), Tone: "neutral"},
-		},
-	}
-	if len(rows) > 0 {
-		card.Table = &AssistantA2UITable{
-			Columns: []string{"Ref", "Kind", "Summary"},
-			Rows:    rows,
-		}
-	}
-	return &card
 }
 
 // enrichAssistantAppEvolution is the deterministic No-LLM ("instant" engine)

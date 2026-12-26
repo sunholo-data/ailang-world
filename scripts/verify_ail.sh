@@ -175,12 +175,14 @@ ROOTS=(
   ".|world"
   "packages/se-tools|se_tools"
   "host|assistantail"
+  "apps|files"
 )
 
 # Exact Leg-1 module manifest (identity allowlist, NOT a count). An intentional module
 # add/remove is a ONE-LINE edit here, in the SAME commit. Repo-relative paths, matching
 # the sweep's $mod key.
 LEG1_MODULES=(
+  apps/files/app.ail
   design_docs/sketches/appevolution.ail
   design_docs/sketches/appmanifest.ail
   design_docs/sketches/appregistry.ail
@@ -428,7 +430,11 @@ REQUIRED_VERIFIED = {
     "host/assistantail/policy.ail": {
         "actionKindAllowed", "cliCommandAllowed", "actionTaskBoundsOk",
         "actionLabelBoundsOk", "actionProposalCap", "safeSurfaceUrl",
-        "safeHashTarget"},
+        "safeHashTarget", "a2uiToneAllowed", "a2uiCheckStatusAllowed",
+        "a2uiCardCap"},
+    "apps/files/app.ail": {
+        "filesExportExtAllowed", "filesExportChainsDocparse",
+        "filesContentBytesOk", "filesChainDepthOk", "filesActionAllowed"},
     "design_docs/sketches/filesstudio.ail": {
         "formatMode", "exportTargetOk", "exportNeedsDocparse", "defaultExportExt",
         "contentSizeOk", "runRefShapeOk", "chainDepthOk", "filesActionOk"},
@@ -995,7 +1001,8 @@ import json, sys
 
 rows = {"actionKindAllowed": 9, "cliCommandAllowed": 9, "actionTaskBoundsOk": 5,
         "actionLabelBoundsOk": 5, "actionProposalCap": 5, "safeSurfaceUrl": 7,
-        "safeHashTarget": 6}
+        "safeHashTarget": 6, "a2uiToneAllowed": 6, "a2uiCheckStatusAllowed": 6,
+        "a2uiCardCap": 5}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:
@@ -1010,6 +1017,35 @@ if passed != required or unexpected or len(tests) != len(required) or result.get
              f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
              f"failed_tests={result.get('failed_tests')}")
 print(f"   ✓ all {len(required)} assistantail/policy named tests pass")
+PY
+
+# ── Leg 2p — the live-executed Document Studio app's named inline tests ─
+echo "── Leg 2p: apps/files/app named inline tests"
+( cd apps && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json files/app.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on files/app.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"filesExportExtAllowed": 12, "filesExportChainsDocparse": 10,
+        "filesContentBytesOk": 5, "filesChainDepthOk": 5, "filesActionAllowed": 6}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ apps/files/app test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ apps/files/app test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} apps/files/app named tests pass")
 PY
 
 # ── Leg 2 — named inline tests (directory mode, V18/V22) ──────────────────────

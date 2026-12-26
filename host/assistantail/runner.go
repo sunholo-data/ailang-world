@@ -38,15 +38,30 @@ type ScheduleSummary struct {
 	Paused bool   `json:"paused"`
 }
 
+// CommitSummary is one recent git commit passed to AILANG for Evolution A2UI cards.
+type CommitSummary struct {
+	ShortSHA string `json:"short_sha"`
+	Subject  string `json:"subject"`
+}
+
+// NoteSummary is one persisted evolution note passed to AILANG for Evolution A2UI cards.
+type NoteSummary struct {
+	Status string `json:"status"`
+	Note   string `json:"note"`
+}
+
 // Envelope is the JSON input passed into assistantail/policy.ail.
 type Envelope struct {
 	Proposals   []json.RawMessage `json:"proposals"`
+	A2UICards   []json.RawMessage `json:"a2ui_cards,omitempty"`
 	Presets     []PresetSummary   `json:"presets"`
 	Schedules   []ScheduleSummary `json:"schedules"`
 	ActiveApp   string            `json:"active_app,omitempty"`
 	AppTitle    string            `json:"app_title,omitempty"`
 	SourceFiles []string          `json:"source_files,omitempty"`
 	AppRunRefs  []string          `json:"app_run_refs,omitempty"`
+	Commits     []CommitSummary   `json:"commits,omitempty"`
+	Notes       []NoteSummary     `json:"notes,omitempty"`
 	UserPrompt  string            `json:"user_prompt,omitempty"`
 }
 
@@ -75,19 +90,21 @@ type Result struct {
 	OK              bool               `json:"ok"`
 	Error           string             `json:"error,omitempty"`
 	Actions         []ValidatedAction  `json:"actions"`
+	A2UICards       []json.RawMessage  `json:"a2ui_cards"`
 	RecordEvolution bool               `json:"record_evolution"`
 	EvolutionApp    string             `json:"evolution_app"`
 	Rejected        []RejectedProposal `json:"rejected"`
 }
 
 // EvaluateProposals runs assistantail/policy.ail via the pinned `ailang` binary
-// (`--caps IO` only, isolated temp module dir) and returns the validated actions.
+// (`--caps IO` only, isolated temp module dir) and returns the validated actions
+// and A2UI cards.
 func EvaluateProposals(ctx context.Context, ailangBin string, env Envelope) (Result, error) {
 	bin := strings.TrimSpace(ailangBin)
 	if bin == "" {
 		return Result{}, errors.New("assistantail: ailang binary path is empty")
 	}
-	if len(env.Proposals) == 0 {
+	if len(env.Proposals) == 0 && len(env.A2UICards) == 0 {
 		return Result{OK: true}, nil
 	}
 

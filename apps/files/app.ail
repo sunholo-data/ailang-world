@@ -1,0 +1,235 @@
+module files/app
+
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getObject, getStringArrayOrEmpty)
+import std/string (length as strLength, trim, toLower, endsWith, startsWith, contains)
+import std/list (length as listLength)
+import std/io (println)
+
+-- Document Studio (apps/files/app.ail) — Live-executed AILANG World App.
+-- Pure planning, format routing, AILANG Parse (docparse) chaining decisions,
+-- provenance bounds, and A2UI card generation executed directly by ailang-worldd
+-- via host/worldappail under --caps IO (zero FS/Net/Env capabilities).
+
+export func filesExportExtAllowed(ext: string) -> bool ! {}
+ensures {
+  result == (
+    ext == ".md" || ext == ".txt" || ext == ".json"
+    || ext == ".docx" || ext == ".pptx" || ext == ".xlsx"
+    || ext == ".html" || ext == ".odt" || ext == ".qmd"
+  )
+}
+tests [
+  (".md", true), (".txt", true), (".json", true),
+  (".docx", true), (".pptx", true), (".xlsx", true),
+  (".html", true), (".odt", true), (".qmd", true),
+  (".exe", false), (".sh", false), ("", false)
+]
+{
+  ext == ".md" || ext == ".txt" || ext == ".json"
+    || ext == ".docx" || ext == ".pptx" || ext == ".xlsx"
+    || ext == ".html" || ext == ".odt" || ext == ".qmd"
+}
+
+export func filesExportChainsDocparse(ext: string) -> bool ! {}
+ensures {
+  result == (
+    ext == ".docx" || ext == ".pptx" || ext == ".xlsx"
+    || ext == ".html" || ext == ".odt" || ext == ".qmd"
+  )
+}
+tests [
+  (".docx", true), (".pptx", true), (".xlsx", true),
+  (".html", true), (".odt", true), (".qmd", true),
+  (".md", false), (".txt", false), (".json", false), ("", false)
+]
+{
+  ext == ".docx" || ext == ".pptx" || ext == ".xlsx"
+    || ext == ".html" || ext == ".odt" || ext == ".qmd"
+}
+
+export func filesContentBytesOk(n: int) -> bool ! {}
+ensures { result == (n >= 0 && n <= 4194304) }
+tests [(-1, false), (0, true), (1024, true), (4194304, true), (4194305, false)]
+{ n >= 0 && n <= 4194304 }
+
+export func filesChainDepthOk(depth: int) -> bool ! {}
+ensures { result == (depth >= 0 && depth <= 8) }
+tests [(-1, false), (0, true), (1, true), (8, true), (9, false)]
+{ depth >= 0 && depth <= 8 }
+
+export func filesActionAllowed(action: string) -> bool ! {}
+ensures {
+  result == (action == "describe" || action == "open_plan" || action == "export_plan")
+}
+tests [
+  ("describe", true), ("open_plan", true), ("export_plan", true),
+  ("exec", false), ("delete", false), ("", false)
+]
+{
+  action == "describe" || action == "open_plan" || action == "export_plan"
+}
+
+func strOr(j: Json, key: string, fallback: string) -> string ! {} {
+  match getString(j, key) {
+    Some(s) => trim(s),
+    None => fallback
+  }
+}
+
+func intOr(j: Json, key: string, fallback: int) -> int ! {} {
+  match getInt(j, key) {
+    Some(n) => n,
+    None => fallback
+  }
+}
+
+func needsDocparseOpen(nameLower: string) -> bool ! {} {
+  endsWith(nameLower, ".docx") || endsWith(nameLower, ".pptx") || endsWith(nameLower, ".xlsx")
+    || endsWith(nameLower, ".pdf") || endsWith(nameLower, ".odt") || endsWith(nameLower, ".odp")
+    || endsWith(nameLower, ".ods") || endsWith(nameLower, ".epub") || endsWith(nameLower, ".html")
+    || endsWith(nameLower, ".htm") || endsWith(nameLower, ".ifc") || endsWith(nameLower, ".dxf")
+}
+
+func openFormatLabel(nameLower: string) -> string ! {} {
+  if endsWith(nameLower, ".docx") then "Word (.docx)"
+  else if endsWith(nameLower, ".pptx") then "PowerPoint (.pptx)"
+  else if endsWith(nameLower, ".xlsx") then "Excel (.xlsx)"
+  else if endsWith(nameLower, ".pdf") then "PDF (.pdf)"
+  else if endsWith(nameLower, ".epub") then "EPUB (.epub)"
+  else if endsWith(nameLower, ".odt") || endsWith(nameLower, ".odp") || endsWith(nameLower, ".ods") then "OpenDocument"
+  else if endsWith(nameLower, ".html") || endsWith(nameLower, ".htm") then "HTML"
+  else if endsWith(nameLower, ".md") || endsWith(nameLower, ".markdown") then "Markdown"
+  else "Direct text"
+}
+
+func handleDescribe() -> Json ! {} {
+  let card = jo([
+    kv("title", js("Document Studio (AILANG)")),
+    kv("subtitle", js("Live-executed World App powered by apps/files/app.ail + AILANG Parse")),
+    kv("badge", js("files/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Export formats")), kv("value", js("9")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Chained engine")), kv("value", js("docparse")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Max size")), kv("value", js("4 MiB")), kv("tone", js("neutral"))])
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("files")),
+    kv("action", js("describe")),
+    kv("plan", jo([
+      kv("runtime", js("ailang")),
+      kv("module", js("files/app")),
+      kv("chains_app", js("docparse"))
+    ])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("Document Studio runs its format routing, chaining policy, and provenance card generation live in `apps/files/app.ail`."))
+  ])
+}
+
+func handleOpenPlan(params: Json) -> Json ! {} {
+  let filename = strOr(params, "filename", "untitled.md");
+  let depth = intOr(params, "chain_depth", 0);
+  if !(filesChainDepthOk(depth)) then
+    jo([kv("ok", jb(false)), kv("error", js("chain_depth exceeds maximum allowed depth (8)"))])
+  else {
+    let low = toLower(filename);
+    let chainDocparse = needsDocparseOpen(low);
+    let fmt = openFormatLabel(low);
+    let viewMode = if chainDocparse then "split" else "split";
+    let pipeline = if chainDocparse then "docparse_chain" else "direct_text";
+    let chainObj = if chainDocparse then
+      jo([kv("next_app", js("docparse")), kv("mode", js("parse")), kv("filename", js(filename))])
+    else
+      jo([kv("next_app", js("")), kv("mode", js("direct")), kv("filename", js(filename))]);
+    let card = jo([
+      kv("title", js("Open Plan · ${filename}")),
+      kv("subtitle", js("${fmt} · ${pipeline}")),
+      kv("badge", js("files/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Format")), kv("value", js(fmt)), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Pipeline")), kv("value", js(if chainDocparse then "AILANG Parse" else "Direct")), kv("tone", js("ok"))]),
+        jo([kv("label", js("Chain depth")), kv("value", js("${show(depth)}")), kv("tone", js("neutral"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("files")),
+      kv("action", js("open_plan")),
+      kv("plan", jo([
+        kv("filename", js(filename)),
+        kv("format_label", js(fmt)),
+        kv("pipeline", js(pipeline)),
+        kv("needs_docparse", jb(chainDocparse)),
+        kv("view_mode", js(viewMode))
+      ])),
+      kv("chain", chainObj),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Opening **${filename}** (${fmt}) via `${pipeline}`."))
+    ])
+  }
+}
+
+func handleExportPlan(params: Json) -> Json ! {} {
+  let filename = strOr(params, "filename", "untitled.md");
+  let ext = toLower(strOr(params, "export_ext", ".md"));
+  let contentBytes = intOr(params, "content_bytes", 0);
+  let depth = intOr(params, "chain_depth", 0);
+  if !(filesExportExtAllowed(ext)) then
+    jo([kv("ok", jb(false)), kv("error", js("unsupported export extension: ${ext}"))])
+  else if !(filesContentBytesOk(contentBytes)) then
+    jo([kv("ok", jb(false)), kv("error", js("content size out of bounds (max 4 MiB)"))])
+  else if !(filesChainDepthOk(depth)) then
+    jo([kv("ok", jb(false)), kv("error", js("chain_depth exceeds maximum allowed depth (8)"))])
+  else {
+    let needsDocparse = filesExportChainsDocparse(ext);
+    let pipeline = if needsDocparse then "docparse_convert" else "direct_save";
+    let chainObj = if needsDocparse then
+      jo([kv("next_app", js("docparse")), kv("mode", js("convert")), kv("target_ext", js(ext))])
+    else
+      jo([kv("next_app", js("")), kv("mode", js("save")), kv("target_ext", js(ext))]);
+    let card = jo([
+      kv("title", js("Export Plan · ${filename} → ${ext}")),
+      kv("subtitle", js("${show(contentBytes)} bytes · ${pipeline}")),
+      kv("badge", js("files/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Target")), kv("value", js(ext)), kv("tone", js("ok"))]),
+        jo([kv("label", js("Engine")), kv("value", js(if needsDocparse then "docparse" else "direct")), kv("tone", js("ok"))]),
+        jo([kv("label", js("Size")), kv("value", js("${show(contentBytes)} B")), kv("tone", js("neutral"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("files")),
+      kv("action", js("export_plan")),
+      kv("plan", jo([
+        kv("filename", js(filename)),
+        kv("export_ext", js(ext)),
+        kv("needs_docparse", jb(needsDocparse)),
+        kv("pipeline", js(pipeline))
+      ])),
+      kv("chain", chainObj),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Exporting **${filename}** to `${ext}` via `${pipeline}`."))
+    ])
+  }
+}
+
+export func runApp(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(e) => encode(jo([kv("ok", jb(false)), kv("error", js(e))])),
+    Ok(req) => {
+      let action = strOr(req, "action", "describe");
+      let params = match getObject(req, "params") { Some(o) => o, None => jo([]) };
+      if !(filesActionAllowed(action)) then
+        encode(jo([kv("ok", jb(false)), kv("error", js("unsupported files app action: ${action}"))]))
+      else if action == "describe" then encode(handleDescribe())
+      else if action == "open_plan" then encode(handleOpenPlan(params))
+      else encode(handleExportPlan(params))
+    }
+  }
+}
+
+export func main(raw: string) -> () ! {IO} {
+  println(runApp(raw))
+}

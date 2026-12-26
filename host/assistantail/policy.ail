@@ -1,8 +1,8 @@
 module assistantail/policy
 
-import std/json (Json, decode, encode, jo, ja, kv, js, jb, getString, getBool, getArray, getStringArrayOrEmpty)
-import std/string (length as strLength, trim, startsWith, contains)
-import std/list (length as listLength, map, filter, take, foldl)
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getBool, getInt, getArray, getObject, getStringArrayOrEmpty)
+import std/string (length as strLength, trim, startsWith, contains, toLower, substring)
+import std/list (length as listLength, map, filter, take, foldl, concat)
 import std/io (println)
 
 -- AILANG World Assistant Action Policy (world/assistant-action-policy/v1).
@@ -139,6 +139,179 @@ tests [
     && !(contains(hash, " "))
     && strLength(hash) >= 2
     && strLength(hash) <= 64
+}
+
+export func a2uiToneAllowed(tone: string) -> bool ! {}
+ensures {
+  result == (tone == "ok" || tone == "warn" || tone == "error" || tone == "neutral")
+}
+tests [
+  ("ok", true),
+  ("warn", true),
+  ("error", true),
+  ("neutral", true),
+  ("danger", false),
+  ("", false)
+]
+{
+  tone == "ok" || tone == "warn" || tone == "error" || tone == "neutral"
+}
+
+export func a2uiCheckStatusAllowed(status: string) -> bool ! {}
+ensures {
+  result == (status == "done" || status == "pending" || status == "blocked" || status == "warn")
+}
+tests [
+  ("done", true),
+  ("pending", true),
+  ("blocked", true),
+  ("warn", true),
+  ("failed", false),
+  ("", false)
+]
+{
+  status == "done" || status == "pending" || status == "blocked" || status == "warn"
+}
+
+export func a2uiCardCap(n: int) -> int ! {}
+ensures { result >= 0 && result <= 4 && (n < 0 || n > 4 || result == n) }
+tests [(-1, 0), (0, 0), (2, 2), (4, 4), (7, 4)]
+{ if n < 0 then 0 else if n > 4 then 4 else n }
+
+func truncStr(s: string, maxLen: int) -> string ! {} {
+  if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
+}
+
+func normalizeTone(raw: string) -> string ! {} {
+  let low = toLower(trim(raw));
+  if a2uiToneAllowed(low) then low else "neutral"
+}
+
+func normalizeCheckStatus(raw: string) -> string ! {} {
+  let low = toLower(trim(raw));
+  if a2uiCheckStatusAllowed(low) then low else "pending"
+}
+
+func sanitizeKPIs(rawKpis: list[Json]) -> list[Json] ! {} {
+  let bounded = take(8, rawKpis);
+  let cleaned = map(
+    \k. {
+      let lbl = truncStr(strOr(k, "label", ""), 64);
+      let val = truncStr(strOr(k, "value", ""), 64);
+      let tone = normalizeTone(strOr(k, "tone", "neutral"));
+      (lbl != "" || val != "", jo([kv("label", js(lbl)), kv("value", js(val)), kv("tone", js(tone))]))
+    },
+    bounded
+  );
+  map(\p. match p { (_, v) => v }, filter(\p. match p { (keep, _) => keep }, cleaned))
+}
+
+func sanitizeChecklist(rawItems: list[Json]) -> list[Json] ! {} {
+  let bounded = take(12, rawItems);
+  let cleaned = map(
+    \item. {
+      let lbl = truncStr(strOr(item, "label", ""), 140);
+      let status = normalizeCheckStatus(strOr(item, "status", "pending"));
+      let detail = truncStr(strOr(item, "detail", ""), 200);
+      let fields = if detail != ""
+        then [kv("label", js(lbl)), kv("status", js(status)), kv("detail", js(detail))]
+        else [kv("label", js(lbl)), kv("status", js(status))];
+      (lbl != "", jo(fields))
+    },
+    bounded
+  );
+  map(\p. match p { (_, v) => v }, filter(\p. match p { (keep, _) => keep }, cleaned))
+}
+
+func sanitizeTable(rawCard: Json) -> Option[Json] ! {} {
+  match getObject(rawCard, "table") {
+    None => None,
+    Some(tbl) => {
+      let rawCols = take(8, getStringArrayOrEmpty(tbl, "columns"));
+      if listLength(rawCols) == 0 then None
+      else {
+        let cols = map(\c. js(truncStr(trim(c), 64)), rawCols);
+        let rawRows = take(25, arrOr(tbl, "rows"));
+        let rows = map(
+          \r. match r {
+            _ => {
+              let cells = take(listLength(rawCols), match getArray(jo([kv("r", r)]), "r") { Some(xs) => xs, None => [] });
+              let strCells = map(
+                \cell. match getString(jo([kv("c", cell)]), "c") {
+                  Some(s) => js(truncStr(trim(s), 160)),
+                  None => js("")
+                },
+                cells
+              );
+              ja(strCells)
+            }
+          },
+          rawRows
+        );
+        Some(jo([kv("columns", ja(cols)), kv("rows", ja(rows))]))
+      }
+    }
+  }
+}
+
+func sanitizeA2UICard(raw: Json) -> (bool, Json) ! {} {
+  let rawTitle = truncStr(strOr(raw, "title", ""), 96);
+  let subtitle = truncStr(strOr(raw, "subtitle", ""), 180);
+  let badge = truncStr(strOr(raw, "badge", ""), 48);
+  let kpis = sanitizeKPIs(arrOr(raw, "kpis"));
+  let checklist = sanitizeChecklist(arrOr(raw, "checklist"));
+  let tableOpt = sanitizeTable(raw);
+  let hasTable = match tableOpt { Some(_) => true, None => false };
+  if rawTitle == "" && listLength(kpis) == 0 && listLength(checklist) == 0 && !(hasTable) then
+    (false, jo([]))
+  else {
+    let title = if rawTitle != "" then rawTitle else "World Overview";
+    let base = [kv("title", js(title))];
+    let withSub = if subtitle != "" then concat(base, [kv("subtitle", js(subtitle))]) else base;
+    let withBadge = if badge != "" then concat(withSub, [kv("badge", js(badge))]) else withSub;
+    let withKpis = if listLength(kpis) > 0 then concat(withBadge, [kv("kpis", ja(kpis))]) else withBadge;
+    let withChk = if listLength(checklist) > 0 then concat(withKpis, [kv("checklist", ja(checklist))]) else withKpis;
+    let withTbl = match tableOpt {
+      Some(t) => concat(withChk, [kv("table", t)]),
+      None => withChk
+    };
+    (true, jo(withTbl))
+  }
+}
+
+func buildEvolutionCard(
+  app: string,
+  appTitle: string,
+  sourceCount: int,
+  commits: list[Json],
+  notes: list[Json]
+) -> Json ! {} {
+  let cCount = listLength(commits);
+  let nCount = listLength(notes);
+  let commitRows = map(
+    \c. ja([js(strOr(c, "short_sha", "git")), js("commit"), js(truncStr(strOr(c, "subject", ""), 84))]),
+    take(6, commits)
+  );
+  let noteRows = map(
+    \n. ja([js(strOr(n, "status", "noted")), js("note"), js(truncStr(strOr(n, "note", ""), 84))]),
+    take(4, notes)
+  );
+  let allRows = concat(commitRows, noteRows);
+  let kpis = [
+    jo([kv("label", js("Commits")), kv("value", js("${show(cCount)}")), kv("tone", js("ok"))]),
+    jo([kv("label", js("Notes")), kv("value", js("${show(nCount)}")), kv("tone", js("neutral"))]),
+    jo([kv("label", js("Source files")), kv("value", js("${show(sourceCount)}")), kv("tone", js("neutral"))])
+  ];
+  let base = [
+    kv("title", js("${appTitle} Evolution")),
+    kv("subtitle", js("${show(sourceCount)} source files · ${show(cCount)} commits · ${show(nCount)} notes")),
+    kv("badge", js(app)),
+    kv("kpis", ja(kpis))
+  ];
+  if listLength(allRows) > 0 then
+    jo(concat(base, [kv("table", jo([kv("columns", ja([js("Ref"), js("Kind"), js("Summary")])), kv("rows", ja(allRows))]))]))
+  else
+    jo(base)
 }
 
 func strOr(j: Json, key: string, fallback: string) -> string ! {} {
@@ -328,6 +501,7 @@ export func evaluateEnvelope(raw: string) -> string ! {} {
       kv("ok", jb(false)),
       kv("error", js(err)),
       kv("actions", ja([])),
+      kv("a2ui_cards", ja([])),
       kv("record_evolution", jb(false)),
       kv("evolution_app", js("")),
       kv("rejected", ja([]))
@@ -343,6 +517,9 @@ export func evaluateEnvelope(raw: string) -> string ! {} {
       let sourceFiles = getStringArrayOrEmpty(env, "source_files");
       let runRefs = getStringArrayOrEmpty(env, "app_run_refs");
       let userPrompt = strOr(env, "user_prompt", "");
+      let rawCards = arrOr(env, "a2ui_cards");
+      let commits = arrOr(env, "commits");
+      let notes = arrOr(env, "notes");
 
       let results = map(
         \p. evalOneProposal(p, presets, schedules, activeApp, appTitle, sourceFiles, runRefs, userPrompt),
@@ -370,9 +547,20 @@ export func evaluateEnvelope(raw: string) -> string ! {} {
       let recEvo = match evoState { (b, _) => b };
       let evoApp = match evoState { (_, a) => a };
 
+      let cardCap = a2uiCardCap(listLength(rawCards));
+      let checkedCards = map(\c. sanitizeA2UICard(c), take(cardCap, rawCards));
+      let cleanCards = map(
+        \p. match p { (_, c) => c },
+        filter(\p. match p { (ok, _) => ok }, checkedCards)
+      );
+      let finalCards = if listLength(cleanCards) == 0 && recEvo && evoApp != "" then
+        [buildEvolutionCard(evoApp, appTitle, listLength(sourceFiles), commits, notes)]
+      else cleanCards;
+
       encode(jo([
         kv("ok", jb(true)),
         kv("actions", ja(accepted)),
+        kv("a2ui_cards", ja(finalCards)),
         kv("record_evolution", jb(recEvo)),
         kv("evolution_app", js(evoApp)),
         kv("rejected", ja(rejected))

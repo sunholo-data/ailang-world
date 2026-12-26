@@ -2394,20 +2394,34 @@ func (d *Daemon) executeAssistantRun(ctx context.Context, validated validatedAss
 	rawReplyMD, engineUsed, fallbackNote := d.streamAssistantEngine(ctx, validated, snap, actions, cliResults, deterministicMD, screenshotPath, activeAppCtx, sink)
 	replyMD, parsedCards := extractAssistantA2UICards(rawReplyMD)
 	replyMD, rawProposals := extractAssistantActionProposals(replyMD)
-	if len(rawProposals) > 0 {
-		env := d.buildAssistantPolicyEnvelope(rawProposals, snap, validated.ViewContext, validated.Prompt)
+	var ailCards []AssistantA2UICard
+	if len(rawProposals) > 0 || len(parsedCards) > 0 {
+		rawCardMsgs := make([]json.RawMessage, 0, len(parsedCards))
+		for _, c := range parsedCards {
+			if raw, err := json.Marshal(c); err == nil {
+				rawCardMsgs = append(rawCardMsgs, raw)
+			}
+		}
+		env := d.buildAssistantPolicyEnvelope(ctx, rawProposals, rawCardMsgs, snap, validated.ViewContext, validated.Prompt)
 		if policyRes, err := d.evaluateAssistantActionProposals(ctx, env); err == nil && policyRes.OK {
 			if len(policyRes.Actions) > 0 {
 				actions = mergeValidatedAssistantActions(policyRes.Actions, actions)
 			}
-			if policyRes.RecordEvolution && policyRes.EvolutionApp != "" {
-				if evoCard := d.recordAssistantEvolutionFromAILANG(ctx, policyRes.EvolutionApp, validated.Prompt, validated.ViewContext); evoCard != nil {
-					deterministicCards = append([]AssistantA2UICard{*evoCard}, deterministicCards...)
+			for _, rawCard := range policyRes.A2UICards {
+				var c AssistantA2UICard
+				if json.Unmarshal(rawCard, &c) == nil && c.Title != "" {
+					ailCards = append(ailCards, c)
 				}
+			}
+			if policyRes.RecordEvolution && policyRes.EvolutionApp != "" {
+				d.persistAssistantEvolutionNote(policyRes.EvolutionApp, validated.Prompt, validated.ViewContext)
 			}
 		}
 	}
-	a2uiCards := parsedCards
+	a2uiCards := ailCards
+	if len(a2uiCards) == 0 {
+		a2uiCards = parsedCards
+	}
 	if len(a2uiCards) == 0 && len(deterministicCards) > 0 {
 		a2uiCards = deterministicCards
 	}
