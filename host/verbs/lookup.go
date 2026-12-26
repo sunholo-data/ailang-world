@@ -34,7 +34,7 @@ const Binary = "ailang-worldd"
 // The table's word sets. They are exactly the CLI switch's arms but world (VB4 asserts it).
 var (
 	OperatorWords = []string{"why", "episode", "approve"}
-	NeverWords    = []string{"allowance", "approver", "session", "service", "serve", "setup"}
+	NeverWords    = []string{"allowance", "approver", "session", "service", "serve", "setup", "onboard"}
 	OtherWords    = []string{"app", "commit", "outcome", "call", "demo", "doctor", "head", "health", "help", "hosts", "init-seed", "log", "mcp-stdio", "object",
 		"preset", "profile", "provenance", "registry", "run", "schedule", "surface-index", "tools", "version", "whoami"}
 )
@@ -47,6 +47,7 @@ var neverWhy = map[string]string{
 	"service":   "host administration stays at a terminal",
 	"serve":     "host administration stays at a terminal",
 	"setup":     "host administration stays at a terminal",
+	"onboard":   "host administration stays at a terminal",
 }
 
 // EpisodeNeedsSubcommand is step 4b's refusal for a bare or unknown episode form.

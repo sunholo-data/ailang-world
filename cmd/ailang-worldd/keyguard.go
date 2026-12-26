@@ -89,6 +89,8 @@ func ownVerbHelp(rest []string) (string, bool) {
 		return provenanceHelp, true
 	case "setup":
 		return setupHelp, true
+	case "onboard":
+		return onboardHelp, true
 	case "hosts":
 		return hostsHelp, true
 	case "doctor":

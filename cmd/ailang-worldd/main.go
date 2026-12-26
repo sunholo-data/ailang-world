@@ -32,6 +32,7 @@
 //	ailang-worldd [--addr http://127.0.0.1:7644] call <tool> [--arg k=v]... [--arg-json k=<json>]... | --json <obj>|@file|- [--json-out] [--strict]
 //	ailang-worldd [--addr http://127.0.0.1:7644] why <index|head|sha256:...|a2a:...|mcp:...|rest:...|-> | --result <file> [--scan N] [--json]
 //	ailang-worldd [--addr http://127.0.0.1:7644] provenance [--since <entry>] [--episode <ep>]
+//	ailang-worldd onboard [--dry-run] [--json] [--db <path>] [--workspace-root <dir>] ...
 //	ailang-worldd setup [--interpreter-dir <dir>] [--tools-dir <dir>] [--db <path>] [--workspace-root <dir>] [--from-dir <dir>] [--replace]
 //	ailang-worldd [--addr http://127.0.0.1:7644] doctor [--db <path>] [--workspace-root <dir>] [--online] ...
 //	ailang-worldd episode start <episode> --repo <dir> [--profile <project>] ...
@@ -118,9 +119,11 @@ Usage:
   ailang-worldd [--addr <url>] why <index|head|sha256:<ref>|a2a:<id>|mcp:<id>|rest:<id>|->
                     [--result <file>] [--scan N] [--json]
   ailang-worldd [--addr <url>] provenance [--since <entry>] [--episode <ep>] [--scan N]
+  ailang-worldd onboard [--dry-run] [--json] [--db <path>] [--workspace-root <dir>]
+                    [--interpreter-dir <dir>] [--tools-dir <dir>] [--from-dir <dir>] [--replace]
   ailang-worldd setup [--interpreter-dir <dir>] [--tools-dir <dir>] [--db <path>]
-  ailang-worldd init-seed --out <dir> [--manifest <file>] [--ailang-bin <path>] [--replace]
                     [--workspace-root <dir>] [--from-dir <dir>] [--replace]
+  ailang-worldd init-seed --out <dir> [--manifest <file>] [--ailang-bin <path>] [--replace]
   ailang-worldd [--addr <url>] doctor [--db <path>] [--workspace-root <dir>]
                     [--interpreter-dir <dir>] [--tools-dir <dir>]
                     [--examples-dir <dir>] [--skills-dir <dir>] [--surface-index <file>] [--surface-follow <file>] [--online]
@@ -496,6 +499,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return runSetup(rest[1:], stdout, stderr)
 
+	case "onboard":
+		if addrGiven {
+			fmt.Fprintln(stderr, "ailang-worldd: --addr is a client flag and is not valid for 'onboard'")
+			return exitUsage
+		}
+		return runOnboard(rest[1:], stdout, stderr, realOnboardEnv())
+
 	case "init-seed":
 		if addrGiven {
 			fmt.Fprintln(stderr, "ailang-worldd: --addr is a client flag and is not valid for 'init-seed'")
@@ -840,7 +850,7 @@ func serveResult(err error, stderr io.Writer) int {
 var ownHelpVerbs = map[string]bool{
 	"version": true, "service": true,
 	"tools": true, "call": true, "why": true, "provenance": true,
-	"setup": true, "init-seed": true, "doctor": true, "session": true, "approve": true, "approver": true, "allowance": true, "schedule": true, "episode": true, "run": true,
+	"setup": true, "onboard": true, "init-seed": true, "doctor": true, "session": true, "approve": true, "approver": true, "allowance": true, "schedule": true, "episode": true, "run": true,
 	"profile": true, "surface-index": true, "hosts": true, "whoami": true,
 }
 

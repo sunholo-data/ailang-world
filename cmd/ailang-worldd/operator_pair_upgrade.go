@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -173,7 +174,10 @@ func (e serviceEnv) proveOldTerminalQuiet() error {
 	for _, process := range rows {
 		self = self || process.pid == os.Getpid()
 		if !allowed[process.pid] && strings.HasPrefix(process.name, "ailang-worldd") {
-			return fmt.Errorf("old terminal process retirement not proved (pid %d)", process.pid)
+			// Name the blocker: it may be an unrelated preview daemon. The kernel
+			// truncates process names, so say how to read the full command line.
+			return fmt.Errorf("old terminal process retirement not proved (pid %d); pid %d: %s (full command: ps -p %d -o command=)",
+				process.pid, process.pid, filepath.Base(process.name), process.pid)
 		}
 	}
 	if !self {

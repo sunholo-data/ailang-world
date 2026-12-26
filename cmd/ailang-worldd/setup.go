@@ -86,7 +86,9 @@ func defaultWorldPaths() worldPaths {
 	}
 }
 
-func runSetup(args []string, stdout, stderr io.Writer) int {
+// runSetup is `setup`. With prepareOnly (onboard, which prints its own
+// checklist) it does the same work and omits the closing "next" text.
+func runSetup(args []string, stdout, stderr io.Writer, prepareOnly ...bool) int {
 	def := defaultWorldPaths()
 	fs := flag.NewFlagSet("ailang-worldd setup", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -170,7 +172,9 @@ func runSetup(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "✓ %-15s %s\n", d.name, d.path)
 	}
-	printNextSteps(stdout, roles, *db, root)
+	if len(prepareOnly) == 0 || !prepareOnly[0] {
+		printNextSteps(stdout, roles, *db, root)
+	}
 	return exitOK
 }
 

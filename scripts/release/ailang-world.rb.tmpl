@@ -1,0 +1,36 @@
+# Rendered by scripts/release/build_release.sh from ailang-world.rb.tmpl. Edit the template.
+class AilangWorld < Formula
+  desc "Local daemon where AI agents work through typed, verified state transitions"
+  homepage "https://www.sunholo.com/ailang-world/"
+  version "@VERSION@"
+  license "Apache-2.0"
+
+  on_macos do
+    depends_on arch: :arm64
+    url "https://github.com/sunholo-data/ailang-world/releases/download/v@VERSION@/ailang-world-@VERSION@-darwin-arm64.tar.gz"
+    sha256 "@SHA256_DARWIN_ARM64@"
+  end
+
+  on_linux do
+    depends_on arch: :x86_64
+    url "https://github.com/sunholo-data/ailang-world/releases/download/v@VERSION@/ailang-world-@VERSION@-linux-amd64.tar.gz"
+    sha256 "@SHA256_LINUX_AMD64@"
+  end
+
+  def install
+    bin.install "bin/ailang-worldd", "bin/world-publish"
+    # onboard looks for packages/se-tools/transitions.json here.
+    pkgshare.install "packages"
+  end
+
+  def caveats
+    <<~EOS
+      Prepare this machine and list the steps only you can do:
+        ailang-worldd onboard
+    EOS
+  end
+
+  test do
+    assert_match "ailang-worldd onboard", shell_output("#{bin}/ailang-worldd help")
+  end
+end

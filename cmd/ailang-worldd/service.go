@@ -569,10 +569,13 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 		report := doctorReport{w: &warnings}
 		doctorStore(&report, *db, "")
 		fmt.Fprint(term, warnings.String())
-		if strings.Contains(warnings.String(), "no transition registry") || strings.Contains(warnings.String(), "does not exist yet") {
+		noStore := strings.Contains(warnings.String(), "does not exist yet")
+		noRegistry := noStore || strings.Contains(warnings.String(), "no transition registry")
+		noHead := noStore || strings.Contains(warnings.String(), "no world head")
+		if noRegistry {
 			serviceMessage(term, "warning: the home store has no transition registry", "no tool will serve until transitions are published", "service stop; world-publish transitions --store "+*db+" …; service start (QUICKSTART §9)", 0)
 		}
-		if strings.Contains(warnings.String(), "no world head") || strings.Contains(warnings.String(), "does not exist yet") {
+		if noHead {
 			serviceMessage(term, "warning: the home store has no world head", "tool calls need a genesis world", "service stop; world-publish genesis --store "+*db+" …; service start (QUICKSTART §9)", 0)
 		}
 		if live != nil {
@@ -581,7 +584,10 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 		if nomination != nil {
 			fmt.Fprint(term, nomination.review())
 		}
-		fmt.Fprintf(term, "Publish transitions with world-publish transitions --store %s …; then commit genesis with world-publish genesis --store %s … (QUICKSTART §9).\nProceed? [y/N] ", *db, *db)
+		if noRegistry || noHead {
+			fmt.Fprintf(term, "Publish transitions with world-publish transitions --store %s …; then commit genesis with world-publish genesis --store %s … (QUICKSTART §9).\n", *db, *db)
+		}
+		fmt.Fprint(term, "Proceed? [y/N] ")
 		if strings.TrimSpace(readTermLine(term)) != "y" {
 			return serviceMessage(errOut, "aborted (not confirmed)", "the answer was not y", "run again and type y", 1)
 		}

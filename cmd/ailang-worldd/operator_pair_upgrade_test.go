@@ -254,10 +254,38 @@ func TestOperatorOldBuildTerminalDrain(t *testing.T) {
 		pairedUpgradeEvidence(f) != before || !reflect.DeepEqual(workspaceBefore, provisionFiles(t, record.Workspace)) || serviceFileHash(spool) != filesBefore || !s.runnerLoaded {
 		t.Fatalf("upgrade passed a live old-build writer: %d %s", code, msg)
 	}
+	if want := fmt.Sprintf("pid %d: ailang-worldd.prev ", pid); !strings.Contains(msg, want) {
+		t.Fatalf("the refusal does not name the blocking process %q: %s", want, msg)
+	}
 	release()
 	code, msg = f.run("upgrade", "--binary", candidate)
 	if code != 0 || !s.runnerLoaded || f.health.Build.ExecutableSHA256 != serviceFileHash(candidate) {
 		t.Fatalf("retired terminal and matched pair did not upgrade: %d %s", code, msg)
+	}
+}
+
+// The refusal names each blocker by its basename, still refuses it whatever it is
+// called, and still ignores processes that are not World daemons.
+func TestOperatorOldTerminalRefusalNamesTheProcess(t *testing.T) {
+	f := newServiceFixture(t)
+	self := worldProcess{os.Getpid(), "ailang-worldd"}
+	for _, tc := range []struct{ name, want string }{
+		{"ailang-worldd-preview", "pid 63104: ailang-worldd-preview "},
+		{"ailang-worldd", "pid 63104: ailang-worldd "},
+		{"zsh", ""},
+	} {
+		f.env.runnerProcesses = func() ([]worldProcess, error) { return []worldProcess{self, {63104, tc.name}}, nil }
+		err := f.env.proveOldTerminalQuiet()
+		if tc.want == "" {
+			if err != nil {
+				t.Fatalf("%s blocked the upgrade: %v", tc.name, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "old terminal process retirement not proved (pid 63104)") ||
+			!strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "ps -p 63104 -o command=") {
+			t.Fatalf("%s: refusal = %v, want %q", tc.name, err, tc.want)
+		}
 	}
 }
 

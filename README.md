@@ -32,7 +32,21 @@ started, the agent guide and the CLI/HTTP reference — and
 
 ## Try it
 
-Serve World's ten coding tools to an agent, one step at a time (needs the two pinned
+Set up World on your machine. `onboard` installs and verifies the pinned AILANG binaries, writes
+the agent launchers, and prints the steps that are left, in order, with the exact commands:
+
+```sh
+mkdir -p ~/.ailang-world/bin
+go build -o ~/.ailang-world/bin/ ./cmd/ailang-worldd ./cmd/world-publish
+~/.ailang-world/bin/ailang-worldd onboard   # add --dry-run to look first
+```
+
+The steps it leaves to you need a human at a terminal: `world-publish transitions`,
+`world-publish genesis`, `service install`, the operator runner and a passkey. Then open
+`http://localhost:7644/surface#setup` to pick your start screen and add your repos. Run `onboard`
+again at any time: finished steps drop off the list.
+
+Or serve World's ten coding tools to an agent, one step at a time (needs the two pinned
 AILANG binaries — `go run ./cmd/ailang-worldd setup` installs both, verified, and `doctor`
 checks the machine; the two attended steps, publish and mint, need a human at a terminal):
 
@@ -156,12 +170,11 @@ in iteration 312 after the attended D-WORLD-86 ruling.
   --allow-non-git` adopts a non-git directory as a degraded episode); `outcome record` (row 182:
   a graded task's outcome as a `world/task-outcome/v1` object a provenance walk can reach); and
   `demo seed`.
-- **Two pinned AILANG binaries**: the `.ail` interpreter that runs every transition plan is
-  pinned at **v0.41.0** (epoch 1; its hash is in every log entry, so it moves only by a
-  deliberate epoch change); the tool binary the coding tools run is pinned at **v0.64.1** and
-  refused at any other release (D-WORLD-57; v0.54.15 from row 139 and v0.52.1 before it, both
-  kept in the manifest as `retired` rows). Both are rows of the release manifest
-  [`pins/ailang-releases.json`](pins/ailang-releases.json), compiled into the binaries;
+- **Two pinned AILANG binaries**: the `.ail` interpreter that runs every transition plan (its
+  hash is in every log entry, so it moves only deliberately) and the tool binary the coding
+  tools run (refused at any other release, D-WORLD-57). Since 2026-12-25 both are pinned at
+  **v1.6.3**; superseded releases stay in the manifest as `retired` rows. The release manifest
+  is [`pins/ailang-releases.json`](pins/ailang-releases.json), compiled into the binaries;
   `world-publish epoch nominate` names a new release in a store's epoch registry, as a candidate
   of the current epoch (headless) or as a new epoch (attended).
 - **A docs site** at [sunholo.com/ailang-world](https://www.sunholo.com/ailang-world/).
@@ -321,7 +334,7 @@ live handler.
 Subprocess effects use the capsule floor: a pinned executable, empty
 capabilities, an FS jail, a scrubbed environment, a wall-clock timeout, and an
 output cap. The coding tools add AILANG's own policy layer on top: the archived
-v0.64.1 tool binary runs under a rendered policy that roots every path at the
+v1.6.3 tool binary runs under a rendered policy that roots every path at the
 episode worktree, keeps `.git` and the deny list read-only, and gives no shell
 (measured facts: the site's
 [tool confinement](https://www.sunholo.com/ailang-world/docs/security/tool-confinement)
