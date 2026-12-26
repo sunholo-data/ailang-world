@@ -93,7 +93,10 @@ ailang-world=\$HOME/dev/ailang-world:ailang-world
 "
 
 # The model episode start names for each host (empty: the host's default).
-WORLD_MODELS="claude=claude-opus-5-5 codex=gpt-6.1-sol pi="
+WORLD_MODELS="claude= codex= pi= agy="
+
+# Open the live World companion panel beside every new World agent pane (1=on, 0=off).
+WORLD_AUTO_PANEL="1"
 
 # Optional: the keys "World: install key bindings" (bin/world-keys) adds to
 # herdr's config, for New World agent, New plain agent and the World panel.

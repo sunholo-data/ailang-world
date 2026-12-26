@@ -117,6 +117,8 @@ ALLOW_PRESET=
 ALLOW_PRESET_AGENT=
 ALLOW_DRAWS=
 ALLOW_MAX=
+PRESET_NAME=
+PRESET_AGENT=
 if [ "$arg_prompt" -eq 0 ] && world_find_allowance "$REPO_DIR" "$mint_agent"; then
   set -- episode start "$ep" --preset "$ALLOW_PRESET" --from-allowance
   [ -z "${WORLD_PRESETS:-}" ] || set -- "$@" --presets-dir "$WORLD_PRESETS"
@@ -127,6 +129,16 @@ if [ "$arg_prompt" -eq 0 ] && world_find_allowance "$REPO_DIR" "$mint_agent"; th
   fi
   printf '\nMinting %s on %s from standing allowance (preset %s, %s/%s today) — no y/N prompt needed.\n\n' \
     "$ep" "$REPO_DIR" "$ALLOW_PRESET" "$ALLOW_DRAWS" "$ALLOW_MAX"
+elif world_find_preset "$REPO_DIR" "$mint_agent"; then
+  set -- episode start "$ep" --preset "$PRESET_NAME"
+  [ -z "${WORLD_PRESETS:-}" ] || set -- "$@" --presets-dir "$WORLD_PRESETS"
+  [ -z "${WORLD_EXEC_PROFILES:-}" ] || set -- "$@" --exec-profiles-dir "$WORLD_EXEC_PROFILES"
+  if [ "$mint_agent" != "$PRESET_AGENT" ]; then
+    set -- "$@" --agent "$mint_agent"
+    [ -z "$MODEL" ] || set -- "$@" --model "$MODEL"
+  fi
+  printf '\nMinting %s on %s using preset %s. episode start asks y/N on this terminal: read what it grants, then type your answer.\n\n' \
+    "$ep" "$REPO_DIR" "$PRESET_NAME"
 else
   set -- episode start "$ep" --repo "$REPO_DIR"
   [ -z "$REPO_PROFILE" ] || set -- "$@" --profile "$REPO_PROFILE"
@@ -191,6 +203,22 @@ jq -nc --arg pane "$NEW_PANE" --arg episode "$ep" --arg host "$HOST" --arg repo 
   --arg started "$(world_now)" \
   '{pane: $pane, episode: $episode, host: $host, repo: $repo, started: $started, level: "confined"}' \
   >>"$HERDR_PLUGIN_STATE_DIR/panes.jsonl"
+if [ "${WORLD_AUTO_PANEL:-0}" = 1 ]; then
+  _has_panel=0
+  if _snap=$(world_herdr api snapshot 2>/dev/null); then
+    if printf '%s' "$_snap" | jq -e --arg p "$NEW_PANE" '
+      (.result.snapshot.panes // []) as $ps
+      | (first($ps[] | select(.pane_id == $p) | .workspace_id) // "") as $ws
+      | ($ws != "") and any($ps[]; .workspace_id == $ws and .title == "World")
+    ' >/dev/null 2>&1; then
+      _has_panel=1
+    fi
+  fi
+  if [ "$_has_panel" -eq 0 ]; then
+    world_herdr plugin pane open --plugin ailang-world --entrypoint world-panel \
+      --placement split --target-pane "$NEW_PANE" --direction right --no-focus >/dev/null 2>&1 || :
+  fi
+fi
 if [ -n "$ALLOW_PRESET" ]; then
   printf '\n✓ %s · %s started in pane %s: confined (standing allowance: %s), session %s.\n  worktree: %s/%s\n' \
     "$ep" "$HOST" "$NEW_PANE" "$ALLOW_PRESET" "$LEFT" "$WORLD_WS" "$ep"

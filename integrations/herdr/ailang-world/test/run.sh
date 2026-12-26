@@ -248,10 +248,11 @@ refute "1 no --env on any herdr call" has "$T/herdr.log" "--env"
 cat >"$T/want" <<EOF
 $DOCTOR_DAEMON --db $T/world.db
 allowance list --json --credentials-db $T/credentials.db
+preset list
 episode start ep1 --repo $T/repo --profile myprofile --agent claude --model claude-opus-5-5 --ttl 3600 --db $T/world.db --workspace-root $T/ws --sessions-dir $T/sessions --addr http://127.0.0.1:47330 --grant Workspace.Read=worktree:200 --grant Workspace.Write=worktree:200
 $DOCTOR_DAEMON --db $T/world.db --session $T/sessions/ep1.session --host claude --hosts-dir $T/hosts
 EOF
-same "1 worldd calls: doctor, allowance list, episode start (no --task), doctor --session --host" "$T/want" "$T/worldd.log"
+same "1 worldd calls: doctor, allowance list, preset list, episode start (no --task), doctor --session --host" "$T/want" "$T/worldd.log"
 empty_dir_ok() { [ -d "$T/state/empty/ep1" ] && [ -z "$(ls -A "$T/state/empty/ep1")" ]; }
 check "1 the empty directory exists and is empty" empty_dir_ok
 check "1 panes.jsonl records the confined pane" jq -e --arg repo "$T/repo" \
@@ -1155,14 +1156,16 @@ check "27c prefers myrepo-codex (no --agent override needed)" \
   grep -qx "episode start ep27c --preset myrepo-codex --from-allowance" "$T/worldd.log"
 check "27c launches codex-world" has "$T/herdr.log" "/bin/codex-world'"
 
-# 27d. fallback to interactive episode start when allowance is expired, exhausted, SHA-drifted, or --prompt is set.
+# 27d. fallback to interactive episode start (still using --preset when a preset exists for the repo,
+# so start records, Surface review and episode finish work) when allowance is expired, exhausted,
+# SHA-drifted, or --prompt is set.
 setup allow-fallback-expired
 export FAKE_ALLOWANCES_JSON='[{"allowance_id":"sa-1","preset_name":"myrepo-agy","preset_sha256":"abcdef0123456789","max_per_day":10,"draws_today":0,"status":"expired"}]'
 export FAKE_PRESETS_TSV="$(printf 'myrepo-agy\t%s\tagy\tabcdef012345' "$T/repo")"
 export FAKE_MINT_STDIN="$T/mint-stdin"
 printf 'agy\nep27d1\nINTERACTIVE-Y\n' >"$T/answers"
 run world-agent-popup "$T/answers" --workspace myrepo --pane p-1
-check "27d expired allowance falls back to interactive episode start" has "$T/worldd.log" "episode start ep27d1 --repo $T/repo"
+check "27d expired allowance falls back to interactive episode start with preset" grep -qx "episode start ep27d1 --preset myrepo-agy" "$T/worldd.log"
 check "27d expired allowance inherits stdin for y/N" [ "$(cat "$T/mint-stdin")" = INTERACTIVE-Y ]
 
 setup allow-fallback-exhausted
@@ -1170,22 +1173,28 @@ export FAKE_ALLOWANCES_JSON='[{"allowance_id":"sa-1","preset_name":"myrepo-agy",
 export FAKE_PRESETS_TSV="$(printf 'myrepo-agy\t%s\tagy\tabcdef012345' "$T/repo")"
 printf 'agy\nep27d2\n' >"$T/answers"
 run world-agent-popup "$T/answers" --workspace myrepo --pane p-1
-check "27d exhausted daily quota falls back to interactive episode start" has "$T/worldd.log" "episode start ep27d2 --repo $T/repo"
+check "27d exhausted daily quota falls back to interactive episode start with preset" grep -qx "episode start ep27d2 --preset myrepo-agy" "$T/worldd.log"
 
 setup allow-fallback-sha
 export FAKE_ALLOWANCES_JSON='[{"allowance_id":"sa-1","preset_name":"myrepo-agy","preset_sha256":"9999999999999999","max_per_day":10,"draws_today":0,"status":"active"}]'
 export FAKE_PRESETS_TSV="$(printf 'myrepo-agy\t%s\tagy\tabcdef012345' "$T/repo")"
 printf 'agy\nep27d3\n' >"$T/answers"
 run world-agent-popup "$T/answers" --workspace myrepo --pane p-1
-check "27d preset SHA drift falls back to interactive episode start" has "$T/worldd.log" "episode start ep27d3 --repo $T/repo"
+check "27d preset SHA drift falls back to interactive episode start with preset" grep -qx "episode start ep27d3 --preset myrepo-agy" "$T/worldd.log"
 
 setup allow-fallback-prompt-flag
 export FAKE_ALLOWANCES_JSON='[{"allowance_id":"sa-1","preset_name":"myrepo-agy","preset_sha256":"abcdef0123456789","max_per_day":10,"draws_today":0,"status":"active"}]'
 export FAKE_PRESETS_TSV="$(printf 'myrepo-agy\t%s\tagy\tabcdef012345' "$T/repo")"
 printf 'agy\nep27d4\n' >"$T/answers"
 run world-agent-popup "$T/answers" --workspace myrepo --pane p-1 --prompt
-check "27d --prompt bypasses standing allowance" has "$T/worldd.log" "episode start ep27d4 --repo $T/repo"
+check "27d --prompt bypasses standing allowance" grep -qx "episode start ep27d4 --preset myrepo-agy" "$T/worldd.log"
 refute "27d --prompt does not query allowance list" has "$T/worldd.log" "allowance list"
+
+setup allow-fallback-no-preset
+unset FAKE_ALLOWANCES_JSON FAKE_PRESETS_TSV
+printf 'claude\nep27d5\n' >"$T/answers"
+run world-agent-popup "$T/answers" --workspace myrepo --pane p-1
+check "27d without any preset falls back to bare --repo" has "$T/worldd.log" "episode start ep27d5 --repo $T/repo"
 
 # ---------------------------------------------------------------- 28. panel quick jumps (a/p/s/g)
 setup panel-jumps
@@ -1198,6 +1207,15 @@ check "28 a opens localhost Apps URL" has "$T/out" "open: http://localhost:47330
 check "28 p opens localhost Repos URL" has "$T/out" "open: http://localhost:47330/surface/repos"
 check "28 s opens localhost Setup URL" has "$T/out" "open: http://localhost:47330/surface#setup"
 check "28 g focuses selected pane via herdr" grep -qx "pane focus p-28" "$T/herdr.log"
+
+# ---------------------------------------------------------------- 29. WORLD_AUTO_PANEL=1 opens companion World panel
+setup auto-panel
+printf 'WORLD_AUTO_PANEL="1"\n' >>"$HERDR_PLUGIN_CONFIG_DIR/world.env"
+printf 'claude\nep29\n' >"$T/answers"
+run world-agent-popup "$T/answers" --workspace myrepo --pane p-1
+check "29 auto-panel exits 0" [ "$CODE" -eq 0 ]
+check "29 auto-panel opens World panel split right with --no-focus" \
+  grep -qx "plugin pane open --plugin ailang-world --entrypoint world-panel --placement split --target-pane p-new --direction right --no-focus" "$T/herdr.log"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

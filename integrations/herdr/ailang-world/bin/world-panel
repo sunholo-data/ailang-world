@@ -68,11 +68,34 @@ if [ "$mode" = tty ] && [ -z "${NO_COLOR:-}" ]; then
   C_YEL=$(printf '\033[33m')
   C_RED=$(printf '\033[31m')
   C_CYN=$(printf '\033[36m')
-  C_RULE='──────────────────────────────────────────────────────────────────────────────────────────'
 else
   C_RST= C_BOLD= C_DIM= C_GRN= C_YEL= C_RED= C_CYN=
-  C_RULE='------------------------------------------------------------------------------------------'
 fi
+
+term_cols() {
+  if [ "$mode" != tty ]; then printf '90'; return; fi
+  _c=$(tput cols 2>/dev/null || :)
+  case $_c in
+    '' | *[!0-9]*) _c=80 ;;
+  esac
+  [ "$_c" -ge 32 ] || _c=32
+  printf '%s' "$_c"
+}
+
+draw_rule() {
+  if [ "$mode" != tty ]; then
+    printf '%s\n' '------------------------------------------------------------------------------------------'
+    return
+  fi
+  _n=$1
+  [ "$_n" -le 120 ] || _n=120
+  _r=$(awk -v n="$_n" 'BEGIN { for (i = 0; i < n; i++) printf "─" }')
+  printf '%s%s%s\n' "$C_DIM" "$_r" "$C_RST"
+}
+
+short_budget() {
+  printf '%s' "$1" | sed 's/Workspace\.//; s/Ailang\.//'
+}
 
 SEL=1
 MSG=
@@ -135,13 +158,15 @@ $_line
 EOF
 }
 
-# report EP: counters and the supplied review link, marker and reason from episode report --json.
+# report EP: counters, preset name and supplied review link from episode report --json.
 report() {
   CALLS=-
   LOWEST=-
+  REP_PRESET=
   REVIEW= LOCAL_MARK= REASON='review link unavailable: report failed'
   _err=$(mktemp "${TMPDIR:-/tmp}/world-report.XXXXXX") || _err=/dev/null
   if _rep=$("$WORLDD" --addr "$WORLD_ADDR" episode report "$1" --json </dev/null 2>"$_err"); then
+    REP_PRESET=$(printf '%s' "$_rep" | jq -r '.start.preset.name // ""' 2>/dev/null)
     REVIEW=$(printf '%s' "$_rep" | jq -r '.review // ""' 2>/dev/null)
     if [ -n "$REVIEW" ]; then
       REASON=
@@ -221,11 +246,14 @@ state_color() {
 FMT='%s %-10s %-14s %-7s %-9s %-11s %-12s %6s  %s\n'
 
 frame() {
-  S_URL=$SURFACE S_MARK= S_REASON=
+  S_URL=$SURFACE S_MARK= S_REASON= S_PRESET=
   ROWS=$(rows)
   NROWS=$(printf '%s\n' "$ROWS" | sed '/^$/d' | wc -l | tr -d ' ')
   [ "$SEL" -le "$NROWS" ] || SEL=$NROWS
   [ "$SEL" -ge 1 ] || SEL=1
+  COLS=$(term_cols)
+  NARROW=0
+  [ "$mode" != tty ] || [ "$COLS" -ge 86 ] || NARROW=1
   world_doctor
   if world_doctor_problem; then up=down; else up=ok; fi
   if world_watch_running; then
@@ -236,10 +264,15 @@ frame() {
   [ "$mode" != tty ] || printf '\033[H\033[2J'
   if [ "$mode" = tty ]; then
     _uc=$C_GRN; [ "$up" = ok ] || _uc=$C_RED
-    printf '%sλ World %s%s%s · %s%s%s · workspace %s%s%s' \
-      "$C_BOLD" "$_uc" "$up" "$C_RST" "$C_DIM" "$WORLD_ADDR" "$C_RST" "$C_BOLD" "${WS:-?}" "$C_RST"
-    [ -z "$REPO_DIR" ] || printf ' → %s%s%s' "$C_CYN" "$REPO_DIR" "$C_RST"
-    printf ' · %s%s%s\n' "$C_DIM" "$watch" "$C_RST"
+    if [ "$NARROW" -eq 1 ]; then
+      printf '%sλ World %s%s%s · %s%s%s\n' "$C_BOLD" "$_uc" "$up" "$C_RST" "$C_BOLD" "${WS:-?}" "$C_RST"
+      printf '  %s%s · %s%s\n' "$C_DIM" "$WORLD_ADDR" "$watch" "$C_RST"
+    else
+      printf '%sλ World %s%s%s · %s%s%s · workspace %s%s%s' \
+        "$C_BOLD" "$_uc" "$up" "$C_RST" "$C_DIM" "$WORLD_ADDR" "$C_RST" "$C_BOLD" "${WS:-?}" "$C_RST"
+      [ -z "$REPO_DIR" ] || printf ' → %s%s%s' "$C_CYN" "$REPO_DIR" "$C_RST"
+      printf ' · %s%s%s\n' "$C_DIM" "$watch" "$C_RST"
+    fi
     [ "$up" = ok ] || printf '  %sWorld:%s %s. Fix: %s\n' "$C_RED" "$C_RST" "$PROB_DETAIL" "$PROB_FIX"
     [ -z "$repo_note" ] || printf '  %s%s%s\n' "$C_YEL" "$repo_note" "$C_RST"
     tty_allowance_line
@@ -251,9 +284,11 @@ frame() {
     [ "$up" = ok ] || printf '  World: %s. Fix: %s\n' "$PROB_DETAIL" "$PROB_FIX"
     [ -z "$repo_note" ] || printf '  %s\n' "$repo_note"
   fi
-  printf '%s%s%s\n' "$C_DIM" "$C_RULE" "$C_RST"
-  # shellcheck disable=SC2059
-  printf "${C_DIM}$FMT${C_RST}" ' ' PANE EPISODE HOST LEVEL WORLD SESSION CALLS 'LOWEST BUDGET LEFT'
+  draw_rule "$COLS"
+  if [ "$NARROW" -eq 0 ]; then
+    # shellcheck disable=SC2059
+    printf "${C_DIM}$FMT${C_RST}" ' ' PANE EPISODE HOST LEVEL WORLD SESSION CALLS 'LOWEST BUDGET LEFT'
+  fi
   if [ "$NROWS" -eq 0 ]; then
     printf '  no open agent panes for this workspace: n starts a World agent, l a plain one\n'
   fi
@@ -273,15 +308,23 @@ frame() {
       fi
       report "$ep"
       if [ "$_i" -eq "$SEL" ]; then
-        S_URL=${REVIEW:-$SURFACE} S_MARK=$LOCAL_MARK S_REASON=$REASON
+        S_URL=${REVIEW:-$SURFACE} S_MARK=$LOCAL_MARK S_REASON=$REASON S_PRESET=$REP_PRESET
       fi
       if [ "$mode" = tty ]; then
         _sc=$(state_color "$PANE_STATE")
         _mc=; _mr=
         if [ "$_i" -eq "$SEL" ]; then mark='▸'; _mc=$C_BOLD$C_CYN; _mr=$C_RST; fi
-        printf '%s%s%s %-10s %s%-14s%s %-7s %s%-9s%s %s%-11s%s %-12s %6s  %s\n' \
-          "$_mc" "$mark" "$_mr" "$pane" "$_mc" "$ep" "$_mr" "$host" "$C_GRN" "$lvl" "$C_RST" \
-          "$_sc" "$PANE_STATE" "$C_RST" "$PANE_LEFT" "$CALLS" "$LOWEST"
+        if [ "$NARROW" -eq 1 ]; then
+          _sb=$(short_budget "$LOWEST")
+          printf '%s%s %s%s  %s · %s%s%s · %s%s%s\n' \
+            "$_mc" "$mark" "$ep" "$_mr" "$host" "$C_GRN" "$lvl" "$C_RST" "$_sc" "$PANE_STATE" "$C_RST"
+          printf '  %s%s · %s · %s calls · %s%s\n' \
+            "$C_DIM" "$pane" "$PANE_LEFT" "$CALLS" "$_sb" "$C_RST"
+        else
+          printf '%s%s%s %-10s %s%-14s%s %-7s %s%-9s%s %s%-11s%s %-12s %6s  %s\n' \
+            "$_mc" "$mark" "$_mr" "$pane" "$_mc" "$ep" "$_mr" "$host" "$C_GRN" "$lvl" "$C_RST" \
+            "$_sc" "$PANE_STATE" "$C_RST" "$PANE_LEFT" "$CALLS" "$LOWEST"
+        fi
       else
         # shellcheck disable=SC2059
         printf "$FMT" "$mark" "$pane" "$ep" "$host" "$lvl" "$PANE_STATE" "$PANE_LEFT" "$CALLS" "$LOWEST"
@@ -291,8 +334,13 @@ frame() {
         _lc=$C_YEL; [ "$lvl" != fallback ] || _lc=$C_RED
         _mc=; _mr=
         if [ "$_i" -eq "$SEL" ]; then mark='▸'; _mc=$C_BOLD$C_CYN; _mr=$C_RST; fi
-        printf '%s%s%s %-10s %-14s %-7s %s%-9s%s %s%-11s %-12s %6s  %s%s\n' \
-          "$_mc" "$mark" "$_mr" "$pane" "$ep" "$host" "$_lc" "$lvl" "$C_RST" "$C_DIM" - - - 'not in World' "$C_RST"
+        if [ "$NARROW" -eq 1 ]; then
+          printf '%s%s %s%s  %s · %s%s%s\n' "$_mc" "$mark" "$pane" "$_mr" "$host" "$_lc" "$lvl" "$C_RST"
+          printf '  %snot in World%s\n' "$C_DIM" "$C_RST"
+        else
+          printf '%s%s%s %-10s %-14s %-7s %s%-9s%s %s%-11s %-12s %6s  %s%s\n' \
+            "$_mc" "$mark" "$_mr" "$pane" "$ep" "$host" "$_lc" "$lvl" "$C_RST" "$C_DIM" - - - 'not in World' "$C_RST"
+        fi
       else
         # shellcheck disable=SC2059
         printf "$FMT" "$mark" "$pane" "$ep" "$host" "$lvl" - - - 'not in World'
@@ -301,7 +349,7 @@ frame() {
   done <<EOF
 $ROWS
 EOF
-  printf '%s%s%s\n' "$C_DIM" "$C_RULE" "$C_RST"
+  draw_rule "$COLS"
   if selected; then
     if [ "$S_LEVEL" = confined ]; then
       printf '%s%s%s: last entries (provenance --episode %s)\n' "$C_BOLD" "$S_EP" "$C_RST" "$S_EP"
@@ -320,8 +368,14 @@ EOF
   fi
   [ -z "$MSG" ] || printf '%s%s%s\n' "$C_YEL" "$MSG" "$C_RST"
   MSG=
-  printf 'j/k select · n new World agent · l new plain agent · o open review or surface · w why <entry> · f finish · r revoke session · q quit\n'
-  [ "$mode" != tty ] || printf '%sa apps · p repos & allowances · s setup · g focus selected pane%s\n' "$C_DIM" "$C_RST"
+  if [ "$NARROW" -eq 1 ]; then
+    printf '%sj/k%s sel · %sn%s new · %so%s review · %sf%s finish · %sw%s why · %sr%s revoke\n' \
+      "$C_BOLD" "$C_RST" "$C_BOLD" "$C_RST" "$C_BOLD" "$C_RST" "$C_BOLD" "$C_RST" "$C_BOLD" "$C_RST" "$C_BOLD" "$C_RST"
+    printf '%sa apps · p repos · s setup · g focus · l plain · q quit%s\n' "$C_DIM" "$C_RST"
+  else
+    printf 'j/k select · n new World agent · l new plain agent · o open review or surface · w why <entry> · f finish · r revoke session · q quit\n'
+    [ "$mode" != tty ] || printf '%sa apps · p repos & allowances · s setup · g focus selected pane%s\n' "$C_DIM" "$C_RST"
+  fi
 }
 
 # say TEXT: in the panel, on the next frame; in --keys mode, now.
@@ -370,10 +424,15 @@ finish_ep() {
     say "No World pane is selected: only a World episode can be finished."
     return 0
   fi
+  set -- episode finish "$S_EP"
+  if [ -n "${S_PRESET:-}" ]; then
+    set -- "$@" --preset "$S_PRESET"
+    [ -z "${WORLD_PRESETS:-}" ] || set -- "$@" --presets-dir "$WORLD_PRESETS"
+  fi
   if [ "$mode" = tty ]; then
     stty "$saved" 2>/dev/null
-    printf '\nRunning: %s episode finish %s\n\n' "$WORLDD" "$S_EP"
-    "$WORLDD" episode finish "$S_EP"
+    printf '\nRunning: %s %s\n\n' "$WORLDD" "$*"
+    "$WORLDD" "$@"
     _rc=$?
     printf '\nPress Enter to return to World panel...'
     IFS= read -r _ || :
@@ -384,7 +443,7 @@ finish_ep() {
       say "episode finish $S_EP exited $_rc."
     fi
   else
-    "$WORLDD" episode finish "$S_EP" </dev/null 2>&1
+    "$WORLDD" "$@" </dev/null 2>&1
   fi
 }
 

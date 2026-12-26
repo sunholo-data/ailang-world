@@ -45,7 +45,7 @@ world_need_config() {
         "set $_v in $WORLD_ENV"
     fi
   done
-  : "${WORLD_PROFILE:=}" "${WORLD_GRANTS:=}" "${WORLD_MODELS:=}" "${WORLD_PRESETS:=}" "${WORLD_EXEC_PROFILES:=}" "${WORLD_CREDENTIALS_DB:=}"
+  : "${WORLD_PROFILE:=}" "${WORLD_GRANTS:=}" "${WORLD_MODELS:=}" "${WORLD_PRESETS:=}" "${WORLD_EXEC_PROFILES:=}" "${WORLD_CREDENTIALS_DB:=}" "${WORLD_AUTO_PANEL:=0}"
 }
 
 # world_need_herdr: HERDR_BIN_PATH names an executable, or refuse.
@@ -411,6 +411,62 @@ world_find_allowance() {
     ALLOW_PRESET_AGENT=$_any_agent
     ALLOW_DRAWS=$_any_draws
     ALLOW_MAX=$_any_max
+    return 0
+  fi
+  return 1
+}
+
+# world_find_preset REPO_DIR MINT_AGENT: find a launch preset for REPO_DIR
+# (even when no standing allowance is active), preferring MINT_AGENT.
+# Sets PRESET_NAME and PRESET_AGENT and returns 0 when found.
+world_find_preset() {
+  PRESET_NAME=
+  PRESET_AGENT=
+  _repo=$1
+  _agent=$2
+  [ -x "$WORLDD" ] || return 1
+  set --
+  [ -z "${WORLD_PRESETS:-}" ] || set -- "$@" --presets-dir "$WORLD_PRESETS"
+  [ -z "${WORLD_EXEC_PROFILES:-}" ] || set -- "$@" --exec-profiles-dir "$WORLD_EXEC_PROFILES"
+  _presets=$("$WORLDD" preset list "$@" </dev/null 2>/dev/null) || return 1
+  [ -n "$_presets" ] || return 1
+
+  _want_repo=$(CDPATH='' cd -- "$_repo" 2>/dev/null && pwd -P)
+  [ -n "$_want_repo" ] || _want_repo=${_repo%/}
+  _tab=$(printf '\t')
+  _nl='
+'
+  _exact_name= _exact_agent= _any_name= _any_agent=
+  _old_ifs=$IFS
+  IFS=$_nl
+  set -f
+  for _line in $_presets; do
+    [ -n "$_line" ] || continue
+    _pname=${_line%%"$_tab"*}
+    _rest=${_line#*"$_tab"}
+    [ "$_rest" != "$_line" ] || continue
+    _prepo=${_rest%%"$_tab"*}
+    _rest=${_rest#*"$_tab"}
+    _pagent=${_rest%%"$_tab"*}
+    _prepo_canon=$(CDPATH='' cd -- "$_prepo" 2>/dev/null && pwd -P)
+    [ -n "$_prepo_canon" ] || _prepo_canon=${_prepo%/}
+    [ "$_prepo_canon" = "$_want_repo" ] || continue
+    if [ "$_pagent" = "$_agent" ]; then
+      _exact_name=$_pname _exact_agent=$_pagent
+      break
+    elif [ -z "$_any_name" ]; then
+      _any_name=$_pname _any_agent=$_pagent
+    fi
+  done
+  set +f
+  IFS=$_old_ifs
+
+  if [ -n "$_exact_name" ]; then
+    PRESET_NAME=$_exact_name PRESET_AGENT=$_exact_agent
+    return 0
+  fi
+  if [ -n "$_any_name" ]; then
+    PRESET_NAME=$_any_name PRESET_AGENT=$_any_agent
     return 0
   fi
   return 1
