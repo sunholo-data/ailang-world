@@ -415,6 +415,16 @@
   color: var(--app, var(--text));
 }
 
+.asw-launch-agent-select {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font: 500 12px/1 var(--font);
+}
+
 .asw-turn-body {
   font-size: 13px;
   line-height: 1.5;

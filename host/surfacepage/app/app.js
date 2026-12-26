@@ -966,16 +966,44 @@
     }
   }
 
-  // headAppsDockHTML renders the compact installed-apps dock shown inside Heads when filtered to Apps.
-  function headAppsDockHTML(catalog) {
+  // headAppsDockHTML renders the compact apps dock shown inside Heads when filtered to Apps.
+  // Shows both published World Apps (catalog) and built-in OS Apps + recent world/app-run/v1 runs.
+  function headAppsDockHTML(catalog, recentRuns) {
     const list = Array.isArray(catalog) ? catalog : [];
+    const runs = Array.isArray(recentRuns) ? recentRuns.filter(r => r && typeof r === 'object') : [];
     const liveRuns = list.reduce((sum, c) => sum + (c.runs || []).filter(r => r.live).length, 0);
-    const pills = list.map(c => {
+    const catalogNames = new Set(list.map(c => c.name));
+    const builtinList = BUILTIN_OS_APPS.filter(a => a.slug !== 'assistant' && !catalogNames.has(a.slug));
+
+    const runCountByApp = new Map();
+    for (const r of runs) {
+      const k = String(r.app || '').toLowerCase();
+      if (k) runCountByApp.set(k, (runCountByApp.get(k) || 0) + 1);
+    }
+
+    const catalogPills = list.map(c => {
       const live = (c.runs || []).some(r => r.live);
       return `<button type="button" class="head-app-pill${live ? ' is-running' : ''}" data-app-preview="${esc(c.name)}" title="${esc(c.summary || `Open ${c.title} full screen`)}">${appGlyph(14)}<span class="hap-title">${esc(c.title)}</span>${live ? '<span class="hap-live" aria-label="running"></span>' : ''}</button>`;
-    }).join('');
+    });
+    const builtinPills = builtinList.map(a => {
+      const cnt = runCountByApp.get(a.slug) || 0;
+      const badge = cnt > 0 ? `<span class="hap-count">${cnt}</span>` : '';
+      return `<button type="button" class="head-app-pill" data-launcher-app="${esc(a.slug)}" title="${esc(a.summary || `Open ${a.title}`)}"><span class="hap-glyph" aria-hidden="true">${esc(a.icon)}</span><span class="hap-title">${esc(a.title)}</span>${badge}</button>`;
+    });
+    const recentRunPills = runs.slice(0, 3).map(r => {
+      const appDef = builtinAppBySlug(r.app);
+      const appLabel = appDef ? appDef.title : String(r.app || 'app');
+      const when = formatRecentRunTime(r.created_at);
+      return `<button type="button" class="head-app-pill is-recent-run" data-recent-run-id="${esc(r.id)}" data-recent-run-app="${esc(r.app)}" title="${esc(`${appLabel} · ${r.action || 'run'} · ${when}`)}"><span class="hap-title">${esc(appLabel)}: ${esc(r.action || 'run')}</span></button>`;
+    });
+
+    const totalApps = list.length + builtinList.length;
+    const metaParts = [`${totalApps} ready`];
+    if (liveRuns > 0) metaParts.push(`${liveRuns} running`);
+    if (runs.length > 0) metaParts.push(`${runs.length} recent run${runs.length === 1 ? '' : 's'}`);
+    const pills = [...catalogPills, ...builtinPills, ...recentRunPills].join('');
     return `<div class="head-apps-dock-inner">
-      <span class="head-apps-dock-label">${appGlyph(13)}<strong>Apps</strong><span class="head-apps-dock-meta">${list.length} installed · ${liveRuns} running</span></span>
+      <span class="head-apps-dock-label">${appGlyph(13)}<strong>Apps</strong><span class="head-apps-dock-meta">${metaParts.join(' · ')}</span></span>
       <div class="head-apps-dock-pills">${pills || '<span class="head-apps-dock-empty">No apps installed yet</span>'}</div>
       <div class="head-apps-dock-actions">
         ${list.length ? '<button type="button" class="head-app-new-btn" data-apps-launch-new="1">+ New app</button>' : ''}
@@ -5136,6 +5164,7 @@
         RECENT_APP_RUNS = data.runs;
         recentAppRunsLoadedAt = Date.now();
         if (appsViewActive()) renderAppsSpace();
+        if (headFilter === 'apps') renderHeadAppsDock();
       }
     } catch (_) {
     } finally {
@@ -5191,7 +5220,10 @@
     if (!dock) return;
     const show = headFilter === 'apps';
     dock.hidden = !show;
-    if (show) dock.innerHTML = headAppsDockHTML(currentAppsCatalog());
+    if (show) {
+      loadRecentAppRuns();
+      dock.innerHTML = headAppsDockHTML(currentAppsCatalog(), RECENT_APP_RUNS);
+    }
   }
   function syncAppsUI() {
     const cat = currentAppsCatalog();

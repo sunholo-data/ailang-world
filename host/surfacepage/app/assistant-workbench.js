@@ -1774,18 +1774,40 @@
       }
     };
 
-    const executeEpisodeLaunch = async (action, cardBtn, statusEl, extraHost) => {
+    const LAUNCH_AGENT_OPTIONS = [
+      { value: 'agy', label: 'Agy' },
+      { value: 'codex', label: 'Codex' },
+      { value: 'claude', label: 'Claude' },
+      { value: '', label: 'Preset default' },
+    ];
+
+    const normalizeLaunchAgent = (raw) => {
+      const s = String(raw || '').trim().toLowerCase();
+      return (s === 'agy' || s === 'codex' || s === 'claude') ? s : '';
+    };
+
+    const defaultLaunchAgentFor = (action, turnEngine) => {
+      return normalizeLaunchAgent(action && action.agent)
+        || normalizeLaunchAgent(turnEngine)
+        || normalizeLaunchAgent(state.engine)
+        || '';
+    };
+
+    const executeEpisodeLaunch = async (action, cardBtn, statusEl, extraHost, chosenAgent) => {
       cardBtn.disabled = true;
       statusEl.textContent = 'Launching…';
       statusEl.className = 'asw-action-status';
       extraHost.textContent = '';
       try {
+        const launchPayload = { preset: action.preset, task: action.task || action.label };
+        const agent = normalizeLaunchAgent(chosenAgent);
+        if (agent) launchPayload.agent = agent;
         const res = await win.fetch(EPISODE_LAUNCH_URL, {
           method: 'POST',
           credentials: 'omit',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ preset: action.preset, task: action.task || action.label }),
+          body: JSON.stringify(launchPayload),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
@@ -1882,7 +1904,7 @@
       }
     };
 
-    const renderActionCard = (action) => {
+    const renderActionCard = (action, turnEngine) => {
       const card = el('div', 'asw-action-card');
       const info = el('div', 'asw-action-info');
       info.append(el('div', 'asw-action-title', action.label || 'Action'));
@@ -1902,10 +1924,19 @@
         btn.addEventListener('click', () => executeScheduleAction(action, btn, statusEl));
         controls.append(btn, statusEl);
       } else if (action.kind === 'episode_launch') {
+        const agentSel = el('select', 'asw-launch-agent-select');
+        agentSel.setAttribute('aria-label', 'Episode agent');
+        agentSel.title = 'Agent that will run this confined episode';
+        for (const opt of LAUNCH_AGENT_OPTIONS) {
+          const o = el('option', '', opt.label);
+          o.value = opt.value;
+          agentSel.append(o);
+        }
+        agentSel.value = defaultLaunchAgentFor(action, turnEngine);
         const btn = el('button', 'asw-action-btn', 'Launch');
         btn.type = 'button';
-        btn.addEventListener('click', () => executeEpisodeLaunch(action, btn, statusEl, extraHost));
-        controls.append(btn, statusEl, extraHost);
+        btn.addEventListener('click', () => executeEpisodeLaunch(action, btn, statusEl, extraHost, agentSel.value));
+        controls.append(agentSel, btn, statusEl, extraHost);
       } else if (action.kind === 'cli_inspect') {
         const btn = el('button', 'asw-action-btn', 'Run check');
         btn.type = 'button';
@@ -2038,7 +2069,7 @@
           if (Array.isArray(turn.actions) && turn.actions.length > 0) {
             const actionsWrap = el('div', 'asw-actions');
             for (const action of turn.actions) {
-              actionsWrap.append(renderActionCard(action));
+              actionsWrap.append(renderActionCard(action, turn.engine));
             }
             msg.append(actionsWrap);
           }
