@@ -14,8 +14,6 @@ import (
 
 const (
 	onePasswordReadTimeout      = 20 * time.Second
-	maxOnePasswordRefLen        = 256
-	maxOnePasswordAccountLen    = 128
 	maxOnePasswordSecretBytes   = 64 * 1024
 	onePasswordServiceTokenFile = ".ailang-world/secrets/op-service-account.token"
 )
@@ -23,52 +21,6 @@ const (
 // opBinaryOverride is an internal test seam to point 1Password resolution at a
 // deterministic stub binary without touching the host's real 1Password vault.
 var opBinaryOverride string
-
-// ValidateOnePasswordRef validates a 1Password secret reference of the form
-// `op://<vault>/<item>/<field>` (or `op://<vault>/<item>/<section>/<field>`).
-func ValidateOnePasswordRef(ref string) error {
-	if len(ref) == 0 || len(ref) > maxOnePasswordRefLen {
-		return fmt.Errorf("1Password ref length must be 1..%d", maxOnePasswordRefLen)
-	}
-	if !strings.HasPrefix(ref, "op://") {
-		return fmt.Errorf("1Password ref %q must start with op://", ref)
-	}
-	for _, r := range ref {
-		if r < 0x20 || r == 0x7f {
-			return errors.New("1Password ref contains control characters")
-		}
-	}
-	rest := strings.TrimPrefix(ref, "op://")
-	parts := strings.Split(rest, "/")
-	if len(parts) < 3 {
-		return fmt.Errorf("1Password ref %q must have format op://<vault>/<item>/<field>", ref)
-	}
-	for _, p := range parts {
-		if strings.TrimSpace(p) == "" || p == "." || p == ".." {
-			return fmt.Errorf("1Password ref %q contains empty or traversal segment", ref)
-		}
-	}
-	return nil
-}
-
-// ValidateOnePasswordAccount validates an optional 1Password account shorthand/URL.
-func ValidateOnePasswordAccount(account string) error {
-	if account == "" {
-		return nil
-	}
-	if len(account) > maxOnePasswordAccountLen {
-		return fmt.Errorf("1Password account exceeds %d chars", maxOnePasswordAccountLen)
-	}
-	if strings.HasPrefix(account, "-") {
-		return errors.New("1Password account must not start with '-'")
-	}
-	for _, r := range account {
-		if r <= 0x20 || r >= 0x7f {
-			return errors.New("1Password account contains invalid characters")
-		}
-	}
-	return nil
-}
 
 // ResolveOnePasswordBinary locates the 1Password CLI (`op`) on PATH or standard
 // macOS/Linux install paths without invoking it.

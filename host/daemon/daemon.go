@@ -51,6 +51,7 @@ import (
 
 	"github.com/sunholo-data/ailang/serveapi/protocol"
 
+	"github.com/sunholo-data/ailang-world/host/ailworker"
 	"github.com/sunholo-data/ailang-world/host/archive"
 	"github.com/sunholo-data/ailang-world/host/assistantail"
 	"github.com/sunholo-data/ailang-world/host/authority"
@@ -805,6 +806,9 @@ var containerGateCheck = container.CheckRuntimeGate
 // it does not establish the cause of a probe failure or bound ctx-free work.
 func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, cfg Config) (*Daemon, error) {
 	_ = CurrentBuild()
+	if strings.TrimSpace(cfg.AilangBin) != "" {
+		ailworker.SetDefaultBin(cfg.AilangBin)
+	}
 	if cfg.SurfaceIndex != "" && cfg.SurfaceFollow != "" {
 		return nil, &StartupError{Stage: StageConfig, Detail: "surface follow refused: --surface-follow and --surface-index are mutually exclusive; next: ailang-worldd serve --help"}
 	}

@@ -175,6 +175,7 @@ ROOTS=(
   ".|world"
   "packages/se-tools|se_tools"
   "host|assistantail"
+  "host|connector"
   "apps|files"
   "apps|bigquery"
   "apps|sentry"
@@ -220,6 +221,7 @@ LEG1_MODULES=(
   design_docs/sketches/worldkernel.ail
   design_docs/sketches/worldtypes.ail
   host/assistantail/policy.ail
+  host/connector/secretpolicy.ail
   packages/se-tools/se_tools/builtins_search.ail
   packages/se-tools/se_tools/check.ail
   packages/se-tools/se_tools/cli.ail
@@ -446,6 +448,9 @@ REQUIRED_VERIFIED = {
         "actionLabelBoundsOk", "actionProposalCap", "safeSurfaceUrl",
         "safeHashTarget", "a2uiToneAllowed", "a2uiCheckStatusAllowed",
         "a2uiCardCap"},
+    "host/connector/secretpolicy.ail": {
+        "secretProviderAllowed", "onePasswordRefSafetyOk", "onePasswordAccountOk",
+        "connectorEnvKeyBlocked", "secretEnvNameOk"},
     "apps/files/app.ail": {
         "filesExportExtAllowed", "filesExportChainsDocparse",
         "filesContentBytesOk", "filesChainDepthOk", "filesActionAllowed"},
@@ -1283,6 +1288,35 @@ if passed != required or unexpected or len(tests) != len(required) or result.get
              f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
              f"failed_tests={result.get('failed_tests')}")
 print(f"   ✓ all {len(required)} apps/github/app named tests pass")
+PY
+
+# ── Leg 2x — Connector Secret & Env Policy named inline tests ─
+echo "── Leg 2x: host/connector/secretpolicy named inline tests"
+( cd host && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json connector/secretpolicy.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on connector/secretpolicy.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"secretProviderAllowed": 6, "onePasswordRefSafetyOk": 11, "onePasswordAccountOk": 7,
+        "connectorEnvKeyBlocked": 13, "secretEnvNameOk": 7}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ host/connector/secretpolicy test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ host/connector/secretpolicy test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} host/connector/secretpolicy named tests pass")
 PY
 
 # ── Leg 2 — named inline tests (directory mode, V18/V22) ──────────────────────

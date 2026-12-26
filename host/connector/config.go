@@ -240,31 +240,16 @@ func ParseConfig(raw []byte) (*Config, error) {
 		return nil, errors.New("connector must allowlist at least one tool")
 	}
 	for envName, spec := range cfg.Secrets {
-		if envName == "" || strings.Contains(envName, "=") {
-			return nil, fmt.Errorf("invalid secret env name %q", envName)
-		}
-		switch spec.Provider {
-		case SecretProviderFile0600, SecretProviderFile0600Path:
-			if !filepath.IsAbs(spec.Path) {
-				return nil, fmt.Errorf("secret %q: path %q must be absolute", envName, spec.Path)
-			}
-		case SecretProviderOnePassword:
-			if err := ValidateOnePasswordRef(spec.Ref); err != nil {
-				return nil, fmt.Errorf("secret %q: %w", envName, err)
-			}
-			if err := ValidateOnePasswordAccount(spec.Account); err != nil {
-				return nil, fmt.Errorf("secret %q: %w", envName, err)
-			}
-		default:
-			return nil, fmt.Errorf("secret %q: unsupported provider %q (want %q, %q, or %q)", envName, spec.Provider, SecretProviderFile0600, SecretProviderFile0600Path, SecretProviderOnePassword)
+		if err := validateSecretSpecAIL(envName, spec); err != nil {
+			return nil, err
 		}
 	}
 	if len(cfg.Env) > 0 && cfg.Transport != TransportStdio {
 		return nil, fmt.Errorf("env is only valid with transport %q", TransportStdio)
 	}
 	for k, v := range cfg.Env {
-		if !isSafeConnectorEnvKey(k) {
-			return nil, fmt.Errorf("invalid connector env key %q", k)
+		if err := validateConnectorEnvKeyAIL(k); err != nil {
+			return nil, err
 		}
 		if _, dupSecret := cfg.Secrets[k]; dupSecret {
 			return nil, fmt.Errorf("connector env key %q collides with secrets", k)
@@ -415,26 +400,6 @@ type ResolvedSecret struct {
 	EnvName     string
 	Value       []byte
 	RedactExtra []byte
-}
-
-func isSafeConnectorEnvKey(k string) bool {
-	if k == "" || len(k) > 64 {
-		return false
-	}
-	for i := 0; i < len(k); i++ {
-		c := k[i]
-		ok := (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9' && i > 0) || c == '_'
-		if !ok {
-			return false
-		}
-	}
-	switch {
-	case k == "PATH", k == "HOME", k == "USER", k == "TMPDIR", k == "IFS", k == "NODE_OPTIONS":
-		return false
-	case strings.HasPrefix(k, "LD_"), strings.HasPrefix(k, "DYLD_"):
-		return false
-	}
-	return true
 }
 
 // ResolveSecrets reads all declared secrets on demand, enforcing outside-repo
