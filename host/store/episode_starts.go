@@ -77,6 +77,7 @@ type StartCheck struct {
 	Unsandboxed bool     `json:"unsandboxed,omitempty"`
 	Sandbox     string   `json:"sandbox"`
 	Exec        string   `json:"exec,omitempty"`
+	ExecLong    bool     `json:"exec_long,omitempty"`
 	Args        []string `json:"args"`
 }
 

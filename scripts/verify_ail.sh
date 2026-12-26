@@ -480,8 +480,9 @@ REQUIRED_VERIFIED = {
         "contentSizeOk", "runRefShapeOk", "chainDepthOk", "filesActionOk"},
     "design_docs/sketches/policylaw.ail": {
         "graderCheckRefusal", "graderCwd", "graderTimeout", "graderClass", "presetPinFits",
-        "finishCheckRefusal", "launchModeOf", "launchWallSeconds", "outcomeClass",
-        "outcomeCategory", "entriesFrom", "entriesTo", "intentRefusal", "effectIntentRefusal"},
+        "presetPinUsesLong", "finishCheckRefusal", "launchModeOf", "launchWallSeconds",
+        "outcomeClass", "outcomeCategory", "entriesFrom", "entriesTo", "intentRefusal",
+        "effectIntentRefusal"},
     "design_docs/sketches/decisionpacket.ail": {
         "policyCode", "scheduleWellFormed", "mintable", "mintedScheduleWellFormed",
         "producerFieldsOk", "sameRef", "packetRefusal", "samePair", "lifecycleOk"},
@@ -824,7 +825,7 @@ python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 POLICYLAW_TESTS = {  # function -> number of named inline tests
     "graderCheckRefusal": 9, "graderName": 5, "graderCwd": 3, "graderTimeout": 3, "graderClass": 2,
-    "presetPinFits": 7, "finishCheckRefusal": 12, "launchModeOf": 6, "launchWallSeconds": 5,
+    "presetPinFits": 12, "presetPinUsesLong": 7, "finishCheckRefusal": 12, "launchModeOf": 6, "launchWallSeconds": 5,
     "sessionGrantsText": 7, "outcomeClass": 2, "outcomeCategory": 2, "entriesFrom": 3,
     "entriesTo": 4, "outcomeRule": 3, "intentRefusal": 10, "effectIntentRefusal": 8,
     "effectInvocationShape": 12,

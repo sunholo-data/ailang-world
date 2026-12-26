@@ -85,10 +85,10 @@ func finishRefusalCode(tb testing.TB, err error) string {
 	return ""
 }
 
-// pinFixture is preset_test.go's go-test profile with the row's timeout.
-func pinFixture(timeoutMS int) *broker.ExecProfile {
+// pinFixture is preset_test.go's go-test profile with the row's timeouts.
+func pinFixture(timeoutMS, longTimeoutMS int) *broker.ExecProfile {
 	return &broker.ExecProfile{Project: "fixture", Root: ".", TimeoutMS: timeoutMS, Commands: map[string]broker.ExecProfileCommand{
-		"go-test": {ExecCommand: broker.ExecCommand{Argv: []string{"go", "test"}, Flags: map[string]string{"-run": broker.ExecClassRegex}, Positional: broker.ExecPositionalPkgPattern, MaxArgs: 16}},
+		"go-test": {ExecCommand: broker.ExecCommand{Argv: []string{"go", "test"}, Flags: map[string]string{"-run": broker.ExecClassRegex}, Positional: broker.ExecPositionalPkgPattern, MaxArgs: 16, LongTimeoutMS: longTimeoutMS}},
 	}}
 }
 
@@ -99,7 +99,7 @@ func outcomeFor(first, last int64, c store.StartCheck, passed bool) taskOutcome 
 
 func TestPolicyLawSketchRows(t *testing.T) {
 	laws := policyLawSketch(t, "graderCheckRefusal", "graderName", "graderCwd", "graderTimeout",
-		"graderClass", "presetPinFits", "finishCheckRefusal", "launchModeOf", "launchWallSeconds",
+		"graderClass", "presetPinFits", "presetPinUsesLong", "finishCheckRefusal", "launchModeOf", "launchWallSeconds",
 		"sessionGrantsText", "outcomeClass", "outcomeCategory", "entriesFrom", "entriesTo", "outcomeRule")
 	wt := t.TempDir()
 	plainCheck := store.StartCheck{Name: "c", Argv: []string{"go", "test"}, Cwd: "."}
@@ -161,7 +161,12 @@ func TestPolicyLawSketchRows(t *testing.T) {
 				cwd = "."
 			}
 			c := []store.StartCheck{{Name: "c", Argv: argv, Cwd: cwd, TimeoutS: float64(sketchtest.Int(tb, a, 4)), Unsandboxed: sketchtest.Bool(tb, a, 0)}}
-			return pinPresetChecks(c, pinFixture(int(sketchtest.Int(tb, a, 5)))) == nil
+			return pinPresetChecks(c, pinFixture(int(sketchtest.Int(tb, a, 5)), int(sketchtest.Int(tb, a, 6))), sketchtest.Bool(tb, a, 7)) == nil
+		},
+		"presetPinUsesLong": func(tb testing.TB, a []any) any {
+			c := []store.StartCheck{{Name: "c", Argv: []string{"go", "test", "./..."}, Cwd: ".", TimeoutS: float64(sketchtest.Int(tb, a, 0))}}
+			err := pinPresetChecks(c, pinFixture(int(sketchtest.Int(tb, a, 1)), int(sketchtest.Int(tb, a, 2))), sketchtest.Bool(tb, a, 3))
+			return err == nil && c[0].ExecLong
 		},
 		"finishCheckRefusal": func(tb testing.TB, a []any) any {
 			name := "c"
@@ -273,6 +278,6 @@ func TestPolicyLawSketchRows(t *testing.T) {
 			c := store.StartCheck{Name: "c", Argv: argv, Cwd: sketchtest.Str(tb, a, 2), Unsandboxed: sketchtest.Bool(tb, a, 1)}
 			return outcomeFor(1, 2, c, true).Grading.Rule
 		},
-	}, 73)
+	}, 85)
 	t.Logf("evaluated %d policy-law rows", n)
 }

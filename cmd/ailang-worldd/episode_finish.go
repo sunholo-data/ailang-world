@@ -734,6 +734,9 @@ func finishUnattributed(paths []string, r daemon.EpisodeReport) []string {
 }
 
 func finishSandboxCheck(ctx context.Context, c *client, token string, check store.StartCheck) (checkrun.Result, error) {
+	if check.ExecLong {
+		return finishSandboxLongCheck(ctx, c, token, check)
+	}
 	r := checkrun.Result{ExitCode: -1}
 	out, err := (mcpClient{c: c, token: token}).post(ctx, "tools/call", 1, map[string]any{
 		"name": "workspace-exec", "arguments": map[string]any{"command": check.Exec, "args": check.Args},
@@ -769,6 +772,134 @@ func finishSandboxCheck(ctx context.Context, c *client, token string, check stor
 	}
 	r.ExitCode = *result.ExitCode
 	return r, nil
+}
+
+func finishSandboxLongCheck(ctx context.Context, c *client, token string, check store.StartCheck) (checkrun.Result, error) {
+	r := checkrun.Result{ExitCode: -1}
+	mcp := mcpClient{c: c, token: token}
+	startArgs := map[string]any{"command": check.Exec}
+	if len(check.Args) > 0 {
+		startArgs["args"] = check.Args
+	}
+	out, err := mcp.post(ctx, "tools/call", 1, map[string]any{
+		"name": "workspace-exec-start", "arguments": startArgs,
+	})
+	if err != nil {
+		return r, err
+	}
+	if out.Kind != mcpResult {
+		return r, fmt.Errorf("workspace-exec-start failed: %s %v", out.Body, out.Error)
+	}
+	var startEnv struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+		IsError bool `json:"isError"`
+	}
+	if json.Unmarshal(out.Result, &startEnv) != nil || len(startEnv.Content) == 0 {
+		return r, fmt.Errorf("malformed workspace-exec-start result")
+	}
+	var started struct {
+		RunID   string `json:"run_id"`
+		Status  string `json:"status"`
+		Refused string `json:"refused"`
+	}
+	if err := json.Unmarshal([]byte(startEnv.Content[0].Text), &started); err != nil {
+		return r, err
+	}
+	if startEnv.IsError || started.RunID == "" || started.Refused != "" {
+		return r, fmt.Errorf("workspace-exec-start refused: %s", started.Refused)
+	}
+
+	var deadline time.Time
+	if check.TimeoutS > 0 {
+		deadline = time.Now().Add(time.Duration(check.TimeoutS * float64(time.Second)))
+	}
+	cancelRun := func() {
+		cancelCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		_, _ = mcp.post(cancelCtx, "tools/call", 999999, map[string]any{
+			"name": "workspace-exec-collect", "arguments": map[string]any{
+				"run_id": started.RunID, "wait_ms": 0, "cancel": true,
+			},
+		})
+	}
+
+	for reqID := 2; ; reqID++ {
+		if ctx.Err() != nil {
+			cancelRun()
+			return r, fmt.Errorf("workspace-exec-collect cancelled: %w", ctx.Err())
+		}
+		waitMS := broker.ExecLongMaxWaitMS
+		if !deadline.IsZero() {
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				cancelRun()
+				return r, fmt.Errorf("workspace-exec-collect timed out after %.0fs", check.TimeoutS)
+			}
+			if remMS := int(remaining / time.Millisecond); remMS < waitMS {
+				waitMS = max(0, remMS)
+			}
+		}
+		collOut, err := mcp.post(ctx, "tools/call", reqID, map[string]any{
+			"name": "workspace-exec-collect", "arguments": map[string]any{
+				"run_id": started.RunID, "wait_ms": waitMS,
+			},
+		})
+		if err != nil {
+			cancelRun()
+			return r, err
+		}
+		if collOut.Kind != mcpResult {
+			return r, fmt.Errorf("workspace-exec-collect failed: %s %v", collOut.Body, collOut.Error)
+		}
+		var collEnv struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+			IsError bool `json:"isError"`
+		}
+		if json.Unmarshal(collOut.Result, &collEnv) != nil || len(collEnv.Content) == 0 {
+			return r, fmt.Errorf("malformed workspace-exec-collect result")
+		}
+		var collected struct {
+			Status  string `json:"status"`
+			Reason  string `json:"reason"`
+			Refused string `json:"refused"`
+			Result  *struct {
+				ExitCode *int   `json:"exit_code"`
+				Stdout   string `json:"stdout"`
+				Stderr   string `json:"stderr"`
+				TimedOut bool   `json:"timed_out"`
+				Refused  string `json:"refused"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(collEnv.Content[0].Text), &collected); err != nil {
+			return r, err
+		}
+		if collEnv.IsError || collected.Refused != "" {
+			return r, fmt.Errorf("workspace-exec-collect refused: %s", collected.Refused)
+		}
+		switch collected.Status {
+		case broker.ExecLongStatusRunning:
+			continue
+		case broker.ExecLongStatusFinished:
+			if collected.Result == nil || collected.Result.ExitCode == nil {
+				return r, fmt.Errorf("malformed workspace-exec-collect terminal result")
+			}
+			r.Stdout, r.Stderr = collected.Result.Stdout, collected.Result.Stderr
+			if collected.Result.TimedOut {
+				return r, fmt.Errorf("workspace-exec-long timed out")
+			}
+			r.ExitCode = *collected.Result.ExitCode
+			return r, nil
+		default:
+			if collected.Result != nil {
+				r.Stdout, r.Stderr = collected.Result.Stdout, collected.Result.Stderr
+			}
+			return r, fmt.Errorf("workspace-exec-long %s: %s", collected.Status, collected.Reason)
+		}
+	}
 }
 
 func clipOutcomeHead(s string) string {

@@ -289,28 +289,38 @@ func TestPresetRefusalsBeforeDaemon(t *testing.T) {
 
 func TestPresetCheckMatcherUsesProfileGrammarAndTimeout(t *testing.T) {
 	p := &broker.ExecProfile{Project: "fixture", Root: ".", TimeoutMS: 9000, Commands: map[string]broker.ExecProfileCommand{
-		"go-test": {ExecCommand: broker.ExecCommand{Argv: []string{"go", "test"}, Flags: map[string]string{"-run": broker.ExecClassRegex}, Positional: broker.ExecPositionalPkgPattern, MaxArgs: 16}},
+		"go-test": {ExecCommand: broker.ExecCommand{Argv: []string{"go", "test"}, Flags: map[string]string{"-run": broker.ExecClassRegex}, Positional: broker.ExecPositionalPkgPattern, MaxArgs: 16, LongTimeoutMS: 1200000}},
+		"gofmt":   {ExecCommand: broker.ExecCommand{Argv: []string{"gofmt", "-l"}, Positional: broker.ExecPositionalRelpath, MaxArgs: 8}},
 	}}
 	for _, tc := range []struct {
-		name    string
-		argv    []string
-		cwd     string
-		timeout float64
-		valid   bool
+		name        string
+		argv        []string
+		cwd         string
+		timeout     float64
+		hasExecLong bool
+		valid       bool
+		wantLong    bool
+		wantExec    string
+		wantArgs    []string
 	}{
-		{"valid", []string{"go", "test", "-run", "TestOne", "./..."}, ".", 9, true},
-		{"slow", []string{"go", "test", "./..."}, ".", 900, false},
-		{"grammar", []string{"go", "test", "-bad"}, ".", 9, false},
-		{"cwd", []string{"go", "test", "./..."}, "backend", 9, false},
-		{"make", []string{"make", "test"}, ".", 9, false},
+		{"valid-short", []string{"go", "test", "-run", "TestOne", "./..."}, ".", 9, false, true, false, "go-test", []string{"-run=TestOne", "./..."}},
+		{"valid-short-with-long-grant", []string{"go", "test", "-run", "TestOne", "./..."}, ".", 9, true, true, false, "go-test", []string{"-run=TestOne", "./..."}},
+		{"valid-long", []string{"go", "test", "./..."}, ".", 600, true, true, true, "go-test", []string{"./..."}},
+		{"long-missing-grant", []string{"go", "test", "./..."}, ".", 600, false, false, false, "", nil},
+		{"long-exceeds-cap", []string{"go", "test", "./..."}, ".", 1201, true, false, false, "", nil},
+		{"short-only-command", []string{"gofmt", "-l", "a.go"}, ".", 60, true, false, false, "", nil},
+		{"slow", []string{"go", "test", "./..."}, ".", 900, false, false, false, "", nil},
+		{"grammar", []string{"go", "test", "-bad"}, ".", 9, true, false, false, "", nil},
+		{"cwd", []string{"go", "test", "./..."}, "backend", 9, true, false, false, "", nil},
+		{"make", []string{"make", "test"}, ".", 9, true, false, false, "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := []store.StartCheck{{Name: tc.name, Argv: tc.argv, Cwd: tc.cwd, TimeoutS: tc.timeout}}
-			err := pinPresetChecks(c, p)
+			err := pinPresetChecks(c, p, tc.hasExecLong)
 			if (err == nil) != tc.valid {
 				t.Fatalf("%+v %v", c, err)
 			}
-			if tc.valid && (c[0].Exec != "go-test" || !reflect.DeepEqual(c[0].Args, []string{"-run=TestOne", "./..."})) {
+			if tc.valid && (c[0].Exec != tc.wantExec || c[0].ExecLong != tc.wantLong || !reflect.DeepEqual(c[0].Args, tc.wantArgs)) {
 				t.Fatalf("unpinned/unnormalized: %+v", c)
 			}
 		})

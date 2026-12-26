@@ -95,7 +95,7 @@ func (e serviceEnv) finishInputs(ctx context.Context, c runnerConfig, src operat
 		}
 	}
 	checks, err := validateGraderChecks(preset.Checks, preset.Name)
-	if err != nil || pinPresetChecks(checks, profile) != nil || !reflect.DeepEqual(checks, start.Checks) {
+	if err != nil || pinPresetChecks(checks, profile, presetGrantsExecLong(preset.Grants)) != nil || !reflect.DeepEqual(checks, start.Checks) {
 		return out, errOperatorFinishReview
 	}
 	sessions, err := ro.ListSessions(ctx, ep, 2)

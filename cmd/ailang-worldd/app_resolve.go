@@ -144,7 +144,7 @@ func resolveAppCommand(args []string, out, errOut io.Writer) int {
 		if loadErr != nil {
 			err = loadErr
 		} else {
-			err = pinPresetChecks(checks, profile)
+			err = pinPresetChecks(checks, profile, presetGrantsExecLong(p.Grants))
 		}
 	}
 	if err != nil {

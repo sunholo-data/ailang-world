@@ -222,4 +222,37 @@ func TestOperatorFinishAdmission(t *testing.T) {
 			t.Fatalf("signed non-surface finish crossed confirm: HTTP %d %s", got.Code, got.Body.String())
 		}
 	})
+
+	t.Run("unsandboxed-check-explains-block", func(t *testing.T) {
+		f.write(func(ctx context.Context, c *store.Credentials) error {
+			return c.MintSessionWithStart(ctx, store.SessionRow{
+				CredentialID: "cred-unsandboxed",
+				EpisodeID:    "ep-unsandboxed",
+				GrantsJSON:   "[]",
+				CreatedAt:    apT0,
+				ExpiresAt:    apT0 + 3600,
+			}, &store.EpisodeStart{
+				Schema:  "world/episode-start/v1",
+				Episode: "ep-unsandboxed",
+				Preset:  store.StartPreset{Name: "p"},
+				Checks: []store.StartCheck{
+					{Name: "suite", Argv: []string{"go", "test", "./..."}, Cwd: ".", TimeoutS: 900, Unsandboxed: true},
+				},
+			})
+		})
+		unsandboxedQuery := "/surface/verb.json?q=" + url.QueryEscape("episode finish ep-unsandboxed --preset p --confirm-on-surface")
+		ans := get(unsandboxedQuery)
+		if ans.Outcome != "terminal" || !strings.Contains(ans.Reason, "finish blocked: preset has unsandboxed check(s)") {
+			t.Fatalf("unsandboxed finish verb answer = %+v, want clear finish blocked reason", ans)
+		}
+		unsandboxedReq := operatorRequestBody{
+			Argv:                []string{"episode", "finish", "ep-unsandboxed", "--preset", "p", "--confirm-on-surface"},
+			OperationID:         opRequest(77).OperationID,
+			CatalogueGeneration: review.CatalogueGeneration,
+		}
+		got := post(operatorPath, opJSON(unsandboxedReq))
+		if got.Code != http.StatusConflict || !strings.Contains(got.Body.String(), "unsandboxed check(s)") {
+			t.Fatalf("unsandboxed finish POST = HTTP %d %s", got.Code, got.Body.String())
+		}
+	})
 }

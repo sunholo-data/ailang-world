@@ -27,6 +27,8 @@ var errOperatorFinishChanges = errors.New("protected or unattributed changes nee
 
 var errOperatorFinishAuth = errors.New("finish blocked: github-auth; repair PATH, GitHub login or Git credential helper in attended service-runner setup and re-run readiness")
 
+var errOperatorFinishUnsandboxed = errors.New("finish blocked: preset has unsandboxed check(s) that require terminal confirmation; pin them to a sandboxed profile command with long_timeout_ms to enable browser finish")
+
 func supportedOperatorAction(in *verbs.OperatorIntent) bool {
 	return in != nil && (in.Kind == "start" || in.Kind == "finish")
 }
@@ -59,6 +61,15 @@ func (d *Daemon) operatorActionForIntent(ctx context.Context, db *store.Credenti
 	entry, err := h.FinishReview(in.Episode, in.Preset)
 	served, pathErr := store.CanonicalPath(d.credentialsPath)
 	if err != nil || pathErr != nil || entry.Store != served {
+		if err != nil {
+			if start, sErr := db.EpisodeStart(ctx, in.Episode); sErr == nil && start != nil && start.Preset.Name == in.Preset {
+				for _, check := range start.Checks {
+					if check.Unsandboxed {
+						return h, approval.OperatorAction{}, errOperatorFinishUnsandboxed
+					}
+				}
+			}
+		}
 		return h, approval.OperatorAction{}, store.ErrOperatorRunner
 	}
 	if len(entry.Protected) != 0 || len(entry.Unattributed) != 0 {
@@ -103,7 +114,7 @@ func (d *Daemon) operatorVerb(r *http.Request, argv []string, out *verbAnswer) b
 				out.Outcome, out.Reason, out.Argv, out.Text = "review", "", action.Argv, action.Review
 				out.CatalogueGeneration = h.CatalogueGeneration
 				return true
-			case errors.Is(err, errOperatorFinishAuth), errors.Is(err, errOperatorFinishChanges), errors.As(err, &herdr):
+			case errors.Is(err, errOperatorFinishAuth), errors.Is(err, errOperatorFinishChanges), errors.Is(err, errOperatorFinishUnsandboxed), errors.As(err, &herdr):
 				out.Outcome, out.Reason, out.CLI = "terminal", err.Error(), a.CLI
 				return true
 			}
@@ -308,7 +319,7 @@ func (d *Daemon) operatorError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &herdr):
 		writeApprovalRefusal(w, http.StatusServiceUnavailable, "RunnerUnavailable", herdr.Error())
-	case errors.Is(err, errOperatorFinishAuth), errors.Is(err, errOperatorFinishChanges):
+	case errors.Is(err, errOperatorFinishAuth), errors.Is(err, errOperatorFinishChanges), errors.Is(err, errOperatorFinishUnsandboxed):
 		writeApprovalRefusal(w, http.StatusConflict, "RunnerUnavailable", err.Error())
 	case isOlderStore(err), errors.Is(err, store.ErrOperatorRunner):
 		writeApprovalRefusal(w, http.StatusServiceUnavailable, "RunnerUnavailable", operatorUnavailable+"; review again")

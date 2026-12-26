@@ -261,7 +261,17 @@ func validateGraderChecks(raw []json.RawMessage, episode string) ([]store.StartC
 	return out, nil
 }
 
-func pinPresetChecks(checks []store.StartCheck, p *broker.ExecProfile) error {
+func presetGrantsExecLong(grants []presetGrant) bool {
+	has := false
+	for _, g := range grants {
+		if g.Effect == broker.EffectWorkspaceExecLong && g.Scope == broker.WorkspaceScope {
+			has = g.Budget > 0
+		}
+	}
+	return has
+}
+
+func pinPresetChecks(checks []store.StartCheck, p *broker.ExecProfile, hasExecLong bool) error {
 	for i := range checks {
 		c := &checks[i]
 		if c.Unsandboxed {
@@ -287,16 +297,19 @@ func pinPresetChecks(checks []store.StartCheck, p *broker.ExecProfile) error {
 					continue
 				}
 				args, err := broker.MatchExecArgs(cmd.ExecCommand, c.Argv[n:])
-				if err != nil || filepath.Clean(c.Cwd) != filepath.Clean(p.Root) || c.TimeoutS <= 0 || c.TimeoutS*1000 > float64(p.TimeoutMS) {
+				fitsShort := c.TimeoutS > 0 && c.TimeoutS*1000 <= float64(p.TimeoutMS)
+				fitsLong := hasExecLong && cmd.LongTimeoutMS > 0 && c.TimeoutS > 0 && c.TimeoutS*1000 <= float64(cmd.LongTimeoutMS)
+				if err != nil || filepath.Clean(c.Cwd) != filepath.Clean(p.Root) || (!fitsShort && !fitsLong) {
 					continue
 				}
-				c.Exec, c.Args = id, args
+				c.Exec, c.Args, c.ExecLong = id, args, !fitsShort
 				break
 			}
 		}
 		if c.Exec == "" {
 			return presetRefusal(fmt.Sprintf("check %s: no matching profile command for %q (nearest command: %s)", c.Name, strings.Join(c.Argv, " "), nearest),
-				"the argv, cwd, grammar and timeout must fit one sandbox command", "add \"unsandboxed\": true, or a profile command; row 145 covers long runs")
+				"the argv, cwd, grammar and timeout must fit one sandbox command",
+				"add a profile command (with long_timeout_ms and Workspace.ExecLong for checks over the short timeout), or \"unsandboxed\": true")
 		}
 	}
 	return nil
@@ -458,7 +471,7 @@ func loadLaunchPreset(ctx context.Context, name, dir, profilesDir, workspaceRoot
 	} else if hasGrant(r.Grants, broker.EffectWorkspaceExecLong) {
 		return nil, errors.New("Workspace.ExecLong requires a preset profile")
 	}
-	if err := pinPresetChecks(r.Checks, profile); err != nil {
+	if err := pinPresetChecks(r.Checks, profile, presetGrantsExecLong(p.Grants)); err != nil {
 		return nil, err
 	}
 	r.Preset.Repo, err = expandPresetPath(p.Repo)

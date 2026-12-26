@@ -103,24 +103,58 @@ tests [
 
 -- A sandboxed check pins to a profile command only when the command's argv is a prefix of the
 -- check's, the rest of the check's argv fits the command's grammar (execargs.ail's matchArgs),
--- the check runs at the profile root, and its timeout is positive and within the profile's.
--- An unsandboxed check is not pinned and always fits.
+-- the check runs at the profile root, and its timeout is positive and fits either the short
+-- profile timeout or (when the command declares long_timeout_ms and the preset grants
+-- Workspace.ExecLong) the command's long_timeout_ms. An unsandboxed check is not pinned and
+-- always fits.
 export func presetPinFits(unsandboxed: bool, prefixMatched: bool, argsOk: bool, cwdIsRoot: bool,
-                          timeoutS: int, profileTimeoutMs: int) -> bool ! {}
+                          timeoutS: int, profileTimeoutMs: int, cmdLongTimeoutMs: int,
+                          hasExecLong: bool) -> bool ! {}
 ensures { result == (unsandboxed || (prefixMatched && argsOk && cwdIsRoot && timeoutS > 0
-                                     && timeoutS * 1000 <= profileTimeoutMs)) }
+                                     && (timeoutS * 1000 <= profileTimeoutMs
+                                         || (hasExecLong && cmdLongTimeoutMs > 0
+                                             && timeoutS * 1000 <= cmdLongTimeoutMs)))) }
 tests [
-  ((false, true, true, true, 9, 9000), true),
-  ((false, true, true, true, 900, 9000), false),
-  ((false, true, false, true, 9, 9000), false),
-  ((false, true, true, false, 9, 9000), false),
-  ((false, false, true, true, 9, 9000), false),
-  ((false, true, true, true, 0, 9000), false),
-  ((true, false, false, false, 900, 9000), true)
+  ((false, true, true, true, 9, 9000, 0, false), true),
+  ((false, true, true, true, 900, 9000, 0, false), false),
+  ((false, true, true, true, 600, 9000, 1200000, true), true),
+  ((false, true, true, true, 1200, 9000, 1200000, true), true),
+  ((false, true, true, true, 1201, 9000, 1200000, true), false),
+  ((false, true, true, true, 600, 9000, 1200000, false), false),
+  ((false, true, true, true, 600, 9000, 0, true), false),
+  ((false, true, false, true, 9, 9000, 1200000, true), false),
+  ((false, true, true, false, 9, 9000, 1200000, true), false),
+  ((false, false, true, true, 9, 9000, 1200000, true), false),
+  ((false, true, true, true, 0, 9000, 1200000, true), false),
+  ((true, false, false, false, 900, 9000, 0, false), true)
 ]
 {
   unsandboxed || (prefixMatched && argsOk && cwdIsRoot && timeoutS > 0
-                  && timeoutS * 1000 <= profileTimeoutMs)
+                  && (timeoutS * 1000 <= profileTimeoutMs
+                      || (hasExecLong && cmdLongTimeoutMs > 0
+                          && timeoutS * 1000 <= cmdLongTimeoutMs)))
+}
+
+-- A pinned sandboxed check uses the long-run exec lane (Workspace.ExecLong) if and only if
+-- its timeout exceeds the short profile timeout while fitting the command's long_timeout_ms.
+export func presetPinUsesLong(timeoutS: int, profileTimeoutMs: int, cmdLongTimeoutMs: int,
+                              hasExecLong: bool) -> bool ! {}
+ensures { result == (hasExecLong && cmdLongTimeoutMs > 0 && timeoutS > 0
+                     && timeoutS * 1000 > profileTimeoutMs
+                     && timeoutS * 1000 <= cmdLongTimeoutMs) }
+tests [
+  ((9, 9000, 0, false), false),
+  ((9, 9000, 1200000, true), false),
+  ((10, 9000, 1200000, true), true),
+  ((600, 9000, 1200000, true), true),
+  ((1201, 9000, 1200000, true), false),
+  ((600, 9000, 1200000, false), false),
+  ((600, 9000, 0, true), false)
+]
+{
+  hasExecLong && cmdLongTimeoutMs > 0 && timeoutS > 0
+  && timeoutS * 1000 > profileTimeoutMs
+  && timeoutS * 1000 <= cmdLongTimeoutMs
 }
 
 -- ── Finish checks (validateFinishChecks, the lexical half) ────────────────────────────────────
