@@ -48,6 +48,11 @@ const SecretProviderFile0600 = "file0600"
 // redacting its file contents from all responses and errors.
 const SecretProviderFile0600Path = "file0600_path"
 
+// SecretProviderOnePassword resolves an `op://vault/item/field` secret reference
+// on demand via the 1Password CLI (`op read --no-newline`), keeping zero
+// plaintext secret files on disk while redacting all resolved bytes on return.
+const SecretProviderOnePassword = "op"
+
 // Config is a validated world/connector/v1 host configuration.
 type Config struct {
 	Schema    string                `json:"schema"`
@@ -105,6 +110,8 @@ type MessagesStore struct {
 type SecretSpec struct {
 	Provider string `json:"provider"`
 	Path     string `json:"path,omitempty"`
+	Ref      string `json:"ref,omitempty"`
+	Account  string `json:"account,omitempty"`
 }
 
 // ToolSpec declares one allowlisted tool exposed by a connector.
@@ -236,11 +243,20 @@ func ParseConfig(raw []byte) (*Config, error) {
 		if envName == "" || strings.Contains(envName, "=") {
 			return nil, fmt.Errorf("invalid secret env name %q", envName)
 		}
-		if spec.Provider != SecretProviderFile0600 && spec.Provider != SecretProviderFile0600Path {
-			return nil, fmt.Errorf("secret %q: unsupported provider %q (want %q or %q)", envName, spec.Provider, SecretProviderFile0600, SecretProviderFile0600Path)
-		}
-		if !filepath.IsAbs(spec.Path) {
-			return nil, fmt.Errorf("secret %q: path %q must be absolute", envName, spec.Path)
+		switch spec.Provider {
+		case SecretProviderFile0600, SecretProviderFile0600Path:
+			if !filepath.IsAbs(spec.Path) {
+				return nil, fmt.Errorf("secret %q: path %q must be absolute", envName, spec.Path)
+			}
+		case SecretProviderOnePassword:
+			if err := ValidateOnePasswordRef(spec.Ref); err != nil {
+				return nil, fmt.Errorf("secret %q: %w", envName, err)
+			}
+			if err := ValidateOnePasswordAccount(spec.Account); err != nil {
+				return nil, fmt.Errorf("secret %q: %w", envName, err)
+			}
+		default:
+			return nil, fmt.Errorf("secret %q: unsupported provider %q (want %q, %q, or %q)", envName, spec.Provider, SecretProviderFile0600, SecretProviderFile0600Path, SecretProviderOnePassword)
 		}
 	}
 	if len(cfg.Env) > 0 && cfg.Transport != TransportStdio {
@@ -435,6 +451,14 @@ func (c *Config) ResolveSecrets(repoRoot string) ([]ResolvedSecret, error) {
 	out := make([]ResolvedSecret, 0, len(names))
 	for _, name := range names {
 		spec := c.Secrets[name]
+		if spec.Provider == SecretProviderOnePassword {
+			val, err := ReadOnePasswordSecret(spec.Ref, spec.Account)
+			if err != nil {
+				return nil, fmt.Errorf("connector %s: secret %s: %w", c.Name, name, err)
+			}
+			out = append(out, ResolvedSecret{EnvName: name, Value: val})
+			continue
+		}
 		val, resolvedPath, err := readFile0600SecretWithPath(spec.Path, repoRoot)
 		if err != nil {
 			return nil, fmt.Errorf("connector %s: secret %s: %w", c.Name, name, err)

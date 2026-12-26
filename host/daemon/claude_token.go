@@ -11,12 +11,24 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/sunholo-data/ailang-world/host/connector"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 )
 
 const claudeTokenKey = "CLAUDE_CODE_OAUTH_TOKEN"
 
 var claudeTokenRE = regexp.MustCompile("^[A-Za-z0-9._~+/=-]+$")
+
+var claudeOnePasswordReader = func(ref string) ([]byte, error) {
+	return connector.ReadOnePasswordSecret(ref, "")
+}
+
+func isValidClaudeTokenOrOpRef(v string) bool {
+	if strings.HasPrefix(v, "op://") {
+		return connector.ValidateOnePasswordRef(v) == nil
+	}
+	return len(v) <= 4096 && claudeTokenRE.MatchString(v)
+}
 
 func parseClaudeToken(raw []byte) (value, state string) {
 	state = "absent"
@@ -35,7 +47,7 @@ func parseClaudeToken(raw []byte) (value, state string) {
 		switch {
 		case v == "":
 			value, state = "", "absent"
-		case len(v) > 4096 || !claudeTokenRE.MatchString(v):
+		case !isValidClaudeTokenOrOpRef(v):
 			value, state = "", "malformed"
 		default:
 			value, state = v, "file"
@@ -89,13 +101,30 @@ func lookupClaudeToken() (string, string) {
 }
 
 func resolveClaudeToken(read func() (string, string)) (string, string) {
+	var val, state string
 	if v := os.Getenv(claudeTokenKey); v != "" {
-		if len(v) > 4096 || !claudeTokenRE.MatchString(v) {
+		if !isValidClaudeTokenOrOpRef(v) {
 			return "", "malformed"
 		}
-		return v, "env"
+		val, state = v, "env"
+	} else {
+		val, state = read()
 	}
-	return read()
+	if (state == "env" || state == "file") && strings.HasPrefix(val, "op://") {
+		resolved, err := claudeOnePasswordReader(val)
+		if err != nil {
+			return "", "unreadable"
+		}
+		tok := strings.TrimSpace(string(resolved))
+		for i := range resolved {
+			resolved[i] = 0
+		}
+		if tok == "" || len(tok) > 4096 || !claudeTokenRE.MatchString(tok) {
+			return "", "malformed"
+		}
+		return tok, state
+	}
+	return val, state
 }
 
 var defaultClaudeTokenLookup = lookupClaudeToken

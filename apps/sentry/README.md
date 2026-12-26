@@ -2,9 +2,22 @@
 
 Read-only Sentry World App powered by live-executed AILANG triage planning and fix-brief generation (`apps/sentry/app.ail`) plus a Row 294 blind-credential Streamable HTTP MCP connector (`apps/sentry/sentry.connector.json`).
 
-## 1. Store Read-Only Auth Token with `chmod 600` (Blind Credentials)
+## 1. Configure Read-Only Auth Token (1Password or `chmod 600` file)
 
-Create a Sentry Auth Token with strictly read-only scopes (`project:read`, `event:read`, `org:read`) and store it outside any repository worktree with mode `0600`:
+**Recommended (1Password — zero plaintext token on disk):** Store your read-only Sentry token (`project:read`, `event:read`, `org:read`) in 1Password and reference it via `provider: "op"`:
+
+```json
+"secrets": {
+  "SENTRY_AUTH_TOKEN": {
+    "provider": "op",
+    "ref": "op://Private/Sentry/token"
+  }
+}
+```
+
+For unattended scheduled runs, optionally store a dedicated 1Password Service Account token at `~/.ailang-world/secrets/op-service-account.token` (`chmod 600`).
+
+**Alternative (`file0600` file):** Store the token outside any repository worktree with mode `0600`:
 
 ```bash
 mkdir -p ~/.ailang-world/secrets

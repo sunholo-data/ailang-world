@@ -233,6 +233,16 @@ func checkConnectorSecretsStatus(cfg *connector.Config) string {
 	hasInvalidPerms := false
 	for _, k := range names {
 		spec := cfg.Secrets[k]
+		if spec.Provider == connector.SecretProviderOnePassword {
+			if err := connector.ValidateOnePasswordRef(spec.Ref); err != nil {
+				hasInvalidPerms = true
+				continue
+			}
+			if _, err := connector.ResolveOnePasswordBinary(); err != nil {
+				hasMissing = true
+			}
+			continue
+		}
 		if (spec.Provider != connector.SecretProviderFile0600 && spec.Provider != connector.SecretProviderFile0600Path) || !filepath.IsAbs(spec.Path) {
 			hasInvalidPerms = true
 			continue
@@ -566,12 +576,28 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 	}
 	createdAt := time.Unix(nowUnix, 0).UTC().Format(time.RFC3339)
 
-	// Resolve secrets only in memory for defense-in-depth redaction of outputs/errors.
-	resolvedSecrets, _ := cfg.ResolveSecrets("")
+	// Resolve file0600 secrets in memory for defense-in-depth redaction of
+	// outputs/errors. Skip upfront resolution for 1Password (`op`) secrets when
+	// executing via the real Gateway (which already resolves and redacts them
+	// inside the call) so interactive Touch ID only prompts once per call.
+	hasOnePassword := false
+	for _, spec := range cfg.Secrets {
+		if spec.Provider == connector.SecretProviderOnePassword {
+			hasOnePassword = true
+			break
+		}
+	}
+	var resolvedSecrets []connector.ResolvedSecret
+	if !hasOnePassword || surfaceConnectorCallFn != nil {
+		resolvedSecrets, _ = cfg.ResolveSecrets("")
+	}
 	zeroSecrets := func() {
 		for i := range resolvedSecrets {
 			for j := range resolvedSecrets[i].Value {
 				resolvedSecrets[i].Value[j] = 0
+			}
+			for j := range resolvedSecrets[i].RedactExtra {
+				resolvedSecrets[i].RedactExtra[j] = 0
 			}
 		}
 	}

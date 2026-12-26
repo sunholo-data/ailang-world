@@ -4,7 +4,18 @@ Read-only GitHub issue & pull-request triage powered by live-executed AILANG pla
 
 ## Install the `github` MCP Connector
 
-Store a fine-grained read-only GitHub Personal Access Token (`issues:read`, `pull_requests:read`, `contents:read`) outside any repo with mode `0600`:
+**Recommended (1Password — zero plaintext token on disk):** Store a fine-grained read-only GitHub PAT (`issues:read`, `pull_requests:read`, `contents:read`) in 1Password and set `"secrets"` in `~/.ailang-world/connectors/github.connector.json` to:
+
+```json
+"secrets": {
+  "GITHUB_TOKEN": {
+    "provider": "op",
+    "ref": "op://Private/GitHub/token"
+  }
+}
+```
+
+**Alternative (`file0600` file):** Store the token outside any repo with mode `0600`:
 
 ```bash
 mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets

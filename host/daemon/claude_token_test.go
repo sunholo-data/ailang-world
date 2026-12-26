@@ -143,3 +143,36 @@ func TestClaudeTokenForgottenSeam(t *testing.T) {
 	}()
 	_, _ = (&Daemon{}).launchEnv("claude")
 }
+
+func TestClaudeTokenOnePasswordRef(t *testing.T) {
+	prev := claudeOnePasswordReader
+	t.Cleanup(func() { claudeOnePasswordReader = prev })
+
+	var gotRef string
+	claudeOnePasswordReader = func(ref string) ([]byte, error) {
+		gotRef = ref
+		return []byte("sk-ant-oat01-resolved-from-1password"), nil
+	}
+
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv(claudeTokenKey, "")
+	p := filepath.Join(os.Getenv("HOME"), ".config/ailang/secrets.env")
+	scheduleTestOK(t, os.MkdirAll(filepath.Dir(p), 0700))
+	scheduleTestOK(t, os.WriteFile(p, []byte("export CLAUDE_CODE_OAUTH_TOKEN='op://Private/Claude/oauth_token'\n"), 0600))
+
+	val, state := lookupClaudeToken()
+	if gotRef != "op://Private/Claude/oauth_token" {
+		t.Fatalf("op reader ref = %q, want op://Private/Claude/oauth_token", gotRef)
+	}
+	if val != "sk-ant-oat01-resolved-from-1password" || state != "file" {
+		t.Fatalf("lookupClaudeToken() = (%q, %q), want resolved token with state=file", val, state)
+	}
+
+	// Malformed op:// ref (missing field segment) must be rejected without calling op.
+	gotRef = ""
+	scheduleTestOK(t, os.WriteFile(p, []byte("export CLAUDE_CODE_OAUTH_TOKEN='op://Private/OnlyItem'\n"), 0600))
+	val, state = lookupClaudeToken()
+	if gotRef != "" || val != "" || state != "malformed" {
+		t.Fatalf("bad op:// ref = (%q, %q, gotRef=%q), want malformed without op call", val, state, gotRef)
+	}
+}
