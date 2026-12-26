@@ -747,7 +747,6 @@
     const header = el('header', 'os-launcher-header');
     const heading = el('div', 'os-launcher-heading');
     heading.appendChild(el('h1', '', 'Applications'));
-    heading.appendChild(el('p', 'os-launcher-sub', 'Built-in tools & installed World apps'));
     header.appendChild(heading);
 
     const controls = el('div', 'os-launcher-controls');
@@ -767,41 +766,41 @@
     header.appendChild(controls);
     root.appendChild(header);
 
-    // OS App Launcher Grid
+    // Compact OS Icon Grid (details revealed cleanly on hover / keyboard focus)
     const grid = el('div', 'os-apps-grid');
     grid.setAttribute('role', 'list');
     grid.setAttribute('aria-label', 'Applications');
+
+    const appendTooltip = (tile, titleText, badgeText, badgeTone, summaryText, metaText) => {
+      const tip = el('div', 'os-app-tooltip');
+      tip.setAttribute('role', 'tooltip');
+      const tipHead = el('div', 'os-app-tip-head');
+      tipHead.appendChild(el('strong', 'os-app-tip-title', titleText));
+      tipHead.appendChild(el('span', `os-app-badge is-${badgeTone}`, badgeText));
+      tip.appendChild(tipHead);
+      if (summaryText) tip.appendChild(el('p', 'os-app-tip-summary', summaryText));
+      if (metaText) tip.appendChild(el('span', 'os-app-tip-meta', metaText));
+      tile.appendChild(tip);
+    };
 
     for (const appItem of model.builtins) {
       const tile = el('button', 'os-app-tile is-builtin');
       tile.type = 'button';
       tile.setAttribute('role', 'listitem');
       tile.setAttribute('data-launcher-app', appItem.slug);
-      tile.setAttribute('aria-label', `Open ${appItem.title}`);
+      tile.setAttribute('aria-label', `${appItem.title} — ${appItem.summary}`);
 
-      const top = el('div', 'os-app-tile-top');
       const icon = el('span', `os-app-icon is-${appItem.badgeTone}`, appItem.icon);
       icon.setAttribute('aria-hidden', 'true');
-      const badge = el('span', `os-app-badge is-${appItem.badgeTone}`, appItem.badge);
-      top.appendChild(icon);
-      top.appendChild(badge);
-
       const title = el('span', 'os-app-title', appItem.title);
-      const summary = el('span', 'os-app-summary', appItem.summary);
 
-      const foot = el('div', 'os-app-tile-foot');
       const metaText = appItem.recentRunCount > 0
         ? `${appItem.recentRunCount} recent run${appItem.recentRunCount === 1 ? '' : 's'}`
         : 'Ready';
-      foot.appendChild(el('span', 'os-app-meta', metaText));
-      const openHint = el('span', 'os-app-open', 'Open →');
-      openHint.setAttribute('aria-hidden', 'true');
-      foot.appendChild(openHint);
 
-      tile.appendChild(top);
+      tile.appendChild(icon);
       tile.appendChild(title);
-      tile.appendChild(summary);
-      tile.appendChild(foot);
+      appendTooltip(tile, appItem.title, appItem.badge, appItem.badgeTone, appItem.summary, metaText);
       grid.appendChild(tile);
     }
 
@@ -810,32 +809,25 @@
       tile.type = 'button';
       tile.setAttribute('role', 'listitem');
       tile.setAttribute('data-app-card', appItem.slug);
-      tile.setAttribute('aria-label', `Open ${appItem.title}`);
+      tile.setAttribute('aria-label', `${appItem.title} — ${appItem.summary || appItem.slug}`);
 
-      const top = el('div', 'os-app-tile-top');
       const icon = el('span', 'os-app-icon is-installed');
       icon.setAttribute('aria-hidden', 'true');
-      icon.appendChild(createLauncherAppGlyphSVG(doc, 20));
-      const badge = el('span', `os-app-badge is-${appItem.badgeTone}`, appItem.badge);
-      top.appendChild(icon);
-      top.appendChild(badge);
-
+      icon.appendChild(createLauncherAppGlyphSVG(doc, 26));
+      if (appItem.runningCount > 0) {
+        const dot = el('span', 'os-app-live-dot');
+        icon.appendChild(dot);
+      }
       const title = el('span', 'os-app-title', appItem.title);
-      const summary = el('span', 'os-app-summary', appItem.summary || `${appItem.slug} · v${appItem.version}`);
 
-      const foot = el('div', 'os-app-tile-foot');
+      const summaryText = appItem.summary || `${appItem.slug} · v${appItem.version}`;
       const runText = appItem.runCount > 0
         ? `${appItem.runCount} run${appItem.runCount === 1 ? '' : 's'}${appItem.lastRel ? ' · ' + appItem.lastRel : ''}`
         : `v${appItem.version}${appItem.agent ? ' · ' + appItem.agent : ''}`;
-      foot.appendChild(el('span', 'os-app-meta', runText));
-      const openHint = el('span', 'os-app-open', 'Open →');
-      openHint.setAttribute('aria-hidden', 'true');
-      foot.appendChild(openHint);
 
-      tile.appendChild(top);
+      tile.appendChild(icon);
       tile.appendChild(title);
-      tile.appendChild(summary);
-      tile.appendChild(foot);
+      appendTooltip(tile, appItem.title, appItem.badge, appItem.badgeTone, summaryText, runText);
       grid.appendChild(tile);
     }
 

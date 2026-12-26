@@ -14,6 +14,7 @@ func TestOSAppLauncherAssetsEmbedded(t *testing.T) {
 		`.os-launcher`,
 		`.os-apps-grid`,
 		`.os-app-tile`,
+		`.os-app-tooltip`,
 		`.os-active-bar`,
 		`.os-back-btn`,
 		`.os-recent-runs`,
