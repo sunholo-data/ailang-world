@@ -244,6 +244,53 @@ world_repo() {
   set +f
   IFS=$_ifs
   if [ -z "$_found" ]; then
+    # Herdr can auto-label a workspace after a confined pane's empty dir basename
+    # (the episode ID). Recover the real repo from panes.jsonl or the worktree.
+    _ep_repo=
+    if [ -n "${HERDR_PLUGIN_STATE_DIR:-}" ] && [ -f "$HERDR_PLUGIN_STATE_DIR/panes.jsonl" ]; then
+      _ep_repo=$(jq -r --arg ep "$1" 'last(select(.episode == $ep) | .repo // empty)' \
+        "$HERDR_PLUGIN_STATE_DIR/panes.jsonl" 2>/dev/null || :)
+    fi
+    if [ -z "$_ep_repo" ] && [ -d "$WORLD_WS/$1" ]; then
+      _cdir=$(git -C "$WORLD_WS/$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || :)
+      [ -z "$_cdir" ] || _ep_repo=$(dirname -- "$_cdir")
+    fi
+    if [ -n "$_ep_repo" ]; then
+      _ep_canon=$(CDPATH='' cd -- "$_ep_repo" 2>/dev/null && pwd -P || printf '%s' "${_ep_repo%/}")
+      _ifs=$IFS
+      IFS='
+'
+      set -f
+      for _line in $WORLD_REPOS; do
+        _line=$(printf '%s' "$_line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        case $_line in '' | '#'*) continue ;; esac
+        _val=${_line#*=}
+        _rd= _rp=
+        case $_val in
+          *:*)
+            _p=${_val##*:}
+            case $_p in
+              */*) _rd=$_val ;;
+              '') _rd=${_val%:} ;;
+              *) _rd=${_val%:*} _rp=$_p ;;
+            esac
+            ;;
+          *) _rd=$_val ;;
+        esac
+        case $_rd in "~/"*) _rd=$HOME/${_rd#"~/"} ;; esac
+        _rd_canon=$(CDPATH='' cd -- "$_rd" 2>/dev/null && pwd -P || printf '%s' "${_rd%/}")
+        if [ "$_rd_canon" = "$_ep_canon" ]; then
+          REPO_DIR=$_rd
+          REPO_PROFILE=$_rp
+          _found=1
+          break
+        fi
+      done
+      set +f
+      IFS=$_ifs
+    fi
+  fi
+  if [ -z "$_found" ]; then
     world_die "herdr workspace \"$1\" has no entry in WORLD_REPOS." \
       "the plugin starts each episode on the repo WORLD_REPOS names for the workspace, and it names none for this one." \
       "add a line  $1=/path/to/repo[:<exec profile>]  to WORLD_REPOS in $WORLD_ENV"

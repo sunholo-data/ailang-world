@@ -1217,5 +1217,14 @@ check "29 auto-panel exits 0" [ "$CODE" -eq 0 ]
 check "29 auto-panel opens World panel split right with --no-focus" \
   grep -qx "plugin pane open --plugin ailang-world --entrypoint world-panel --placement split --target-pane p-new --direction right --no-focus" "$T/herdr.log"
 
+# ---------------------------------------------------------------- 30. workspace renamed to episode ID still resolves repo
+setup ws-episode-id
+printf '{"pane":"p-30","episode":"ep30","host":"claude","repo":"%s","started":"2026-12-26T17:00:00Z"}\n' "$T/repo" >"$T/state/panes.jsonl"
+(umask 077 && printf '%s\n' "$FAKE_TOKEN" >"$T/sessions/ep30.session")
+run world-panel /dev/null --once --workspace ep30
+check "30 workspace named after episode ID resolves repo" [ "$CODE" -eq 0 ]
+check "30 panel shows the resolved repo and episode" has "$T/out" "workspace ep30 → $T/repo"
+check "30 panel lists the confined pane" has "$T/out" "p-30"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
