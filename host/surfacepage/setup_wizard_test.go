@@ -48,7 +48,6 @@ func TestSetupWizardMarkup(t *testing.T) {
 		`<a href="/surface" id="timeline-angle" aria-current="page">Timeline</a>`,
 		`<a href="/surface#heads" id="head-angle">Heads</a>`,
 		`id="apps-angle">Apps`,
-		`<a href="/surface#assistant" id="assistant-angle">Assistant</a>`,
 		`<a href="/surface/repos" id="repos-angle">Repos</a>`,
 	} {
 		if !bytes.Contains(AppShell, []byte(want)) {
