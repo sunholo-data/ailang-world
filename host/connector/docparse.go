@@ -184,8 +184,26 @@ type docparseConvertResult struct {
 	Flags           []string `json:"flags"`
 }
 
+func lookPathDocparse() (string, error) {
+	if bin, err := exec.LookPath("docparse"); err == nil {
+		return bin, nil
+	}
+	var dirs []string
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		dirs = append(dirs, filepath.Join(home, ".local", "bin"), filepath.Join(home, ".ailang-world", "bin"))
+	}
+	dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin")
+	for _, dir := range dirs {
+		cand := filepath.Join(dir, "docparse")
+		if info, err := os.Stat(cand); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return cand, nil
+		}
+	}
+	return "", errors.New("docparse binary not found on PATH or standard install directories")
+}
+
 func defaultDocparseRunner(ctx context.Context, workdir string, args []string) (string, error) {
-	bin, err := exec.LookPath("docparse")
+	bin, err := lookPathDocparse()
 	if err != nil {
 		return "", fmt.Errorf("docparse binary not found on PATH: %w", err)
 	}
@@ -212,7 +230,7 @@ func resolveDocparseBinaryKey(customRunner bool) string {
 	if customRunner {
 		return "custom-runner"
 	}
-	bin, err := exec.LookPath("docparse")
+	bin, err := lookPathDocparse()
 	if err != nil {
 		return "docparse"
 	}

@@ -19,8 +19,8 @@ class AilangWorld < Formula
 
   def install
     bin.install "bin/ailang-worldd", "bin/world-publish"
-    # onboard looks for packages/se-tools/transitions.json here.
-    pkgshare.install "packages"
+    # onboard looks for packages/se-tools/transitions.json and built-in connectors here.
+    pkgshare.install "packages", "apps"
   end
 
   def caveats

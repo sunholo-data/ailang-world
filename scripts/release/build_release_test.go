@@ -41,6 +41,7 @@ func TestBuildRelease(t *testing.T) {
 	}
 	write(t, filepath.Join(repo, "LICENSE"), "license\n", 0o644)
 	write(t, filepath.Join(repo, "packages", "se-tools", "transitions.json"), "[]\n", 0o644)
+	write(t, filepath.Join(repo, "apps", "docparse", "docparse.connector.json"), "{\"name\":\"docparse\"}\n", 0o644)
 	write(t, filepath.Join(tools, "go"), fakeGo, 0o755)
 	run := func(name string, args ...string) (string, error) {
 		cmd := exec.Command(name, args...)
@@ -116,6 +117,9 @@ func TestBuildRelease(t *testing.T) {
 		}
 		if got := must("tar", "-xzOf", filepath.Join(out, dir+".tar.gz"), dir+"/packages/se-tools/transitions.json"); got != "[]\n" {
 			t.Errorf("manifest in %s is %q", dir, got)
+		}
+		if got := must("tar", "-xzOf", filepath.Join(out, dir+".tar.gz"), dir+"/apps/docparse/docparse.connector.json"); got != "{\"name\":\"docparse\"}\n" {
+			t.Errorf("docparse connector in %s is %q", dir, got)
 		}
 	}
 	refused("not empty", "--version", version, "--out", out)

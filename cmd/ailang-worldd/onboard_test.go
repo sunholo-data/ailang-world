@@ -439,3 +439,62 @@ func TestServiceInstallPublishReminder(t *testing.T) {
 		})
 	}
 }
+
+func TestOnboardDocparseConnector(t *testing.T) {
+	f := newOnboardFixture(t)
+	dest := filepath.Join(f.home, ".ailang-world", "connectors", "docparse.connector.json")
+
+	// Dry run reports would-prepare and writes nothing.
+	dry := f.json(t, exitOK, "--dry-run")
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatalf("dry-run created %s: %v", dest, err)
+	}
+	foundDry := false
+	for _, it := range dry.Prepared {
+		if it.Name == "docparse MCP" && it.Status == "would-prepare" {
+			foundDry = true
+		}
+	}
+	if !foundDry {
+		t.Fatalf("dry-run missing docparse MCP would-prepare: %+v", dry.Prepared)
+	}
+
+	// Real onboard writes docparse.connector.json (0600) cleanly.
+	r := f.json(t, exitOK)
+	raw, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatalf("expected %s to be written: %v", dest, err)
+	}
+	if !strings.Contains(string(raw), `"transport": "docparse"`) {
+		t.Fatalf("unexpected docparse manifest: %s", raw)
+	}
+	foundOK := false
+	for _, it := range r.Prepared {
+		if it.Name == "docparse MCP" && it.Status == "ok" {
+			foundOK = true
+		}
+	}
+	if !foundOK {
+		t.Fatalf("onboard missing docparse MCP ok: %+v", r.Prepared)
+	}
+
+	// Operator edits to docparse.connector.json are never overwritten.
+	custom := []byte(`{"schema":"world/connector/v1","name":"docparse","transport":"docparse","timeout_ms":45000,"tools":{}}`)
+	if err := os.WriteFile(dest, custom, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r2 := f.json(t, exitOK)
+	after, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(after, custom) {
+		t.Fatalf("operator edit overwritten: %s %v", after, err)
+	}
+	foundKept := false
+	for _, it := range r2.Prepared {
+		if it.Name == "docparse MCP" && it.Status == "kept" {
+			foundKept = true
+		}
+	}
+	if !foundKept {
+		t.Fatalf("expected docparse MCP kept: %+v", r2.Prepared)
+	}
+}

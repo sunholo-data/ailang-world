@@ -67,7 +67,7 @@ for platform in darwin/arm64 linux/amd64; do
       -o "$stage/$name/bin/$program" "./cmd/$program" )
   done
   # Committed bytes only, whatever the working tree holds.
-  git -C "$root" archive HEAD LICENSE packages/se-tools | tar -xf - -C "$stage/$name"
+  git -C "$root" archive HEAD LICENSE packages/se-tools apps/docparse/docparse.connector.json | tar -xf - -C "$stage/$name"
   COPYFILE_DISABLE=1 tar -czf "$out/$name.tar.gz" -C "$stage" "$name"
   assets+=("$name.tar.gz")
 done

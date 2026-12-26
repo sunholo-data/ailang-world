@@ -17,7 +17,7 @@ from a dirty tree, add `--allow-dirty`; do not publish those files.
 
 | File | What it is |
 |---|---|
-| `ailang-world-X.Y.Z-darwin-arm64.tar.gz` | `bin/ailang-worldd`, `bin/world-publish`, `packages/se-tools/`, `LICENSE` |
+| `ailang-world-X.Y.Z-darwin-arm64.tar.gz` | `bin/ailang-worldd`, `bin/world-publish`, `packages/se-tools/`, `apps/docparse/docparse.connector.json`, `LICENSE` |
 | `ailang-world-X.Y.Z-linux-amd64.tar.gz` | the same for Linux |
 | `World.app.zip` | the macOS app (only with `--app`) |
 | `SHA256SUMS` | the digest of every file above |

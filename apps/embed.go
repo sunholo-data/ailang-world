@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-//go:embed files/app.ail bigquery/app.ail sentry/app.ail browser/app.ail email/app.ail gcs/app.ail docs/app.ail github/app.ail
+//go:embed files/app.ail bigquery/app.ail sentry/app.ail browser/app.ail email/app.ail gcs/app.ail docs/app.ail github/app.ail docparse/docparse.connector.json
 var builtinAppFS embed.FS
 
 // BuiltinAppAIL returns the embedded AILANG source for a built-in World App, if any.
@@ -18,6 +18,20 @@ func BuiltinAppAIL(slug string) ([]byte, bool) {
 		return nil, false
 	}
 	raw, err := builtinAppFS.ReadFile(clean + "/app.ail")
+	if err != nil || len(raw) == 0 {
+		return nil, false
+	}
+	return raw, true
+}
+
+// BuiltinConnectorManifest returns the embedded world/connector/v1 JSON
+// manifest for a built-in connector (such as "docparse"), if any.
+func BuiltinConnectorManifest(name string) ([]byte, bool) {
+	clean := strings.ToLower(strings.TrimSpace(name))
+	if clean == "" || strings.ContainsAny(clean, `/\.`) {
+		return nil, false
+	}
+	raw, err := builtinAppFS.ReadFile(clean + "/" + clean + ".connector.json")
 	if err != nil || len(raw) == 0 {
 		return nil, false
 	}

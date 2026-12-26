@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/apps"
 	"github.com/sunholo-data/ailang-world/host/pinfetch"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
@@ -159,6 +160,9 @@ func runOnboard(args []string, stdout, stderr io.Writer, env onboardEnv) int {
 	code := r.pins(*dryRun, *replace, *fromDir, *db, *root, *interpDir, *toolsDir, stderr)
 	if code == exitOK {
 		code = r.hosts(*dryRun)
+	}
+	if code == exitOK {
+		code = r.connectors(*dryRun)
 	}
 	r.OK = code == exitOK
 	if r.Error == "" {
@@ -313,6 +317,43 @@ func (r *onboardReport) hosts(dryRun bool) int {
 		r.item("agent launchers", "refused", "%s", why)
 	}
 	return code
+}
+
+// connectors installs built-in read/convert connector manifests (docparse) into
+// ~/.ailang-world/connectors without overwriting operator edits.
+func (r *onboardReport) connectors(dryRun bool) int {
+	want, ok := apps.BuiltinConnectorManifest("docparse")
+	if !ok {
+		return exitOK
+	}
+	dir := defaultConnectorsDir()
+	dest := filepath.Join(dir, "docparse.connector.json")
+	got, err := os.ReadFile(dest)
+	switch {
+	case err == nil && bytes.Equal(got, want):
+		r.item("docparse MCP", "ok", "%s", dest)
+		return exitOK
+	case err == nil:
+		r.item("docparse MCP", "kept", "%s differs from this build's; kept as edited", dest)
+		return exitOK
+	case !errors.Is(err, os.ErrNotExist):
+		r.item("docparse MCP", "refused", "%v", err)
+		return exitFatal
+	}
+	if dryRun {
+		r.item("docparse MCP", "would-prepare", "would write %s (connector__docparse__parse/formats/convert)", dest)
+		return exitOK
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		r.item("docparse MCP", "refused", "mkdir %s: %v", dir, err)
+		return exitFatal
+	}
+	if err := os.WriteFile(dest, want, 0o600); err != nil {
+		r.item("docparse MCP", "refused", "write %s: %v", dest, err)
+		return exitFatal
+	}
+	r.item("docparse MCP", "ok", "%s (connector__docparse__parse/formats/convert)", dest)
+	return exitOK
 }
 
 // onboardPlan turns the read-only inspection into the checklist.
