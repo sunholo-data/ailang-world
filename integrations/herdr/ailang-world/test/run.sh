@@ -452,7 +452,18 @@ check "8 a plain pane gets no notification" [ "$(count "$T/herdr.log" "notificat
 
 # ---------------------------------------------------------------- 9. the manifest
 py=
-if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import tomllib' 2>/dev/null; then py=python3; fi
+for _cand in python3 python3.14 python3.13 python3.12 python3.11; do
+  if command -v "$_cand" >/dev/null 2>&1 && "$_cand" -I -c 'import tomllib' 2>/dev/null; then py=$_cand; break; fi
+done
+if [ -z "$py" ] && command -v uv >/dev/null 2>&1; then
+  _uvpy=$(uv python find --no-python-downloads '>=3.11' 2>/dev/null || :)
+  if [ -n "$_uvpy" ] && [ -x "$_uvpy" ] && "$_uvpy" -I -c 'import tomllib' 2>/dev/null; then py=$_uvpy; fi
+fi
+if [ -z "$py" ]; then
+  for _cand in /opt/homebrew/bin/python3.14 /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 /opt/homebrew/bin/python3; do
+    if [ -x "$_cand" ] && "$_cand" -I -c 'import tomllib' 2>/dev/null; then py=$_cand; break; fi
+  done
+fi
 if [ -z "$py" ]; then
   bad "9 the manifest parses as TOML: needs python3 >= 3.11 (tomllib), not found"
 else
