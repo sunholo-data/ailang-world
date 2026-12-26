@@ -7,12 +7,14 @@ platforms = ["macos", "linux"]
 [[actions]]
 id = "world-agent"
 title = "New World agent"
+description = "Confined agent in an isolated worktree (budgeted World tools, audited in Surface)"
 contexts = ["workspace", "pane"]
 command = ["bin/world-open", "world-agent-popup"]
 
 [[actions]]
 id = "plain-agent"
 title = "New plain agent"
+description = "Unconfined agent directly in your repo (full shell/FS access, not tracked by World)"
 contexts = ["workspace", "pane"]
 command = ["bin/world-open", "plain-agent-popup"]
 

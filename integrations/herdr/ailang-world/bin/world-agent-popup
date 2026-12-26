@@ -38,7 +38,8 @@ world_invoker "$arg_pane" "$arg_ws"
 world_repo "$INV_WORKSPACE"
 
 # 1. Ask.
-printf 'New World agent: workspace %s, repo %s\n' "$INV_WORKSPACE" "$REPO_DIR"
+printf 'New World agent (confined): workspace %s, repo %s\n' "$INV_WORKSPACE" "$REPO_DIR"
+printf '  Isolated git worktree · budgeted World tools · audited in Surface.\n'
 world_ask_host
 default_ep=h$(date +%y%m%d%H%M)
 printf 'Episode id [%s]: ' "$default_ep"

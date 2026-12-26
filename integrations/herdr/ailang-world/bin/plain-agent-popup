@@ -26,7 +26,8 @@ done
 world_invoker "$arg_pane" "$arg_ws"
 world_repo "$INV_WORKSPACE"
 
-printf 'New plain agent (not confined): workspace %s, repo %s\n' "$INV_WORKSPACE" "$REPO_DIR"
+printf 'New plain agent (unconfined): workspace %s, repo %s\n' "$INV_WORKSPACE" "$REPO_DIR"
+printf '  Runs directly in your repo with full shell/FS access (not tracked by World).\n'
 world_ask_host
 printf 'Pair with episode (empty for none): '
 IFS= read -r pair || pair=

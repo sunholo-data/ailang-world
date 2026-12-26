@@ -252,8 +252,8 @@ frame_tty() {
   tty_approvals_alert
   draw_rule "$COLS"
   if [ "$NROWS" -eq 0 ]; then
-    printf '\n  %sNo active World sessions in this workspace.%s\n  Press %sn%s to start a confined agent.\n\n' \
-      "$C_DIM" "$C_RST" "$C_BOLD" "$C_RST"
+    printf '\n  %sNo active sessions in this workspace.%s\n  %sn%s confined World agent (isolated worktree · audited)\n  %sl%s plain agent (unconfined · direct repo access)\n\n' \
+      "$C_DIM" "$C_RST" "$C_BOLD" "$C_RST" "$C_BOLD" "$C_RST"
   else
     _i=0
     _tab=$(printf '\t')
@@ -284,7 +284,7 @@ frame_tty() {
       else
         _lc=$C_YEL; [ "$lvl" != fallback ] || _lc=$C_RED
         printf '%s%s %s%s  %s · %s%s%s\n' "$_mc" "$mark" "$pane" "$_mr" "$host" "$_lc" "$lvl" "$C_RST"
-        printf '  %snot confined in World%s\n' "$C_DIM" "$C_RST"
+        printf '  %sunconfined · direct repo access (not in World)%s\n' "$C_DIM" "$C_RST"
       fi
     done <<EOF
 $ROWS
@@ -308,7 +308,7 @@ EOF
   [ -z "$MSG" ] || printf '%s%s%s\n' "$C_YEL" "$MSG" "$C_RST"
   MSG=
   if [ "$SHOW_HELP" -eq 1 ]; then
-    printf '%sj/k%s select   %sn%s new agent   %sl%s plain agent   %sg%s focus pane\n' \
+    printf '%sj/k%s select   %sn%s confined agent   %sl%s plain (unconfined)   %sg%s focus pane\n' \
       "$C_BOLD" "$C_RST" "$C_BOLD" "$C_RST" "$C_BOLD" "$C_RST" "$C_BOLD" "$C_RST"
     printf '%so%s review   %sf%s finish PR   %sw%s why entry     %sr%s revoke\n' \
       "$C_BOLD" "$C_RST" "$C_BOLD" "$C_RST" "$C_BOLD" "$C_RST" "$C_BOLD" "$C_RST"
