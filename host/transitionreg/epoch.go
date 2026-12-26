@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sunholo-data/ailang-world/host/archive"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/registry"
+	"github.com/sunholo-data/ailang-world/host/store"
 )
 
 // EpochRegistryAbsentError reports a store with no epoch-registry head: the
 // semantics epoch cannot be derived or validated, and this publisher never
-// defaults it. The daemon owns epoch-1 bootstrapping (daemon.go:512).
+// defaults it. Epoch 1 is bootstrapped by the daemon's first start, or by an
+// attended world-publish verb through BootstrapEpochIfAbsent.
 type EpochRegistryAbsentError struct{}
 
 func (e *EpochRegistryAbsentError) Error() string {
@@ -52,6 +55,30 @@ func releaseFromManifest(version string) string {
 		}
 	}
 	return "unpinned"
+}
+
+// BootstrapEpochIfAbsent gives a store that has NO epoch-registry head its
+// epoch 1, nominating the archived interpreter's release: the revision the
+// daemon writes on its first start with the same binary (registry.Bootstrap
+// over the same reduction of the archived --version output). It reports the
+// release and whether it wrote. A store that already has a head is never
+// written or judged here: whether that registry nominates this release stays
+// EpochsForInterpreter's question.
+func BootstrapEpochIfAbsent(ctx context.Context, s *store.Store, arch *archive.Archive, interpreter hashref.HashRef) (release string, created bool, err error) {
+	if _, ok, err := s.GetRegistryHead(ctx, registry.SemanticID); err != nil {
+		return "", false, fmt.Errorf("bootstrap epoch registry: read head: %w", err)
+	} else if ok {
+		return "", false, nil
+	}
+	m, err := arch.ReadManifest(interpreter)
+	if err != nil {
+		return "", false, fmt.Errorf("bootstrap epoch registry: read interpreter manifest %q: %w", interpreter.String(), err)
+	}
+	release = releaseFromManifest(m.Version)
+	if _, _, err := registry.Bootstrap(ctx, s, release); err != nil {
+		return "", false, fmt.Errorf("bootstrap epoch registry: %w", err)
+	}
+	return release, true, nil
 }
 
 // EpochsForInterpreter returns the semantics epochs whose Candidates name the

@@ -662,7 +662,12 @@ func runPreset(args []string, out, errOut io.Writer) int {
 		return exitOK
 	}
 	if verb == "list" {
-		for _, name := range presetNames(*dir) {
+		names := presetNames(*dir)
+		if len(names) == 0 {
+			fmt.Fprintf(out, "no presets (dir %s)\n", *dir)
+			return exitOK
+		}
+		for _, name := range names {
 			p, err := loadLaunchPreset(ctx, name, *dir, *profiles, defaultWorldPaths().workspaceRoot)
 			if err != nil {
 				return fail(err)

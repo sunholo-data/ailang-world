@@ -397,6 +397,17 @@ func TestPresetDerivedCollisionsAndExistingBranch(t *testing.T) {
 	}
 }
 
+func TestPresetListEmptyNamesTheDirectory(t *testing.T) {
+	empty := t.TempDir()
+	for _, dir := range []string{empty, filepath.Join(empty, "absent")} {
+		var out, errOut bytes.Buffer
+		code := runPreset([]string{"list", "--presets-dir", dir}, &out, &errOut)
+		if want := "no presets (dir " + dir + ")\n"; code != exitOK || out.String() != want || errOut.Len() != 0 {
+			t.Errorf("preset list in %s = (%d, %q, %q), want exit 0 printing %q", dir, code, out.String(), errOut.String(), want)
+		}
+	}
+}
+
 func TestPresetVerbsAndService(t *testing.T) {
 	f := newPresetFixture(t)
 	var out, errOut bytes.Buffer

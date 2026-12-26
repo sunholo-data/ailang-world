@@ -134,6 +134,57 @@ func dirNames(t *testing.T, dir string) []string {
 	return names
 }
 
+// Options.Reuse installs a local file only when it hashes to the pin; any other
+// file is ignored and the release is fetched.
+func TestInstallReuse(t *testing.T) {
+	r := goodRelease(t, []byte("#!/bin/sh\necho fake ailang\n"))
+	for _, c := range []struct {
+		name  string
+		local []byte // nil: no such file
+		hits  int64
+	}{
+		{"matching file", r.binary, 0},
+		{"changed file", []byte("something else"), 2},
+		{"absent file", nil, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			pin, assets := pinFor(r), t.TempDir()
+			if err := os.Mkdir(filepath.Join(assets, pin.Release), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for name, data := range map[string][]byte{pin.Asset: r.tarball, pin.Asset + ".sha256": []byte(r.checksum)} {
+				if err := os.WriteFile(filepath.Join(assets, pin.Release, name), data, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			src := FromDir(assets) // offline, and it counts opens as requests
+			local := filepath.Join(t.TempDir(), "ailang")
+			if c.local != nil {
+				if err := os.WriteFile(local, c.local, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dest := filepath.Join(t.TempDir(), "pins", "ailang")
+			res, err := Install(testCtx(t), src, pin, dest, Options{Reuse: local})
+			if err != nil || res.Status != StatusInstalled {
+				t.Fatalf("Install = %+v, %v", res, err)
+			}
+			if got := src.Requests(); got != c.hits {
+				t.Fatalf("made %d requests, want %d", got, c.hits)
+			}
+			if got, err := os.ReadFile(dest); err != nil || !bytes.Equal(got, r.binary) {
+				t.Fatalf("installed bytes are not the pin's (err %v)", err)
+			}
+			if info, err := os.Stat(dest); err != nil || info.Mode().Perm() != 0o755 {
+				t.Fatalf("installed %v (err %v), want mode 0755", info, err)
+			}
+			if names := dirNames(t, filepath.Dir(dest)); strings.Join(names, ",") != "ailang,pin.json" {
+				t.Fatalf("destination dir holds %v, want exactly [ailang pin.json]", names)
+			}
+		})
+	}
+}
+
 // AC3.1: a good release installs, leaves no tarball and writes pin.json.
 func TestInstallGoodRelease(t *testing.T) {
 	r := goodRelease(t, []byte("#!/bin/sh\necho fake ailang\n"))

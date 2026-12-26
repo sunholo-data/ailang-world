@@ -521,7 +521,7 @@ func doctorStore(r *doctorReport, db, healthDB string) {
 		r.add(markFail, "store", fmt.Sprintf("read the world head: %v", err), "")
 	} else if !ok {
 		r.add(markWarn, "store", "no world head yet: a tool call has nothing to commit on",
-			"commit a genesis world (docs/QUICKSTART.md §9) after serve")
+			"world-publish genesis --store "+db+" --ailang-bin <pin> commits one (attended; stop the daemon first)")
 	} else {
 		r.add(markOK, "store", "world head "+head.String(), "")
 	}

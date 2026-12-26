@@ -166,8 +166,8 @@ func TestTransitionsVerbHappyPathAndIdempotence(t *testing.T) {
 
 // The epoch arms (objection A at the verb): an explicit epoch must be one the
 // registry nominates for the interpreter's release; an omitted epoch with NO
-// nomination is refused (never defaulted to 1); an omitted epoch against a
-// store with no epoch registry at all is refused with the typed reason.
+// nomination is refused (never defaulted to 1) and leaves the registry as it
+// was; only a store with no epoch registry at all gets epoch 1 bootstrapped.
 func TestTransitionsVerbEpochArms(t *testing.T) {
 	srcPath := filepath.Join(t.TempDir(), "echo.ail")
 	if err := os.WriteFile(srcPath, []byte("module world/echo\n\nexport func apply(w: World) -> World ! {}\n"), 0o644); err != nil {
@@ -196,22 +196,56 @@ func TestTransitionsVerbEpochArms(t *testing.T) {
 		storePath := filepath.Join(t.TempDir(), "world.db")
 		bootstrapEpochRegistry(t, storePath, "some-other-release") // epoch 1 nominates a DIFFERENT release
 		manifest := echoManifest(t, srcPath, false)
+		before := epochRegistryHead(t, storePath)
 		res := driveTransitions(t, map[string]string{"store": storePath, "manifest": manifest, "ailang-bin": fakeInterpreter(t)},
 			transitionsOK, noEnv)
 		if res.code != exitError || !strings.Contains(res.stderr, "nominated by NO epoch") {
 			t.Fatalf("no-nomination epoch = (%d, %q), want exit 1 refusing (never defaulted)", res.code, res.stderr)
 		}
-	})
-
-	t.Run("absent epoch registry refused typed", func(t *testing.T) {
-		storePath := filepath.Join(t.TempDir(), "world.db") // never bootstrapped
-		manifest := echoManifest(t, srcPath, false)
-		res := driveTransitions(t, map[string]string{"store": storePath, "manifest": manifest, "ailang-bin": fakeInterpreter(t)},
-			transitionsOK, noEnv)
-		if res.code != exitError || !strings.Contains(res.stderr, "no epoch registry head exists") {
-			t.Fatalf("absent registry = (%d, %q), want exit 1 naming the epoch registry's absence", res.code, res.stderr)
+		if after := epochRegistryHead(t, storePath); after != before || strings.Contains(res.stdout, "bootstrapped") {
+			t.Fatalf("the refusal moved the epoch registry: %s -> %s\n%s", before, after, res.stdout)
 		}
 	})
+
+	t.Run("fresh store bootstraps epoch 1", func(t *testing.T) {
+		storePath := filepath.Join(t.TempDir(), "world.db") // never bootstrapped
+		flags := map[string]string{"store": storePath, "manifest": echoManifest(t, srcPath, false), "ailang-bin": fakeInterpreter(t)}
+
+		// The bootstrap is behind the gate: a mistyped phrase writes no registry.
+		if res := driveTransitions(t, flags, "yes\n", noEnv); res.code != exitStop {
+			t.Fatalf("mistyped phrase = (%d, %q), want STOP", res.code, res.stderr)
+		}
+		if head := epochRegistryHead(t, storePath); !head.IsZero() {
+			t.Fatalf("a refused confirmation bootstrapped the epoch registry (%s)", head)
+		}
+
+		res := driveTransitions(t, flags, transitionsOK, noEnv)
+		if res.code != exitOK || !strings.Contains(res.stdout, "bootstrapped semantics epoch 1") ||
+			!strings.Contains(res.stdout, "published transition registry revision 1") {
+			t.Fatalf("fresh store = (%d, %q, %q), want epoch 1 bootstrapped and revision 1 published", res.code, res.stdout, res.stderr)
+		}
+		// The same revision the daemon's own bootstrap writes for this release.
+		daemonStore := filepath.Join(t.TempDir(), "world.db")
+		bootstrapEpochRegistry(t, daemonStore, "test-interpreter-version")
+		if got, want := epochRegistryHead(t, storePath), epochRegistryHead(t, daemonStore); got != want {
+			t.Fatalf("bootstrapped registry head %s, want the daemon's %s", got, want)
+		}
+	})
+}
+
+// epochRegistryHead reads a store's epoch-registry head, zero when absent.
+func epochRegistryHead(t *testing.T, storePath string) hashref.HashRef {
+	t.Helper()
+	db, err := store.Open(storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	head, _, err := db.GetRegistryHead(boundedTestContext(t), store.EpochRegistryV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return head
 }
 
 // TestTransitionsVerbRefusesGarbageSourceBeforePutObject is the objection-B

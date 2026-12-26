@@ -36,8 +36,9 @@
 //	reconcile  report indeterminate publish receipts, and (with --probe) resolve
 //	           them with read-only GETs. READ-ONLY, headless-permitted.
 //
-// Two LOCAL registry writes sit beside them (no network, no credential):
-// `transitions` (ATTENDED, row 107) and `epoch nominate` (row 139 D2:
+// LOCAL store writes sit beside them (no network, no credential):
+// `transitions` (ATTENDED, row 107), `apps` (ATTENDED, row 274), `genesis`
+// (ATTENDED: a store's first world) and `epoch nominate` (row 139 D2:
 // --candidate headless-permitted per D-WORLD-78, --new-epoch ATTENDED).
 //
 // Minting and spending are TWO invocations on purpose (Decision D4). One
@@ -179,8 +180,8 @@ func newFlagSet(opts *options) *flag.FlagSet {
 	fs.BoolVar(&opts.probe, "probe", false, "reconcile: issue the read-only metadata GETs")
 	fs.StringVar(&opts.manifest, "manifest", "", "transitions: descriptor manifest file (JSON array); apps: the app.json to publish")
 	fs.StringVar(&opts.retire, "retire", "", "apps: the app name to retire from the app registry")
-	fs.StringVar(&opts.interpreterRef, "interpreter-ref", "", "transitions: archived interpreter HashRef pinned into every descriptor")
-	fs.StringVar(&opts.ailangBin, "ailang-bin", "", "transitions: interpreter binary to archive now, as the daemon does at startup")
+	fs.StringVar(&opts.interpreterRef, "interpreter-ref", "", "transitions, genesis: archived interpreter HashRef pinned into every descriptor, or into the genesis entry")
+	fs.StringVar(&opts.ailangBin, "ailang-bin", "", "transitions, genesis: interpreter binary to archive now, as the daemon does at startup")
 	fs.StringVar(&opts.release, "release", "", "epoch nominate: the AILANG release to nominate (vX.Y.Z)")
 	fs.StringVar(&opts.gateVerdict, "gate-verdict", "", "epoch nominate: the release's compatibility-gate verdict ("+pins.VerdictSchema+")")
 	// NO manifest flag: the compiled-in pins/ailang-releases.json is the only
@@ -199,6 +200,7 @@ const usageText = `world-publish — the attended entrypoint for an IRREVERSIBLE
                            --credential-file C --approval-ref R --now N --expires E (--live | --dry-run)
   world-publish reconcile  --store S [--registry-origin O] [--probe]
   world-publish transitions --store S --manifest M (--ailang-bin B | --interpreter-ref R)  [local registry write]
+  world-publish genesis    --store S (--ailang-bin B | --interpreter-ref R)  [local first commit; ATTENDED]
   world-publish apps       --store S (--manifest APP.json | --retire NAME)  [local app-registry write; ATTENDED]
   world-publish epoch nominate --store S --release vX.Y.Z (--candidate | --new-epoch) --gate-verdict V
                            --binary B  [local epoch-registry write; --new-epoch is ATTENDED]
@@ -241,6 +243,8 @@ func run(args []string, in io.Reader, out, errw io.Writer, env environment) int 
 		return runReconcile(opts, out, errw)
 	case "transitions":
 		return runTransitions(opts, in, out, errw, env)
+	case "genesis":
+		return runGenesis(opts, in, out, errw, env)
 	case "apps":
 		return runApps(opts, in, out, errw, env)
 	case "epoch nominate":

@@ -99,6 +99,75 @@ func runSetupCLI(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), errw.String()
 }
 
+// useInterpreterRelease points the interpreter role at rel for one test; call
+// it before newSetupFixture, which builds the pin table.
+func useInterpreterRelease(t *testing.T, rel string) {
+	t.Helper()
+	old := interpreterRelease
+	interpreterRelease = rel
+	t.Cleanup(func() { interpreterRelease = old })
+}
+
+// When both roles share a pin, setup fetches it once and installs the second
+// role from the first's file: same bytes, 0755, its own pin.json, and a
+// mismatching existing file still needs --replace.
+func TestSetupFetchesASharedPinOnce(t *testing.T) {
+	useInterpreterRelease(t, toolRelease())
+	f := newSetupFixture(t)
+	interp := filepath.Join(f.home, ".pinned-ailang", "ailang")
+	tool := filepath.Join(f.home, ".pinned-ailang-tools", toolRelease(), "ailang")
+	if err := os.MkdirAll(filepath.Dir(tool), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := []byte("an older tool binary")
+	if err := os.WriteFile(tool, old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, out, errOut := runSetupCLI(t); code != exitUsage || !strings.Contains(errOut, "--replace") {
+		t.Fatalf("a mismatching tool without --replace: rc %d\n%s%s", code, out, errOut)
+	}
+	if got, _ := os.ReadFile(tool); !bytes.Equal(got, old) {
+		t.Fatal("the refused run changed the existing tool binary")
+	}
+	if n := f.src.Requests(); n != 2 {
+		t.Fatalf("installing the interpreter made %d requests, want 2 (one .sha256 + one tarball)", n)
+	}
+
+	// The interpreter is now only checked, not installed; it is reused all the same.
+	code, out, errOut := runSetupCLI(t, "--replace")
+	if code != exitOK || !strings.Contains(out, "kept the old file as") {
+		t.Fatalf("--replace: rc %d\n%s%s", code, out, errOut)
+	}
+	if n := f.src.Requests(); n != 2 {
+		t.Fatalf("the shared pin was fetched again: %d requests, want still 2", n)
+	}
+	for _, path := range []string{interp, tool} {
+		got, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(got, f.binaries[toolRelease()]) {
+			t.Fatalf("%s: installed bytes differ (%v)", path, err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o755 {
+			t.Fatalf("%s: %v (%v), want mode 0755", path, info, err)
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(path), pinfetch.RecordName)); err != nil {
+			t.Fatalf("%s has no provenance record: %v", path, err)
+		}
+	}
+}
+
+// Two different pins are still fetched separately.
+func TestSetupFetchesDistinctPinsSeparately(t *testing.T) {
+	useInterpreterRelease(t, "v0.0.1-other")
+	f := newSetupFixture(t)
+	if code, out, errOut := runSetupCLI(t); code != exitOK {
+		t.Fatalf("rc %d\n%s%s", code, out, errOut)
+	}
+	if n := f.src.Requests(); n != 4 {
+		t.Fatalf("two distinct pins made %d requests, want 4", n)
+	}
+}
+
 // AC3.1 + AC3.6 through the verb: both pins installed with pin.json and no
 // tarball, the store dir and workspace root made 0700, and a second run makes
 // zero requests.
@@ -138,16 +207,20 @@ func TestSetupInstallsBothPinsThenMakesNoRequest(t *testing.T) {
 			t.Errorf("setup stdout lacks %q:\n%s", want, out)
 		}
 	}
-	if n := f.src.Requests(); n != 4 {
-		t.Fatalf("first run made %d requests, want 4 (two .sha256 + two tarballs)", n)
+	want := int64(4) // two .sha256 + two tarballs
+	if interpreterRelease == toolRelease() {
+		want = 2 // one shared pin, fetched once
+	}
+	if n := f.src.Requests(); n != want {
+		t.Fatalf("first run made %d requests, want %d", n, want)
 	}
 
 	code, out, errOut = runSetupCLI(t)
 	if code != exitOK {
 		t.Fatalf("second setup rc %d: %s", code, errOut)
 	}
-	if n := f.src.Requests(); n != 4 {
-		t.Fatalf("second run made %d more request(s), want 0", n-4)
+	if n := f.src.Requests(); n != want {
+		t.Fatalf("second run made %d more request(s), want 0", n-want)
 	}
 	if strings.Count(out, "present") != 2 {
 		t.Fatalf("second run should report both pins present:\n%s", out)

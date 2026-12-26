@@ -298,7 +298,7 @@ func reportOutcome(ctx context.Context, c *client, verb string, out mcpOutcome, 
 		case err != nil:
 			fmt.Fprintf(stderr, "ailang-worldd %s: host failure %d: %s (and the head probe failed: %v)\n", verb, out.Error.Code, out.Error.Message, err)
 		case !afterOK:
-			fmt.Fprintf(stderr, "ailang-worldd %s: host failure %d: %s\n  no world head: this store has no selected world yet; commit a genesis world first (see QUICKSTART §9)\n",
+			fmt.Fprintf(stderr, "ailang-worldd %s: host failure %d: %s\n  no world head: this store has no selected world yet; stop the daemon and commit a genesis world with world-publish genesis (see QUICKSTART §9)\n",
 				verb, out.Error.Code, out.Error.Message)
 		case !beforeOK || after != before:
 			n, werr := worldRevision(ctx, c, after)

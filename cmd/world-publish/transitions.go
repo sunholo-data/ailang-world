@@ -109,6 +109,10 @@ func runTransitions(opts options, in io.Reader, out, errw io.Writer, env environ
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(len(entries))*10*time.Second+3*time.Second)
 	defer cancel()
+	if err := bootstrapFreshEpoch(ctx, db, arch, interpreter, out); err != nil {
+		fmt.Fprintln(errw, "world-publish transitions: "+err.Error())
+		return exitError
+	}
 	changes, epochNote, err := buildChanges(ctx, db, arch, entries, interpreter)
 	if err != nil {
 		fmt.Fprintln(errw, "world-publish transitions: "+err.Error())
@@ -204,6 +208,23 @@ func pinnedInterpreter(opts options, arch *archive.Archive, errw io.Writer) (has
 	}
 }
 
+// bootstrapFreshEpoch gives a store with no epoch registry its epoch 1 for the
+// verified interpreter pin, as the daemon's first start would. Callers run it
+// only after the attended gate. An existing registry is left exactly as it is,
+// so a release it does not nominate is still refused by the caller.
+func bootstrapFreshEpoch(ctx context.Context, db *store.Store, arch *archive.Archive,
+	interpreter hashref.HashRef, out io.Writer) error {
+	release, created, err := transitionreg.BootstrapEpochIfAbsent(ctx, db, arch, interpreter)
+	if err != nil {
+		return err
+	}
+	if created {
+		fmt.Fprintf(out, "bootstrapped semantics epoch 1 in %s for interpreter release %q (the store had no epoch registry)\n",
+			transitionreg.EpochRegistrySemanticID, release)
+	}
+	return nil
+}
+
 func readManifest(path string, errw io.Writer) ([]manifestEntry, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -236,7 +257,7 @@ func buildChanges(ctx context.Context, db *store.Store, arch *archive.Archive,
 	}
 	if len(epochs) == 0 {
 		return nil, "", fmt.Errorf(
-			"interpreter release %q is nominated by NO epoch in world/epoch-registry/v1; on a fresh store the daemon bootstraps epoch 1 from the interpreter it serves — run the daemon with this binary once; on an existing store nominate the release first (world-publish epoch nominate --release vX.Y.Z --candidate | --new-epoch)",
+			"interpreter release %q is nominated by NO epoch in world/epoch-registry/v1; nominate the release first (world-publish epoch nominate --release vX.Y.Z --candidate | --new-epoch)",
 			release)
 	}
 	var epochNote string

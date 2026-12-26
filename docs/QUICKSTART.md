@@ -478,6 +478,11 @@ local operator verb. It writes the credentials store beside the world store
 (`/tmp/credentials.db` here), not the world store the daemon holds, so the daemon keeps
 serving: write the commit, mint, commit with `--session`.
 
+If you only need a first world, a person can skip this section: with the daemon stopped,
+`world-publish genesis --store <db> --ailang-bin $PIN` commits entry 0 with no script and no
+session. It asks you, at the terminal, to type `commit genesis world to <db>`. The walk below
+shows the commit wire itself.
+
 A commit is JSON: `observedHead` (empty for genesis) + content-addressed `objects` (payload
 base64; `hash` MUST be `sha256:<hex>` of the payload bytes — the store verifies) + `nextWorld`
 + the frozen 6-field log `entry` header. Generate a valid one:
@@ -869,7 +874,8 @@ printf 'module hello\n\nimport std/io (println)\n\nexport func main() -> () ! {I
 ```
 
 Start the daemon once with the pin only, then stop it. Startup bootstraps the epoch registry
-for the pin:
+for the pin. (Optional since `world-publish transitions` and `world-publish genesis` do the same
+on a store that has no epoch registry yet.)
 
 ```bash
 unset AILANG_REGISTRY_API_KEY
@@ -878,8 +884,10 @@ until curl -sf http://127.0.0.1:7644/v1/health >/dev/null; do sleep 0.2; done
 kill %1
 ```
 
-Write the genesis commit now; it is sent after mint, because a tool call commits on top of a
-selected head and `/v1/commit` needs the session:
+A tool call commits on top of a selected head, so the store needs a genesis world. The short way
+is attended, while the daemon is stopped: `world-publish genesis --store /tmp/se-world/world.db
+--ailang-bin $PIN`. If you use it, skip the script here and the `commit` command below. Otherwise
+write the genesis commit now; it is sent after mint, because `/v1/commit` needs the session:
 
 ```bash
 python3 - <<'EOF'

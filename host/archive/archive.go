@@ -22,12 +22,9 @@ package archive
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,6 +32,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/clonefile"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 
 	"github.com/sunholo-data/ailang-world/host/childenv"
@@ -215,8 +213,9 @@ func (a *Archive) manifestPathFor(ref hashref.HashRef) string {
 // Mechanics (exactly per Decision 6):
 //
 //  1. Open the configured executable once.
-//  2. Stream the opened bytes through SHA-256 WHILE copying to a temp file in
-//     the destination directory (one pass over one opened byte stream).
+//  2. Stage the opened file into a temp file in the destination directory (a
+//     copy-on-write clone where the filesystem has one, a byte copy otherwise)
+//     and take the SHA-256 of the staged bytes.
 //  3. Compare the computed digest with any pre-existing archive: identical bytes
 //     are an idempotent no-op success; a digest that disagrees with an existing
 //     sidecar is a KindHashMismatch ReplayError.
@@ -264,10 +263,13 @@ func (a *Archive) Archive(execPath string) (hashref.HashRef, error) {
 		return hashref.HashRef{}, fmt.Errorf("archive: create artifact dir %q: %w", destDir, err)
 	}
 
-	tmp, err := os.CreateTemp(destDir, ".ailang-*.tmp")
+	// Step 2: stage the opened file's bytes and hash what was staged. src is never
+	// reopened by path, and the digest is always that of the archived bytes.
+	staged, err := clonefile.Stage(src, destDir, ".ailang-*.tmp")
 	if err != nil {
-		return hashref.HashRef{}, fmt.Errorf("archive: create temp file in %q: %w", destDir, err)
+		return hashref.HashRef{}, fmt.Errorf("archive: stage %q in %q: %w", execPath, destDir, err)
 	}
+	tmp, size := staged.File, staged.Size
 	tmpPath := tmp.Name()
 	// Best-effort cleanup: if we do not rename the temp away, remove it. After a
 	// successful rename tmpPath no longer exists, so Remove is a harmless no-op.
@@ -276,16 +278,7 @@ func (a *Archive) Archive(execPath string) (hashref.HashRef, error) {
 		_ = os.Remove(tmpPath)
 	}()
 
-	// Step 2: hash and copy consume the SAME opened byte stream in one pass. The
-	// TeeReader feeds every byte read from src into the hasher as it is copied to
-	// the temp file; src is never opened or read a second time.
-	hasher := sha256.New()
-	size, err := io.Copy(tmp, io.TeeReader(src, hasher))
-	if err != nil {
-		return hashref.HashRef{}, fmt.Errorf("archive: stream %q: %w", execPath, err)
-	}
-	digest := hex.EncodeToString(hasher.Sum(nil))
-	ref, err := hashref.New(hashref.AlgoSHA256, digest)
+	ref, err := hashref.New(hashref.AlgoSHA256, staged.SHA256)
 	if err != nil {
 		return hashref.HashRef{}, fmt.Errorf("archive: form hashref: %w", err)
 	}
@@ -419,18 +412,16 @@ func (a *Archive) archiveCompanionOps(execPath string, ref hashref.HashRef) erro
 	}
 	defer func() { _ = src.Close() }()
 
-	tmp, err := os.CreateTemp(a.dirFor(ref), ".ailang-ops-*.tmp")
+	staged, err := clonefile.Stage(src, a.dirFor(ref), ".ailang-ops-*.tmp")
 	if err != nil {
-		return fmt.Errorf("archive: create companion temp file: %w", err)
+		return fmt.Errorf("archive: stage companion %q: %w", srcPath, err)
 	}
+	tmp := staged.File
 	tmpPath := tmp.Name()
 	defer func() {
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
 	}()
-	if _, err := io.Copy(tmp, src); err != nil {
-		return fmt.Errorf("archive: copy companion %q: %w", srcPath, err)
-	}
 	if err := tmp.Sync(); err != nil {
 		return fmt.Errorf("archive: fsync companion temp file: %w", err)
 	}

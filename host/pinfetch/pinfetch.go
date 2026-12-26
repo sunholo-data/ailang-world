@@ -38,6 +38,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/sunholo-data/ailang-world/host/clonefile"
 )
 
 // Pin is one compiled-in pin-table row: a release asset for one platform and
@@ -261,6 +263,11 @@ type Options struct {
 	// Replace keeps a mismatching existing destination as
 	// <dest>.prev-<sha8> and installs the pin in its place.
 	Replace bool
+	// Reuse names a local file expected to hold the pin's binary already (one
+	// this process has just installed or checked). Its bytes are staged and
+	// hashed again; only when they match the pin's binary digest are they
+	// installed without a request. Otherwise the pin is fetched as usual.
+	Reuse string
 	// Now stamps pin.json; nil means time.Now.
 	Now func() time.Time
 }
@@ -270,7 +277,7 @@ type Status string
 
 const (
 	StatusPresent   Status = "present"   // the destination already hashed to the pin; no request made
-	StatusInstalled Status = "installed" // downloaded, verified and installed
+	StatusInstalled Status = "installed" // downloaded (or reused), verified and installed
 	StatusReplaced  Status = "replaced"  // installed over a kept mismatching file
 )
 
@@ -346,39 +353,16 @@ func Install(ctx context.Context, src Source, pin Pin, dest string, opts Options
 		return Result{}, fmt.Errorf("pinfetch: create %s: %w", dir, err)
 	}
 
-	// 2. The release's own .sha256.
-	releaseSum, err := fetchChecksum(ctx, src, pin)
-	if err != nil {
-		return Result{}, err
+	// 2–5. A temp file in dir holding bytes that hash to the compiled-in binary
+	// digest: the reused local file's, or else the release's.
+	binPath := reuseLocal(opts.Reuse, pin, dir)
+	if binPath == "" {
+		var err error
+		if binPath, err = fetchBinary(ctx, src, pin, dir); err != nil {
+			return Result{}, err
+		}
 	}
-
-	// 2b. Stream the tarball into an O_EXCL 0600 temp file, hashing it.
-	tarPath, tarSum, err := download(ctx, src, pin, dir)
-	if tarPath != "" {
-		defer func() { _ = os.Remove(tarPath) }()
-	}
-	if err != nil {
-		return Result{}, err
-	}
-
-	// 3. All three tarball digests must agree.
-	if releaseSum != tarSum || tarSum != pin.TarballSHA256 {
-		return Result{}, &IntegrityError{What: "tarball", Release: releaseSum, Computed: tarSum, Pinned: pin.TarballSHA256}
-	}
-
-	// 4. Extract exactly one regular `ailang` entry.
-	binPath, binSum, err := extract(tarPath, dir)
-	if binPath != "" {
-		defer func() { _ = os.Remove(binPath) }() // a no-op once renamed into place
-	}
-	if err != nil {
-		return Result{}, err
-	}
-
-	// 5. The binary must hash to the compiled-in digest.
-	if binSum != pin.BinarySHA256 {
-		return Result{}, &IntegrityError{What: "binary", Computed: binSum, Pinned: pin.BinarySHA256}
-	}
+	defer func() { _ = os.Remove(binPath) }() // a no-op once renamed into place
 
 	// 6. Only now: mode, keep a replaced file, atomic rename.
 	if err := os.Chmod(binPath, 0o755); err != nil {
@@ -396,7 +380,7 @@ func Install(ctx context.Context, src Source, pin Pin, dest string, opts Options
 		return Result{}, fmt.Errorf("pinfetch: install %s: %w", dest, err)
 	}
 
-	// 7. pin.json; the tarball temp file is removed by the defer.
+	// 7. pin.json.
 	rec := Record{Release: pin.Release, Platform: pin.Platform, Asset: pin.Asset,
 		TarballSHA256: pin.TarballSHA256, BinarySHA256: pin.BinarySHA256,
 		URL: src.Describe(pin.Release, pin.Asset), FetchedAt: now().UTC().Format(time.RFC3339)}
@@ -405,6 +389,67 @@ func Install(ctx context.Context, src Source, pin Pin, dest string, opts Options
 		return res, fmt.Errorf("pinfetch: write %s: %w", RecordName, err)
 	}
 	return res, nil
+}
+
+// reuseLocal stages the file at path in dir and returns the staged path when its
+// bytes hash to pin's binary digest. It returns "" and leaves nothing behind in
+// every other case, and Install then fetches the release.
+func reuseLocal(path string, pin Pin, dir string) string {
+	if path == "" {
+		return ""
+	}
+	src, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = src.Close() }()
+	staged, err := clonefile.Stage(src, dir, ".ailang-reuse-*")
+	if err != nil {
+		return ""
+	}
+	if err := staged.File.Close(); err != nil || staged.SHA256 != pin.BinarySHA256 {
+		_ = os.Remove(staged.File.Name())
+		return ""
+	}
+	return staged.File.Name()
+}
+
+// fetchBinary downloads pin's release into dir and returns a temp file holding
+// its verified binary. On an error it leaves no file behind.
+func fetchBinary(ctx context.Context, src Source, pin Pin, dir string) (string, error) {
+	// 2. The release's own .sha256.
+	releaseSum, err := fetchChecksum(ctx, src, pin)
+	if err != nil {
+		return "", err
+	}
+
+	// 2b. Stream the tarball into an O_EXCL 0600 temp file, hashing it.
+	tarPath, tarSum, err := download(ctx, src, pin, dir)
+	if tarPath != "" {
+		defer func() { _ = os.Remove(tarPath) }()
+	}
+	if err != nil {
+		return "", err
+	}
+
+	// 3. All three tarball digests must agree.
+	if releaseSum != tarSum || tarSum != pin.TarballSHA256 {
+		return "", &IntegrityError{What: "tarball", Release: releaseSum, Computed: tarSum, Pinned: pin.TarballSHA256}
+	}
+
+	// 4. Extract exactly one regular `ailang` entry.
+	binPath, binSum, err := extract(tarPath, dir)
+	// 5. The binary must hash to the compiled-in digest.
+	if err == nil && binSum != pin.BinarySHA256 {
+		err = &IntegrityError{What: "binary", Computed: binSum, Pinned: pin.BinarySHA256}
+	}
+	if err != nil {
+		if binPath != "" {
+			_ = os.Remove(binPath)
+		}
+		return "", err
+	}
+	return binPath, nil
 }
 
 // fetchChecksum reads the release `.sha256` (≤ MaxChecksumBytes) and returns

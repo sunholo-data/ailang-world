@@ -129,6 +129,44 @@ func TestArchiveResolvesAndWritesManifest(t *testing.T) {
 	}
 }
 
+// The interpreter and its companion are staged through host/clonefile (a clone
+// or a copy, whichever the volume allows): either way the archive holds
+// byte-identical 0555 files, no temp file, and nothing linked to the source.
+func TestArchiveStagesIdenticalReadOnlyFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-script fake interpreter is POSIX-only")
+	}
+	execPath, body := fakeInterpreter(t, t.TempDir(), "clone", "AILANG v9.9.9\n")
+	ops := []byte("companion bytes")
+	if err := os.WriteFile(filepath.Join(filepath.Dir(execPath), opsExecutableName), ops, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := New(storeDBPath(t))
+	ref, err := a.Archive(execPath)
+	if err != nil {
+		t.Fatalf("Archive: %v", err)
+	}
+	// Overwriting the source in place must not reach the archived bytes.
+	if err := os.WriteFile(execPath, []byte("overwritten"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string][]byte{executableName: body, opsExecutableName: ops} {
+		path := filepath.Join(a.dirFor(ref), name)
+		got, err := os.ReadFile(path)
+		if err != nil || hashref.SumSHA256(got) != hashref.SumSHA256(want) {
+			t.Fatalf("archived %s does not hash to its source (err %v)", name, err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != archivedPerm {
+			t.Fatalf("archived %s = %v (err %v), want mode %o", name, info, err, archivedPerm)
+		}
+	}
+	for _, dir := range []string{filepath.Join(a.Root(), "interpreters"), a.dirFor(ref)} {
+		if left, _ := filepath.Glob(filepath.Join(dir, ".ailang-*")); len(left) != 0 {
+			t.Fatalf("archival left temp files: %v", left)
+		}
+	}
+}
+
 func TestArchiveIsIdempotent(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell-script fake interpreter is POSIX-only")

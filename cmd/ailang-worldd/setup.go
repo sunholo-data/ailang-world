@@ -34,7 +34,9 @@ request). Otherwise the release's .sha256 and tarball are fetched over https
 from github.com/sunholo-data/ailang (the URL is compiled in), and the install
 happens only when the release .sha256, the computed tarball sha256 and the
 compiled-in digest all agree and the extracted ailang hashes to the
-compiled-in binary digest. No tarball is kept; pin.json records what was
+compiled-in binary digest. When both roles pin the same release it is fetched
+once: the second is installed from the first's file, hashed again against the
+compiled-in digest. No tarball is kept; pin.json records what was
 installed. A mismatching existing file is refused unless --replace, which
 keeps it as ailang.prev-<sha8>. setup never runs a downloaded byte.
 
@@ -136,9 +138,12 @@ func runSetup(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), setupBudget)
 	defer cancel()
+	// verified maps each pin to a file this run has already checked against it, so
+	// a later role on the same pin is installed from there, not downloaded again.
+	verified := make(map[pinfetch.Pin]string, len(roles))
 	for i, role := range roles {
 		pin := pins[i]
-		res, err := pinfetch.Install(ctx, src, pin, role.dest, pinfetch.Options{Replace: *replace})
+		res, err := pinfetch.Install(ctx, src, pin, role.dest, pinfetch.Options{Replace: *replace, Reuse: verified[pin]})
 		if err != nil {
 			fmt.Fprintf(stderr, "✗ %s AILANG %s (%s): %v\n", role.name, pin.Release, pin.Platform, err)
 			if pinfetch.IsIntegrity(err) {
@@ -147,6 +152,7 @@ func runSetup(args []string, stdout, stderr io.Writer) int {
 			}
 			return exitUsage
 		}
+		verified[pin] = role.dest
 		switch res.Status {
 		case pinfetch.StatusPresent:
 			fmt.Fprintf(stdout, "✓ %-11s AILANG %s present   %s (sha256 %s…)\n", role.name, pin.Release, role.dest, pin.BinarySHA256[:12])
@@ -185,10 +191,12 @@ next (the attended steps; docs/QUICKSTART.md §9 has the full walk):
   1. publish the se-tools transitions (a human act at a terminal), from the repo root:
        world-publish transitions --store %[1]s \
          --manifest packages/se-tools/transitions.json --ailang-bin %[3]s
-  2. provision an episode (a human act at a terminal): its worktree and session
+  2. commit the genesis world (a human act at a terminal), before serve:
+       world-publish genesis --store %[1]s --ailang-bin %[3]s
+  3. provision an episode (a human act at a terminal): its worktree and session
        ailang-worldd session new <ep> --db %[1]s --workspace-root %[2]s \
          --repo <your git repo> --preset se-tools --out <session-file>
-  3. ailang-worldd serve --db %[1]s --ailang-bin %[3]s \
+  4. ailang-worldd serve --db %[1]s --ailang-bin %[3]s \
        --workspace-root %[2]s --tool-ailang-bin %[4]s
 `, db, root, interp, tool)
 }
