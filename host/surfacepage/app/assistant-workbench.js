@@ -8,6 +8,7 @@
   const ASSISTANT_RUN_URL = '/surface/apps/assistant/run';
   const ASSISTANT_STREAM_URL = '/surface/apps/assistant/stream';
   const ASSISTANT_CLI_URL = '/surface/apps/assistant/cli';
+  const ASSISTANT_SCREENSHOT_URL = '/surface/apps/assistant/screenshot';
   const ASSISTANT_RUNS_URL = '/surface/app-runs.json?app=assistant&limit=5';
   const SCHEDULES_URL = '/surface/schedules';
   const SCHEDULES_JSON_URL = '/surface/schedules.json';
@@ -674,6 +675,44 @@
         }
       }
     }
+  }
+
+  async function captureLoopbackScreenshot(win) {
+    if (!win || typeof win.fetch !== 'function') {
+      return { error: 'Screen capture is unavailable in this browser — choose an image file, or paste (⌘V) / drop a PNG into the composer.' };
+    }
+    const loc = win.location || {};
+    const payload = {
+      pathname: String(loc.pathname || '/surface'),
+      search: String(loc.search || ''),
+      hash: String(loc.hash || ''),
+      width: Math.min(MAX_SCREENSHOT_WIDTH, Math.max(320, Number(win.innerWidth || 1280))),
+      height: Math.min(1000, Math.max(240, Number(win.innerHeight || 800))),
+    };
+    try {
+      const res = await win.fetch(ASSISTANT_SCREENSHOT_URL, {
+        method: 'POST',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = res && typeof res.json === 'function' ? await res.json().catch(() => null) : null;
+      if (res && res.ok && data && typeof data.png_b64 === 'string' && data.png_b64.length > 0) {
+        return {
+          pngB64: data.png_b64,
+          width: Number(data.width || payload.width),
+          height: Number(data.height || payload.height),
+          canvas: null,
+        };
+      }
+    } catch (_) {
+      // Fall through to file picker / paste guidance.
+    }
+    return {
+      unsupported: true,
+      error: 'Screen capture is unavailable in this browser — choose an image file, or paste (⌘V) / drop a PNG into the composer.',
+    };
   }
 
   async function encodeImageFileToPNG(file, doc, win) {
@@ -1464,6 +1503,11 @@
                   chip.append(thumb);
                 }
               } catch (_) {}
+            } else if (state.attachment.screenshotB64 && typeof doc.createElement === 'function') {
+              const imgThumb = el('img', 'asw-attach-thumb');
+              imgThumb.alt = 'Screenshot preview';
+              imgThumb.src = 'data:image/png;base64,' + state.attachment.screenshotB64;
+              chip.append(imgThumb);
             }
             const dims = state.attachment.screenshotWidth > 0 && state.attachment.screenshotHeight > 0
               ? ' (' + state.attachment.screenshotWidth + '×' + state.attachment.screenshotHeight + ')'
@@ -1521,7 +1565,11 @@
       renderError();
       renderAttachments();
       try {
-        const res = await captureViewportScreenshot(doc, win);
+        const mediaDevices = win && win.navigator && win.navigator.mediaDevices;
+        const hasDisplayMedia = Boolean(mediaDevices && typeof mediaDevices.getDisplayMedia === 'function');
+        const res = hasDisplayMedia
+          ? await captureViewportScreenshot(doc, win)
+          : await captureLoopbackScreenshot(win);
         if (res.error) {
           state.error = res.error;
           renderError();

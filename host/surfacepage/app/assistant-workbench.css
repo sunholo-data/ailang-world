@@ -1025,6 +1025,7 @@
 .asw-attach-thumb {
   width: 44px;
   height: 28px;
+  object-fit: cover;
   border-radius: 4px;
   border: 1px solid var(--line, #e5e0d8);
   background: var(--card, #ffffff);
