@@ -5466,10 +5466,11 @@
   });
 
   function markAngle(which) {
-    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps'], ['assistant-angle','assistant']]) {
+    const active = which === 'assistant' ? 'apps' : which;
+    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps']]) {
       const el = $(id);
       if (!el) continue;
-      if (name === which) el.setAttribute('aria-current', 'page');
+      if (name === active) el.setAttribute('aria-current', 'page');
       else el.removeAttribute('aria-current');
     }
   }
@@ -5533,12 +5534,12 @@
       if (wasHidden) space.scrollTop = 0;
     }
     setView('apps');
-    markAngle(isAssistant ? 'assistant' : 'apps');
+    markAngle('apps');
     if (navigate) cameraURL(isAssistant ? '/surface#assistant' : '/surface#apps', true);
     if (!isAssistant && !keepActiveApp) loadRecentAppRuns();
     fromHeads = false;
     fromApps = false;
-    if (keyboard) $(isAssistant ? 'assistant-angle' : 'apps-angle')?.focus({preventScroll:true});
+    if (keyboard) $('apps-angle')?.focus({preventScroll:true});
   }
   function chooseAngle(heads, {navigate=true, instant=false, keyboard=false, anchor=null} = {}) {
     if (!T) return;
