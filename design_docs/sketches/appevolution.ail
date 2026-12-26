@@ -1,0 +1,82 @@
+module sketches/appevolution
+
+import std/string (length as strLength)
+
+-- In-App Evolution & Personalisation laws (world/app-evolution/v1).
+-- Pure decisions over admitted app slugs, evolution note lifecycle states,
+-- monotonic transitions, and payload bounds.
+-- Go host mirrors live in host/daemon/surface_app_evolution_law.go and are
+-- bound by host/daemon/surface_app_evolution_law_drift_test.go.
+
+-- Built-in apps that carry curated source-file maps for in-app evolution.
+export func evolutionBuiltinApp(app: string) -> bool ! {}
+ensures { result == (app == "files" || app == "docparse" || app == "agentq" || app == "assistant") }
+tests [
+  ("files", true), ("docparse", true), ("agentq", true), ("assistant", true),
+  ("unknown", false), ("", false), ("../evil", false)
+]
+{
+  app == "files" || app == "docparse" || app == "agentq" || app == "assistant"
+}
+
+-- Admitted evolution request statuses.
+export func evolutionStatusOk(status: string) -> bool ! {}
+ensures { result == (status == "noted" || status == "launched" || status == "landed" || status == "dismissed") }
+tests [
+  ("noted", true), ("launched", true), ("landed", true), ("dismissed", true),
+  ("pending", false), ("deleted", false), ("", false)
+]
+{
+  status == "noted" || status == "launched" || status == "landed" || status == "dismissed"
+}
+
+-- Monotonic lifecycle transitions for an evolution request.
+-- Terminal states (landed, dismissed) never regress.
+export func evolutionTransitionOk(from: string, to: string) -> bool ! {}
+ensures {
+  result == (
+    (from == "noted" && (to == "launched" || to == "landed" || to == "dismissed"))
+    || (from == "launched" && (to == "landed" || to == "dismissed"))
+  )
+}
+tests [
+  (("noted", "launched"), true),
+  (("noted", "landed"), true),
+  (("noted", "dismissed"), true),
+  (("launched", "landed"), true),
+  (("launched", "dismissed"), true),
+  (("noted", "noted"), false),
+  (("launched", "noted"), false),
+  (("landed", "launched"), false),
+  (("landed", "noted"), false),
+  (("dismissed", "launched"), false),
+  (("", "noted"), false)
+]
+{
+  (from == "noted" && (to == "launched" || to == "landed" || to == "dismissed"))
+    || (from == "launched" && (to == "landed" || to == "dismissed"))
+}
+
+-- User prompt / personalisation note bounds: 1..4000 bytes.
+export func evolutionNoteSizeOk(bytes: int) -> bool ! {}
+ensures { result == (bytes >= 1 && bytes <= 4000) }
+tests [(0, false), (1, true), (4000, true), (4001, false), (-1, false)]
+{ bytes >= 1 && bytes <= 4000 }
+
+-- Attached live state/run context snapshot bounds: 0..16384 bytes.
+export func evolutionContextSizeOk(bytes: int) -> bool ! {}
+ensures { result == (bytes >= 0 && bytes <= 16384) }
+tests [(0, true), (1, true), (16384, true), (16385, false), (-1, false)]
+{ bytes >= 0 && bytes <= 16384 }
+
+-- Bounded git commit history window returned per app: 1..30 (default 12).
+export func evolutionCommitLimit(n: int) -> int ! {}
+ensures { result >= 1 && result <= 30 && (n < 1 || n > 30 || result == n) && (n >= 1 || result == 12) }
+tests [(0, 12), (-5, 12), (1, 1), (12, 12), (30, 30), (31, 30)]
+{ if n < 1 then 12 else if n > 30 then 30 else n }
+
+-- Safe app-evolution record ID length check (ev-<unix>-<6hex> = 19..24 chars).
+export func evolutionIdLenOk(id: string) -> bool ! {}
+ensures { result == (strLength(id) >= 12 && strLength(id) <= 48) }
+tests [("ev-1798275880-abcdef", true), ("ev-1-abcdef1", true), ("short", false), ("", false)]
+{ strLength(id) >= 12 && strLength(id) <= 48 }

@@ -394,7 +394,7 @@ func (d *Daemon) handleSurfaceRepoFiles(w http.ResponseWriter, r *http.Request, 
 	defer cancel()
 	out, err := (surfacefollow.ReadGit{}).Git(ctx, []string{
 		"-C", selected.Repo,
-		"--no-optional-locks", "--no-pager", "--no-lazy-fetch",
+		"--no-optional-locks", "--no-pager",
 		"--no-replace-objects", "--literal-pathspecs",
 		"ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD",
 	})

@@ -1,0 +1,38 @@
+{
+  "schema": "world/app/v1",
+  "name": "files",
+  "title": "Document Studio",
+  "summary": "Clean multi-format file reader and writer that chains AILANG Parse (docparse) underneath for seamless editing and conversion across Markdown, Office, PDF, HTML, and CAD/BIM formats.",
+  "preset": {
+    "agent": "agy",
+    "launch": {
+      "mode": "headless",
+      "deadline_s": 900
+    },
+    "ttl_s": 3600,
+    "grants": [
+      {
+        "effect": "Workspace.Read",
+        "scope": "worktree",
+        "budget": 500
+      },
+      {
+        "effect": "Workspace.Write",
+        "scope": "worktree",
+        "budget": 200
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "kind": "file",
+      "glob": "out/**/*"
+    }
+  ],
+  "views": [
+    "card",
+    "list",
+    "table",
+    "output-link"
+  ]
+}

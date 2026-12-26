@@ -65,6 +65,9 @@ type assistantViewContext struct {
 	Hash            string             `json:"hash,omitempty"`
 	Title           string             `json:"title,omitempty"`
 	ActiveAngle     string             `json:"active_angle,omitempty"`
+	ActiveApp       string             `json:"active_app,omitempty"`
+	AppState        map[string]any     `json:"app_state,omitempty"`
+	AppRunRefs      []string           `json:"app_run_refs,omitempty"`
 	ActiveEpisode   string             `json:"active_episode,omitempty"`
 	VisibleHeadings []string           `json:"visible_headings,omitempty"`
 	VisibleAlerts   []string           `json:"visible_alerts,omitempty"`
@@ -815,6 +818,21 @@ func formatAssistantViewContextSummary(vc *assistantViewContext) string {
 	}
 	if a := strings.TrimSpace(vc.ActiveAngle); a != "" {
 		parts = append(parts, "angle="+a)
+	}
+	if app := strings.TrimSpace(vc.ActiveApp); app != "" {
+		parts = append(parts, "active_app="+app)
+	}
+	if len(vc.AppRunRefs) > 0 {
+		refs := vc.AppRunRefs
+		if len(refs) > 4 {
+			refs = refs[:4]
+		}
+		parts = append(parts, "app_run_refs=["+assistantTruncateRunes(strings.Join(refs, ", "), 240)+"]")
+	}
+	if len(vc.AppState) > 0 {
+		if raw, err := json.Marshal(vc.AppState); err == nil {
+			parts = append(parts, "app_state="+assistantTruncateRunes(string(raw), 320))
+		}
 	}
 	if t := strings.TrimSpace(vc.Title); t != "" {
 		parts = append(parts, "title="+assistantTruncateRunes(t, 80))
@@ -2174,6 +2192,7 @@ func (d *Daemon) handleSurfaceAssistantRun(w http.ResponseWriter, r *http.Reques
 	}
 
 	deterministicMD, actions, deterministicCards, summary := synthesizeAssistantResponse(validated.Prompt, snap, validated.ViewContext, cliResults)
+	d.enrichAssistantAppEvolution(r.Context(), validated.Prompt, validated.ViewContext, snap, &deterministicMD, &actions, &deterministicCards)
 	rawReplyMD, engineUsed, fallbackNote := d.runAssistantEngine(r.Context(), validated, snap, actions, cliResults, deterministicMD, screenshotPath)
 	replyMD, parsedCards := extractAssistantA2UICards(rawReplyMD)
 	a2uiCards := parsedCards
