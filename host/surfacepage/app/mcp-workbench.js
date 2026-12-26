@@ -23,8 +23,10 @@
       runLabel: 'Run query',
       busyRunLabel: 'Running…',
       fallbackHint:
-        'cp apps/bigquery/bigquery.connector.json ~/.ailang-world/connectors/\n' +
-        'chmod 600 ~/.ailang-world/secrets/bigquery-sa.json',
+        'mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\n' +
+        '# Run from your ailang-world checkout (and place your GCP service account key at bigquery-sa.json):\n' +
+        'sed "s|/Users/operator|$HOME|g" apps/bigquery/bigquery.connector.json > ~/.ailang-world/connectors/bigquery.connector.json\n' +
+        'cp /path/to/your-gcp-sa.json ~/.ailang-world/secrets/bigquery-sa.json && chmod 600 ~/.ailang-world/secrets/bigquery-sa.json',
     }),
     sentry: Object.freeze({
       slug: 'sentry',
@@ -35,8 +37,10 @@
       runLabel: 'Fetch issues',
       busyRunLabel: 'Fetching…',
       fallbackHint:
-        'cp apps/sentry/sentry.connector.json ~/.ailang-world/connectors/\n' +
-        'chmod 600 ~/.ailang-world/secrets/sentry.token',
+        'mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\n' +
+        '# Run from your ailang-world checkout (write your Sentry read-only token to sentry.token):\n' +
+        'sed "s|/Users/operator|$HOME|g" apps/sentry/sentry.connector.json > ~/.ailang-world/connectors/sentry.connector.json\n' +
+        "printf '%s\\n' '<SENTRY_TOKEN>' > ~/.ailang-world/secrets/sentry.token && chmod 600 ~/.ailang-world/secrets/sentry.token",
     }),
     browser: Object.freeze({
       slug: 'browser',
@@ -47,8 +51,9 @@
       runLabel: 'Capture',
       busyRunLabel: 'Capturing…',
       fallbackHint:
-        'cp apps/browser/browser.connector.json ~/.ailang-world/connectors/\n' +
-        '# Confined to allowed_domains (default: localhost, 127.0.0.1); no secret file required',
+        'mkdir -p ~/.ailang-world/connectors\n' +
+        '# Run from your ailang-world checkout (confined to allowed_domains; no secret file required):\n' +
+        'cp apps/browser/browser.connector.json ~/.ailang-world/connectors/browser.connector.json',
     }),
   });
 
