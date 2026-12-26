@@ -151,3 +151,122 @@ func TestMintFromAllowanceBoundsAndProvenance(t *testing.T) {
 		t.Fatalf("expected ErrAllowanceNotFound after revoke, got %v", err)
 	}
 }
+
+func TestMintFromAllowancePasskeyAndSSHApproverPrefix(t *testing.T) {
+	now := int64(1780000000)
+	ctx := boundedTestContext(t)
+
+	for _, tc := range []struct {
+		name       string
+		approvedBy string
+		enrollFmt  string
+		revoke     bool
+		wantErr    error
+	}{
+		{"webauthn active", "webauthn:laptop", "webauthn", false, nil},
+		{"ssh active", "ssh:laptop", "ssh", false, nil},
+		{"webauthn revoked", "webauthn:laptop", "webauthn", true, approval.ErrAllowanceApproverRevoked},
+		{"format mismatch refused", "ssh:laptop", "webauthn", false, approval.ErrAllowanceApproverRevoked},
+		{"unknown approver refused", "webauthn:ghost", "webauthn", false, approval.ErrAllowanceApproverRevoked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, err := store.OpenCredentials(filepath.Join(t.TempDir(), "credentials.db"))
+			if err != nil {
+				t.Fatalf("OpenCredentials: %v", err)
+			}
+			defer st.Close()
+
+			if tc.enrollFmt == "webauthn" {
+				if err := st.EnrolPasskey(ctx, store.ApproverRow{
+					Name: "laptop", Format: "webauthn", PublicKey: []byte("pub-webauthn"), EnrolledAt: now - 300,
+				}, store.PasskeyRow{
+					Name: "laptop", CredentialID: []byte("cred-1"), Alg: -7, RPID: "localhost", Origin: "http://localhost:7644", AAGUID: make([]byte, 16),
+				}); err != nil {
+					t.Fatalf("EnrolPasskey: %v", err)
+				}
+			} else {
+				if err := st.EnrolApprover(ctx, store.ApproverRow{
+					Name: "laptop", Format: "ssh", PublicKey: []byte("pub-ssh"), EnrolledAt: now - 300,
+				}); err != nil {
+					t.Fatalf("EnrolApprover: %v", err)
+				}
+			}
+			if tc.revoke {
+				if err := st.RevokeApprover(ctx, "laptop", now-10); err != nil {
+					t.Fatalf("RevokeApprover: %v", err)
+				}
+			}
+
+			presetSHA := strings.Repeat("a", 64)
+			profileDigest := "sha256:" + strings.Repeat("b", 64)
+			grants := []broker.Capability{{Effect: "Workspace.Read", Scope: "*", Budget: 50}}
+			al := approval.StandingAllowance{
+				Schema:             approval.AllowanceSchema,
+				PresetName:         "twilightgame",
+				PresetSHA256:       presetSHA,
+				Profile:            approval.ProfileRef{Project: "twilightgame", Digest: profileDigest},
+				Repos:              []string{"/repo/twilightgame"},
+				Grants:             []approval.Grant{{Effect: "Workspace.Read", Scope: "*", Budget: 50}},
+				TTLSeconds:         7200,
+				MaxPerDay:          10,
+				ValidDays:          30,
+				WorldDB:            "/state/world.db",
+				CredentialsDB:      "/state/credentials.db",
+				WorkspaceRoot:      "/state/workspaces",
+				ExcludeMissionLoop: true,
+			}
+			payload, err := approval.CanonicalAllowance(al)
+			if err != nil {
+				t.Fatalf("CanonicalAllowance: %v", err)
+			}
+			digest, err := approval.AllowanceDigest(al)
+			if err != nil {
+				t.Fatalf("AllowanceDigest: %v", err)
+			}
+			if err := st.GrantAllowance(ctx, store.StandingAllowanceRow{
+				AllowanceID:    "sa-1111111111111111",
+				PresetName:     "twilightgame",
+				PresetSHA256:   presetSHA,
+				ProfileProject: "twilightgame",
+				ProfileDigest:  profileDigest,
+				Payload:        payload,
+				Digest:         hex.EncodeToString(digest[:]),
+				Challenge:      strings.Repeat("c", 64),
+				MaxPerDay:      10,
+				TTLS:           7200,
+				ApprovedAt:     now - 60,
+				ExpiresAt:      (now - 60) + 30*86400,
+				ApprovedBy:     tc.approvedBy,
+				Artifact:       []byte("signed-artifact"),
+			}); err != nil {
+				t.Fatalf("GrantAllowance: %v", err)
+			}
+
+			var out bytes.Buffer
+			req := AllowanceMintRequest{
+				PresetName:   "twilightgame",
+				PresetSHA256: presetSHA,
+				Repo:         "/repo/twilightgame",
+				Start: store.EpisodeStart{
+					Episode: "ep-pk",
+					Repo:    "/repo/twilightgame",
+					Branch:  "world/ep-pk",
+					Agent:   "claude",
+				},
+			}
+			_, _, _, drawNum, _, err := MintFromAllowance(ctx, st, "ep-pk", ProfileBinding{Project: "twilightgame", Digest: profileDigest}, grants, 7200, now, &out, req)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("got err=%v, want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("MintFromAllowance failed: %v", err)
+			}
+			if drawNum != 1 {
+				t.Fatalf("drawNum=%d, want 1", drawNum)
+			}
+		})
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/broker"
@@ -67,11 +68,18 @@ func MintFromAllowance(
 
 	approverRevoked := false
 	if al.ApprovedBy != "tty" {
-		ap, found, err := st.Approver(ctx, al.ApprovedBy)
+		// Passkey and SSH grants record ApprovedBy as "<format>:<name>"
+		// (e.g. "webauthn:laptop", "ssh:mark-mac"); match both name and format.
+		wantFormat, approverName, hasPrefix := strings.Cut(al.ApprovedBy, ":")
+		if !hasPrefix {
+			approverName = al.ApprovedBy
+			wantFormat = ""
+		}
+		ap, found, err := st.Approver(ctx, approverName)
 		if err != nil {
 			return "", "", store.SessionRow{}, 0, "", err
 		}
-		if !found || ap.RevokedAt != 0 {
+		if !found || ap.RevokedAt != 0 || (wantFormat != "" && ap.Format != wantFormat) {
 			approverRevoked = true
 		}
 	}
