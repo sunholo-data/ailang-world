@@ -3483,6 +3483,17 @@
     const first = Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
     return Math.min(30, previous > 0 ? previous * 2 : first);
   }
+  // Live refreshes: the first event waits LIVE_SETTLE_MS so a burst becomes one read, a later one waits out
+  // LIVE_REFRESH_MS since the last refresh ended, and none starts within VIEW_SETTLE_MS of a view change.
+  const LIVE_SETTLE_MS = 300, LIVE_REFRESH_MS = 2000, VIEW_SETTLE_MS = 600;
+  function liveRefreshDelay(now, refreshedAt, viewChangedAt) {
+    return Math.max(LIVE_SETTLE_MS, refreshedAt + LIVE_REFRESH_MS - now, viewChangedAt + VIEW_SETTLE_MS - now);
+  }
+  // clampTip keeps a measured tooltip 8 px inside a w × h stage; one larger than the stage starts at 8.
+  function clampTip(x, y, tipW, tipH, w, h) {
+    const inside = (v, size, max) => Math.max(8, Math.min(v, Math.max(8, max - size - 8)));
+    return { x: inside(x, tipW, w), y: inside(y, tipH, h) };
+  }
   function liveRequest(cursor, run) {
     return {threadId: 'surface', runId: 'surface-' + run, messages: [], state: {schema: 'world/agui-state/v1', lastIndex: cursor}};
   }
@@ -4564,7 +4575,7 @@
     }
   }
 
-  if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, decisionNodesOf, notifications, isSharedKey, sourcesHTML, todayHTML, refusedReposHTML, openRunningHTML, agentStateOf, agentStatePillHTML, episodeLifecyclePill, episodePrimaryActionHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
+  if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, decisionNodesOf, notifications, isSharedKey, sourcesHTML, todayHTML, refusedReposHTML, openRunningHTML, agentStateOf, agentStatePillHTML, episodeLifecyclePill, episodePrimaryActionHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRefreshDelay, clampTip, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
     adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview,
     projectFilter: {
@@ -4580,6 +4591,15 @@
 
   // ================= The page =================
   const $ = id => document.getElementById(id);
+  // setHTML writes markup only when it differs from the last markup this element was given, so a live
+  // refresh that changes nothing leaves the nodes, their animations and the focus alone.
+  const painted = new WeakMap();
+  function setHTML(el, html) {
+    if (painted.get(el) === html) return false;
+    el.innerHTML = html;
+    painted.set(el, html);
+    return true;
+  }
   const SEAMS = window.WorldSurface || {};
   let T = null, D = null, LANES = {}, N = {}, parents = {}, kids = {}, SH = [], NS = 0, TT = [], LX = [], MAXU = LEVELS.length - 1;
   let STEPS = [], TNOW = 0, NOW_D = new Date(), quiet = [], LY = {}, ROWS = [], MXS = [], XS = [];
@@ -4750,6 +4770,7 @@
   async function openReviewView(episodeId, { navigate = true } = {}) {
     const ep = String(episodeId || '').trim();
     if (!ep) return;
+    yieldToView();
     openSeq++;
     if (appModeHost) closeAppPreview({ navigate: false });
     hideAppPops();
@@ -5116,9 +5137,11 @@
   }
   function reapplyProjectFilter() {
     if (!unfilteredModel) return;
+    const pinned = atNow();
     applyFilteredModel();
     if (st.focus && !N[st.focus]) st.focus = defaultFocus();
     renderTimeline(true);
+    if (pinned) goNow(false); else applyView();
     repaintHeadTriage();
     if (camera.active) camera.update();
   }
@@ -5399,6 +5422,7 @@
     return stackFlight;
   }
   function openAppsView({navigate=true, keyboard=false, dedicatedAssistant=null, keepActiveApp=false} = {}) {
+    yieldToView();
     openSeq++;
     if (appModeHost) closeAppPreview({ navigate: false });
     if (reviewViewActive()) closeReviewView({ navigate: false });
@@ -5442,6 +5466,7 @@
   }
   function chooseAngle(heads, {navigate=true, instant=false, keyboard=false, anchor=null} = {}) {
     if (!T) return;
+    yieldToView();
     openSeq++;
     if (appModeHost) closeAppPreview({ navigate: false });
     if (reviewViewActive()) closeReviewView({ navigate: false });
@@ -6526,15 +6551,16 @@
     const tlEl = $('tl');
     if (railCollapsed) tlEl.dataset.railCollapsed = '1';
     else delete tlEl.dataset.railCollapsed;
-    tlEl.innerHTML = h;
+    const rebuilt = setHTML(tlEl, h);
     repaintNow();
     // The plot clips; it must never scroll itself (focus() or scrollIntoView on a node would).
-    $('plot').addEventListener('scroll', e => { e.target.scrollTop = 0; e.target.scrollLeft = 0; });
+    if (rebuilt) $('plot').addEventListener('scroll', e => { e.target.scrollTop = 0; e.target.scrollLeft = 0; });
     mini.style.cssText = `left:${PL}px;top:${MINI_T}px;width:${PW}px;height:${MINI_H}px`;
     placeRibbon();
     drawMini();
     relayout();
-    if (!keepView) goNow(false);
+    // A rebuilt #world has no transform: place it in the same frame, or the timeline flashes at its left end.
+    if (keepView) applyView(true); else goNow(false);
   }
 
   // Keep the operator's disclosure choice across live repaints and timeline rebuilds.
@@ -6570,6 +6596,7 @@
   // The empty and refused states: the reason, quietly, where the timeline would be.
   function renderVoid(kind, reason, repos) {
     T = null;
+    painted.delete($('tl'));
     $('tl').innerHTML = `<div data-void style="position:absolute;left:${PL}px;top:360px;width:${PW}px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center">
       <div style="font-size:15px;font-weight:700;color:var(--sub)">${kind === 'empty' ? 'Nothing to show yet' : 'The world could not be read'}</div>
       <div style="font-size:13px;color:var(--sub);max-width:640px">${esc(reason)}</div>
@@ -6644,7 +6671,7 @@
     h += `<div class="nowline" style="left:${XS[T.presentIndex]}px;top:92px;height:${TICK_T + 30 - 92}px"></div>`;
     h += ticksHTML();
     $('world').style.width = W + 'px';
-    $('world').innerHTML = h;
+    setHTML($('world'), h);
     $('zl').textContent = levelName();
     $('z-in').disabled = view.u <= 0.001; $('z-out').disabled = view.u >= MAXU - 0.001;
     applyFocus();
@@ -6726,7 +6753,7 @@
       e += `<path d="M ${a.x} ${a.y} Q ${(a.x + b.x) / 2} ${Math.min(a.y, b.y) - 70}, ${b.x} ${b.y}" fill="none" stroke="var(--read)" stroke-width="2" stroke-dasharray="2 4"></path>`;
     });
     $('edges').setAttribute('width', W);
-    $('edges').innerHTML = e;
+    setHTML($('edges'), e);
     document.querySelectorAll('#tl .node').forEach(b => {
       const id = b.dataset.id, isF = id === fr, isL = linkedR.has(id);
       b.querySelector('.halo').style.boxShadow = isF ? '0 0 0 3px var(--shellBg), 0 0 0 5px var(--lit)' : isL ? '0 0 0 4px var(--halo)' : 'none';
@@ -6946,7 +6973,7 @@
     }
     h += `<div class="mnow" style="left:${MXS[T.presentIndex]}px"></div><div class="mwin" id="mwin"></div>
       <div class="mhead" aria-hidden="true"><span id="mhead-date"></span></div>`;
-    mini.innerHTML = h;
+    setHTML(mini, h);
   }
 
   // ---------- Brane view ----------
@@ -7314,7 +7341,7 @@
         const isWorking = aState === 'working';
         const finishHint = isWorking && !F.pr ? 'Agent is still working — wait until it finishes before opening a PR' : '';
         const finishBoxRendered = !section.hidden && !rows.length && links.childNodes.length > 0;
-        primarySlot.innerHTML = episodePrimaryActionHTML(F, rows, { finishBoxRendered, isWorking, finishHint });
+        setHTML(primarySlot, episodePrimaryActionHTML(F, rows, { finishBoxRendered, isWorking, finishHint }));
       }
     }
   }
@@ -7651,6 +7678,7 @@
     if (tab === 'run' || tab === 'trajectory') tab = $('front')?.querySelector('[data-node-tab="audit"]') ? 'audit' : 'checks';
     const front = $('front'), chosen = front?.querySelector(`[data-node-tab="${tab}"]`);
     if (!chosen || st.d !== 1) return;
+    yieldToView();
     const wasFile = Boolean(selectedFile);
     if (wasFile) closeFile(false);
     dismissFilePreview();
@@ -7675,7 +7703,113 @@
     syncLiveFeedTimer();
   }
 
-  function renderBrane(animate) {
+  // frontPartEls names the parts of a front card; the tab buttons and each node panel are one part each.
+  function frontPartEls(root) {
+    const parts = new Map([['bar', '.fbar'], ['trust', '[data-trust-strip]'], ['tabs', '.node-tabs'], ['head', '.stack-inner > .head']]
+      .map(([key, selector]) => [key, root.querySelector(selector)]));
+    for (const panel of root.querySelectorAll('[data-node-panel]')) parts.set(panel.dataset.nodePanel, panel);
+    return parts;
+  }
+  function frontTemplate(...loaded) {
+    const template = document.createElement('template');
+    template.innerHTML = frontHTML(S, T, ...loaded);
+    return frontPartEls(template.content);
+  }
+  // frontShape is the front state's own markup by part, without the feeds its tabs load for themselves.
+  function frontShape() {
+    const shape = new Map();
+    for (const [key, el] of frontTemplate('overview')) shape.set(key, el ? el.outerHTML : '');
+    shape.set('cost', JSON.stringify(F.cost || null));
+    return shape;
+  }
+  let shownFront = null;
+  // These parts hold no typed input, so a live refresh can replace them alone.
+  const LIVE_PARTS = new Set(['bar', 'trust', 'head', 'overview', 'audit', 'checks', 'cost']);
+
+  // updateNode turns was into now, replacing only the nodes that differ. The trajectory loads itself.
+  function updateNode(was, now) {
+    if (was.isEqualNode(now) || (was.nodeType === 1 && was.matches('[data-trajectory-body]'))) return;
+    if (was.nodeType !== 1 || was.nodeName !== now.nodeName || !now.childNodes.length ||
+        was.childNodes.length !== now.childNodes.length) { was.replaceWith(now); return; }
+    painted.delete(was);
+    for (const name of was.getAttributeNames()) if (!now.hasAttribute(name)) was.removeAttribute(name);
+    for (const name of now.getAttributeNames()) was.setAttribute(name, now.getAttribute(name));
+    const next = [...now.childNodes];
+    [...was.childNodes].forEach((child, i) => updateNode(child, next[i]));
+  }
+
+  // patchFront brings the front card up to date in place: nothing is touched when its state did not change.
+  // It returns false when the card must be rebuilt: another state, a changed set of tabs, or focus in a stale part.
+  function patchFront(shape) {
+    const front = $('front');
+    if (!front || !shownFront || front.dataset.front !== F.id || shownFront.brane !== F.brane) return false;
+    const before = shownFront.shape;
+    if (shape.size !== before.size || [...shape.keys()].some(key => !before.has(key))) return false;
+    const changed = [...shape.keys()].filter(key => shape.get(key) !== before.get(key));
+    if (!changed.length) return true;
+    if (changed.some(key => !LIVE_PARTS.has(key))) return false;
+    const stale = changed.filter(key => key !== 'cost'), old = frontPartEls(front);
+    if (stale.some(key => !old.get(key) || !shape.get(key) || old.get(key).contains(document.activeElement))) return false;
+    const body = front.querySelector('.stack-body'), top = body.scrollTop;
+    const trajectory = front.querySelector('[data-trajectory-body]');
+    front.querySelector('[data-cost-pill]')?.remove();
+    if (stale.length) {
+      if (stale.includes('bar')) front.querySelector('.state-branch')?.remove();
+      const next = frontTemplate(selectedNodeTab, episodeFiles?.data, episodeConv?.data, convNewestFirst, episodeLive?.data);
+      for (const key of stale) {
+        const was = old.get(key), now = next.get(key);
+        const open = new Set([...was.querySelectorAll('details[open]')].map(detailKey));
+        for (const detail of now.querySelectorAll('details')) if (open.has(detailKey(detail))) detail.open = true;
+        updateNode(was, now);
+      }
+      if (stale.includes('bar')) addForkButton(front);
+      if (front.querySelector('[data-trajectory-body]') !== trajectory) {
+        globalThis.WorldNodeTrajectory?.mount(front, F, getJSON, trajectoryVisible(selectedNodeTab));
+      }
+    }
+    hydrateEpisodeCost(front, F);
+    body.scrollTop = top;
+    if (filePreview && !front.contains(filePreview.button)) dismissFilePreview();
+    if (selectedFile && selectedFile.tab !== 'files' && !fileButton(front, selectedFile)) closeFile();
+    return true;
+  }
+
+  const detailKey = el => el.dataset.detail || el.querySelector('summary')?.textContent;
+
+  function addForkButton(front) {
+    if (!N[F.id]) return;
+    const fork = document.createElement('button');
+    fork.type = 'button'; fork.className = 'state-branch'; fork.textContent = 'Branch…';
+    fork.setAttribute('aria-label', 'Draft a branch from this state');
+    fork.setAttribute('aria-haspopup', 'dialog');
+    fork.addEventListener('click', () => drafts.edit(N[F.id]));
+    front.querySelector('.fbar')?.append(fork);
+  }
+
+  // renderBrane draws the open stack; a live refresh of the same state patches its front card instead.
+  function renderBrane(animate, live = false) {
+    const shape = frontShape();
+    if (!live || !patchFront(shape)) rebuildFront();
+    shownFront = {brane: F.brane, shape};
+    loadEpisodeFiles($('front'));
+    loadEpisodeConversation($('front'));
+    loadEpisodeLive($('front'));
+    syncConvLiveTimer();
+    syncLiveFeedTimer();
+    showFinishRequests();
+    $('front').setAttribute('aria-label', cleanTitle(F.title) || F.label);
+    const pos = railIdx();
+    if (!$('phone-step-nav')) {
+      $('br').insertAdjacentHTML('afterbegin', '<nav id="phone-step-nav" class="phone-view" aria-label="State navigation"><button type="button" id="phone-back">← Timeline</button><button type="button" id="phone-earlier">Earlier</button><button type="button" id="phone-later">Later</button></nav>');
+    }
+    $('phone-back').textContent = selectedFile ? (selectedFile.tab === 'files' ? '← Files' : '← Summary') : fromHeads ? '← Heads' : '← Timeline';
+    $('phone-earlier').disabled = pos === 0;
+    $('phone-later').disabled = pos >= RAIL.length - 1;
+    placeBars(animate);
+    setHTML($('rail'), railHTML(S));
+  }
+
+  function rebuildFront() {
     dismissFilePreview();
     if (!$('bstage')) {
       $('br').innerHTML = `<div class="bstage" id="bstage"><article class="front" id="front"></article></div><nav class="rail" id="rail" aria-label="Brane timeline"></nav>`;
@@ -7683,7 +7817,6 @@
     const front = $('front');
     if (selectedFile && (selectedFile.node !== F.id || selectedFile.brane !== F.brane)) closeFile(false);
     const activeFileControl = selectedFile?.panel.contains(document.activeElement) ? document.activeElement : null;
-    const detailKey = el => el.dataset.detail || el.querySelector('summary')?.textContent;
     const sameNode = front.dataset.front === F.id;
     const openDetails = sameNode ? new Set([...front.querySelectorAll('details[open]')].map(detailKey)) : new Set();
     const focusedDetail = sameNode && document.activeElement?.matches('#front summary') ? detailKey(document.activeElement.parentElement) : null;
@@ -7715,11 +7848,6 @@
       if (key === focusedDetail) detail.querySelector('summary')?.focus({preventScroll:true});
     }
     globalThis.WorldNodeTrajectory?.mount(front, F, getJSON, trajectoryVisible(selectedNodeTab));
-    loadEpisodeFiles(front);
-    loadEpisodeConversation(front);
-    loadEpisodeLive(front);
-    syncConvLiveTimer();
-    syncLiveFeedTimer();
     if (readingPosition) front.querySelector('.stack-body').scrollTop = readingPosition;
     if (focusedFile && !selectedFile) focusFileSource(fileButton(front, focusedFile) || front.querySelector('.stack-body'));
     if (selectedFile) {
@@ -7729,25 +7857,9 @@
         activeFileControl?.focus({preventScroll:true});
       } else closeFile();
     }
-    const fork = document.createElement('button');
-    fork.type = 'button'; fork.className = 'state-branch'; fork.textContent = 'Branch…';
-    fork.setAttribute('aria-label', 'Draft a branch from this state');
-    fork.setAttribute('aria-haspopup', 'dialog');
-    fork.addEventListener('click', () => drafts.edit(N[F.id]));
-    if (N[F.id]) $('front').querySelector('.fbar')?.append(fork);
-    $('front').dataset.front = F.id;
-    hydrateEpisodeCost($('front'), F);
-    showFinishRequests();
-    $('front').setAttribute('aria-label', cleanTitle(F.title) || F.label);
-    const pos = railIdx();
-    if (!$('phone-step-nav')) {
-      $('br').insertAdjacentHTML('afterbegin', '<nav id="phone-step-nav" class="phone-view" aria-label="State navigation"><button type="button" id="phone-back">← Timeline</button><button type="button" id="phone-earlier">Earlier</button><button type="button" id="phone-later">Later</button></nav>');
-    }
-    $('phone-back').textContent = selectedFile ? (selectedFile.tab === 'files' ? '← Files' : '← Summary') : fromHeads ? '← Heads' : '← Timeline';
-    $('phone-earlier').disabled = pos === 0;
-    $('phone-later').disabled = pos >= RAIL.length - 1;
-    placeBars(animate);
-    $('rail').innerHTML = railHTML(S);
+    addForkButton(front);
+    front.dataset.front = F.id;
+    hydrateEpisodeCost(front, F);
   }
 
   // ---------- Header ----------
@@ -7774,7 +7886,6 @@
   async function loadRequests() {
     try { REQS = (await getJSON('/surface/requests.json')).body; } catch (_) { REQS = null; }
     showFinishRequests(true);
-    if (unfilteredModel) reapplyProjectFilter();
     const n = notifications(REQS, seenIds, notifyPermission());
     seenIds = n.seen;
     n.notes.forEach(x => { const note = new Notification(x.title, { body: x.body, tag: x.tag }); note.onclick = () => { window.focus(); location.assign(x.href); }; });
@@ -7805,6 +7916,7 @@
 
   const live = {mode: 'unavailable', reason: 'the log could not be read', count: 0};
   let liveActive = null, liveRetry = null, liveRefresh = null, refreshing = false, queued = false, backoff = 0, liveRun = 0;
+  let refreshedAt = -Infinity, viewChangedAt = -Infinity;
   const liveVisible = () => document.visibilityState !== 'hidden';
   function livePaint() {
     const el = document.querySelector('[data-live]');
@@ -7822,7 +7934,14 @@
   function queueRefresh() {
     if (refreshing) { queued = true; return; }
     if (liveRefresh) return;
-    liveRefresh = setTimeout(refreshLive, 300);
+    liveRefresh = setTimeout(refreshLive, liveRefreshDelay(performance.now(), refreshedAt, viewChangedAt));
+  }
+  // A view or tab change goes first: a refresh still waiting is put back behind it, never dropped.
+  function yieldToView() {
+    viewChangedAt = performance.now();
+    if (!liveRefresh) return;
+    clearTimeout(liveRefresh); liveRefresh = null;
+    queueRefresh();
   }
   const refreshLive = () => refresh('live');
   // One live Now card moves between the Timeline sidebar and the Heads header.
@@ -7893,9 +8012,9 @@
     if (!options.some(([val]) => val === headFilter)) headFilter = 'current';
     const hs = $('head-space');
     if (hs) hs.dataset.headFilter = headFilter;
-    filters.innerHTML = options.map(([val, label]) =>
+    setHTML(filters, options.map(([val, label]) =>
       `<button type="button" data-head-filter-btn="${val}" data-head-filter="${val}" aria-pressed="${headFilter === val}">${esc(label)}</button>`
-    ).join('');
+    ).join(''));
     renderHeadAppsDock();
   }
 
@@ -7999,7 +8118,7 @@
     if (liveItems.length > 4) {
       chips.push(`<span class="triage-more">+${liveItems.length - 4} live</span>`);
     }
-    triage.innerHTML = chips.join('');
+    setHTML(triage, chips.join(''));
     triage.hidden = chips.length === 0;
   }
 
@@ -8076,12 +8195,18 @@
     updateDecisionsChip();
     const slot = toolbar.hidden ? $('timeline-now') : statusDetail;
     if (!slot) return;
-    const focused = slot.contains(document.activeElement) && document.activeElement;
-    slot.innerHTML = nowCard();
-    if (focused) {
-      const action = focused.id ? $(focused.id) : focused.dataset.go &&
-        slot.querySelector('[data-go="' + CSS.escape(focused.dataset.go) + '"]');
-      action?.focus({preventScroll:true});
+    // livePaint owns the live line, so a moving cursor alone never rebuilds the card.
+    const html = nowCard(), key = html.replace(esc(liveStatus(live)), '');
+    if (slot.firstElementChild && painted.get(slot.firstElementChild) === key) livePaint();
+    else {
+      const focused = slot.contains(document.activeElement) && document.activeElement;
+      slot.innerHTML = html;
+      painted.set(slot.firstElementChild, key);
+      if (focused) {
+        const action = focused.id ? $(focused.id) : focused.dataset.go &&
+          slot.querySelector('[data-go="' + CSS.escape(focused.dataset.go) + '"]');
+        action?.focus({preventScroll:true});
+      }
     }
     const card = slot.firstElementChild;
     $('head-status-health').textContent = card.querySelector('[data-health]')?.textContent || '';
@@ -8099,7 +8224,7 @@
         ...blockedItems.map(b => ({ id: b.id, episode: b.episode, agentState: 'blocked', blockedReason: b.blockedReason })),
         ...liveItems,
       ];
-      tlTriage.innerHTML = triageItems.slice(0, 3).map(item => {
+      setHTML(tlTriage, triageItems.slice(0, 3).map(item => {
         const target = item.id && N[item.id] ? item.id : '';
         const shortEp = String(item.episode || '').length > 24 ? String(item.episode).slice(0, 22) + '…' : String(item.episode || '');
         const isBlocked = item.agentState === 'blocked';
@@ -8108,7 +8233,7 @@
         return target
           ? `<button type="button" class="${cls}" data-go="${esc(target)}" title="Open ${isBlocked ? 'blocked' : 'live'} episode ${esc(item.episode)}">${pill}${esc(shortEp)}</button>`
           : `<span class="${cls}">${pill}${esc(shortEp)}</span>`;
-      }).join('');
+      }).join(''));
     }
     applyStatusSize();
   }
@@ -8155,7 +8280,7 @@
     else applyView(true);
     if (depth === 1 && selection && selection.seq === openSeq) {
       if (!r.stack) { say(r.missing || 'the selection is no longer on the surface'); out(); return; }
-      setStack(r.stack); renderBrane(false); $('rail').scrollTop = railTop;
+      setStack(r.stack); renderBrane(false, true); $('rail').scrollTop = railTop;
       if (N[F.id]) st.focus = F.id;
       cameraURL(nodeURL(), false); renderCrumbs();
     }
@@ -8180,6 +8305,7 @@
     if (trigger === 'live') liveRefresh = null;
     if (refreshing) { if (trigger === 'live') queued = true; return; }
     refreshing = true;
+    let applied = false;
     const count = live.count;
     try {
       const selection = T && st.d === 1 && F ? {brane: F.brane, at: F.id, seq: openSeq} : null;
@@ -8201,6 +8327,7 @@
       } else {
         if (r.kind === 'same') applyModel(r, null);
         else { applyModel(r, selection); indexP = null; }
+        applied = true;
         if (r.model) {
           shownGen = r.model.generation == null ? null : r.model.generation;
           if (nextLiveIndex != null) shownLiveIndex = nextLiveIndex;
@@ -8223,6 +8350,9 @@
       else livePause(/^refresh failed/.test(e.message) ? e.message : 'refresh failed (HTTP 0)');
     } finally {
       refreshing = false;
+      refreshedAt = performance.now();
+      // The requests were read even when no model was applied: the filter still follows them.
+      if (!applied && T) reapplyProjectFilter();
       if (queued) { queued = false; queueRefresh(); }
       if (camera.active) camera.update();
       repaintNow();
@@ -8362,6 +8492,7 @@
   async function openState(brane, at, navigate = true, tab) {
     if (N[at]?.draft) return drafts.edit(N[N[at].parent], at);
     const seq = ++openSeq;
+    yieldToView();
     let res;
     try { res = await getJSON(stackPath(brane, at)); } catch (e) { if (seq === openSeq) say('the stack could not be fetched: ' + e.message); return false; }
     if (seq !== openSeq) return false;
@@ -8406,6 +8537,7 @@
     return true;
   }
   function out(focusId) {
+    yieldToView();
     resetFinishLinks();
     resetEpisodeFiles();
     resetEpisodeConversation();
@@ -8652,10 +8784,13 @@
     const sr = $('stage').getBoundingClientRect(), r = t.getBoundingClientRect();
     const toRight = t.classList.contains('node') || t.classList.contains('rrow');
     let x = toRight ? r.right - sr.left + 10 : r.left - sr.left, y = toRight ? r.top - sr.top - 4 : r.bottom - sr.top + 6;
+    // Measure from the origin: a tip left near the right edge would shrink to the room beside it.
+    tip.style.left = tip.style.top = '0px';
     const tw = tip.offsetWidth, th = tip.offsetHeight;
     if (x + tw > sr.width - 8) x = toRight ? r.left - sr.left - tw - 8 : sr.width - 8 - tw;
     if (y + th > sr.height - 8) y = toRight ? sr.height - 8 - th : r.top - sr.top - th - 6;
-    tip.style.left = Math.max(8, x) + 'px'; tip.style.top = Math.max(8, y) + 'px';
+    const at = clampTip(x, y, tw, th, sr.width, sr.height);
+    tip.style.left = at.x + 'px'; tip.style.top = at.y + 'px';
   });
 
   // ---------- Events ----------

@@ -75,24 +75,18 @@
     z-index: 20;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 10px 24px;
-    min-height: 58px;
+    height: 54px;
+    padding: 0 16px;
     border-bottom: 1px solid var(--border);
     background: var(--header-bg);
-    gap: 14px;
-    flex-wrap: wrap;
-  }
-  .hdr-left {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    flex-wrap: wrap;
+    gap: 12px;
   }
   .brand {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 10px;
+    margin-right: 2px;
     text-decoration: none;
     color: var(--text);
   }
@@ -117,25 +111,44 @@
     letter-spacing: -0.02em;
     color: var(--text);
   }
-  .hdr-sep {
-    width: 1px;
-    height: 20px;
-    background: var(--border-strong);
-  }
-  header h1 {
-    margin: 0;
-    font-family: var(--display);
-    font-size: 14.5px;
+  /* The same view links as the Surface header (app.css). */
+  .camera-angles { display: inline-flex; align-items: stretch; flex: none; }
+  .camera-angles a {
+    display: grid;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 8px;
+    border-bottom: 2px solid transparent;
+    color: var(--text);
+    text-decoration: none;
     font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--muted);
+  }
+  .camera-angles a:hover { text-decoration: none; }
+  .camera-angles a[aria-current] { border-color: currentColor; }
+  .camera-angles a:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+  .page-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .nav {
     display: flex;
     gap: 10px;
     align-items: center;
-    flex-wrap: wrap;
+    min-width: 0;
+    margin-left: auto;
+  }
+  .nav button { flex: none; }
+  .nav .status {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
@@ -147,8 +160,7 @@
   }
   a.inline-link:hover { color: var(--terracotta); }
 
-  button,
-  a.back-link {
+  button {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -162,8 +174,7 @@
     text-decoration: none;
     transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
   }
-  button:hover:not(:disabled),
-  a.back-link:hover {
+  button:hover:not(:disabled) {
     background: #f1eee7;
     border-color: #bfb8ac;
     text-decoration: none;
@@ -176,16 +187,6 @@
   a:focus-visible {
     outline: 2px solid var(--terracotta);
     outline-offset: 2px;
-  }
-  a.back-link {
-    color: var(--accent);
-    border-color: var(--accent-bd);
-    background: var(--accent-bg);
-    font-weight: 600;
-  }
-  a.back-link:hover {
-    background: #e2f7f3;
-    border-color: var(--accent);
   }
 
   main {
@@ -409,19 +410,22 @@
     font-size: 12px;
   }
 
+  @media (max-width: 700px) {
+    header { height: auto; min-height: 54px; flex-wrap: wrap; gap: 0 8px; }
+    .brand-name { display: none; }
+    .camera-angles a { padding-inline: 5px; font-size: 12px; }
+    .nav { padding: 4px 0; }
+  }
   @media (max-width: 640px) {
-    header { padding: 10px 16px; }
     main { padding: 20px 16px 40px; gap: 24px; }
     .grid { grid-template-columns: 1fr; }
-    .hdr-sep { display: none; }
   }
   /* ASSISTANT_WORKBENCH_CSS */
 </style>
 </head>
 <body>
 <header>
-  <div class="hdr-left">
-    <a class="brand" href="/surface" aria-label="AILANG World: back to Surface">
+    <a class="brand" href="/surface" aria-label="AILANG World: back to Surface" title="Back to Surface">
       <span class="logo-tile"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="24" height="24" role="img" aria-label="AILANG"><title>AILANG</title>
         <defs>
           <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
@@ -438,14 +442,18 @@
       </svg></span>
       <span class="brand-name">World</span>
     </a>
-    <span class="hdr-sep" aria-hidden="true"></span>
-    <h1>Repositories</h1>
-  </div>
-  <div class="nav">
-    <span id="status" class="status">Loading…</span>
-    <button id="refresh" type="button">Refresh</button>
-    <a class="back-link" href="/surface">← Back to Surface</a>
-  </div>
+    <nav class="camera-angles" aria-label="View angle">
+      <a href="/surface" id="timeline-angle">Timeline</a>
+      <a href="/surface#heads" id="head-angle">Heads</a>
+      <a href="/surface#apps" id="apps-angle">Apps</a>
+      <a href="/surface#assistant" id="assistant-angle">Assistant</a>
+      <a href="/surface/repos" id="repos-angle" aria-current="page">Repos</a>
+    </nav>
+    <h1 class="page-title">Repositories</h1>
+    <div class="nav">
+      <span id="status" class="status">Loading…</span>
+      <button id="refresh" type="button">Refresh</button>
+    </div>
 </header>
 <main>
   <div id="repo-views" role="group" aria-label="Show section">

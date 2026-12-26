@@ -1,0 +1,65 @@
+package surfacepage
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func readAppFile(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile("app/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// The Repos page is one more view of the Surface: the same links, in the same order, with itself current.
+func TestReposPageSharesSurfaceNavigation(t *testing.T) {
+	link := regexp.MustCompile(`<a href="([^"]+)" id="([a-z]+-angle)"( aria-current="page")?>([A-Za-z]+)`)
+	views := func(page string) [][]string {
+		_, nav, ok := strings.Cut(page, `<nav class="camera-angles" aria-label="View angle">`)
+		if !ok {
+			t.Fatal("page has no view navigation")
+		}
+		nav, _, _ = strings.Cut(nav, "</nav>")
+		return link.FindAllStringSubmatch(nav, -1)
+	}
+	app, repos := views(readAppFile(t, "index.html")), views(string(ReposPage))
+	if len(app) != 5 || len(repos) != len(app) {
+		t.Fatalf("%d Surface views, %d Repos views", len(app), len(repos))
+	}
+	for i, want := range app {
+		got := repos[i]
+		if got[1] != want[1] || got[2] != want[2] || got[4] != want[4] {
+			t.Errorf("view %d is %q, want %q", i, got[0], want[0])
+		}
+		if current := got[3] != ""; current != (got[4] == "Repos") {
+			t.Errorf("%s: aria-current %v", got[4], current)
+		}
+	}
+}
+
+// The call pulse must stay on the compositor: anything else in its keyframes repaints on every frame.
+func TestCallPulseIsComposited(t *testing.T) {
+	css := readAppFile(t, "app.css")
+	_, frames, ok := strings.Cut(css, "@keyframes world-call-pulse {")
+	if !ok {
+		t.Fatal("no world-call-pulse keyframes")
+	}
+	frames, _, _ = strings.Cut(frames, "\n}")
+	for _, property := range regexp.MustCompile(`([a-z-]+):`).FindAllStringSubmatch(frames, -1) {
+		if property[1] != "transform" && property[1] != "opacity" {
+			t.Errorf("the pulse animates %s", property[1])
+		}
+	}
+	still := `:where(.node, .hc-face, .hc-rear:not(.hc-mini))::after { animation: none;`
+	if strings.Count(css, still) != 2 || !strings.Contains(css, "#root.reduced "+still) {
+		t.Error("the pulse must stop for prefers-reduced-motion and for #root.reduced")
+	}
+	if strings.Contains(readAppFile(t, "head-status.css"), "backdrop-filter") {
+		t.Error("head-status.css blurs an opaque toolbar")
+	}
+}
