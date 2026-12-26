@@ -56,6 +56,23 @@ case $WORLD_ADDR in
 esac
 # Use the selected report's supplied review link, with bare Surface as fallback.
 SURFACE=${base%/}/surface
+# Browser shortcuts normalize loopback IP to localhost so WebAuthn passkeys work.
+BROWSER_BASE=$(printf '%s' "${base%/}" | sed -E 's#^(https?://)(127\.0\.0\.1|\[::1\])(:[0-9]+)?$#\1localhost\3#')
+
+# ANSI styling in interactive tty mode only (non-tty --once/--keys stay plain text).
+if [ "$mode" = tty ] && [ -z "${NO_COLOR:-}" ]; then
+  C_RST=$(printf '\033[0m')
+  C_BOLD=$(printf '\033[1m')
+  C_DIM=$(printf '\033[2m')
+  C_GRN=$(printf '\033[32m')
+  C_YEL=$(printf '\033[33m')
+  C_RED=$(printf '\033[31m')
+  C_CYN=$(printf '\033[36m')
+  C_RULE='──────────────────────────────────────────────────────────────────────────────────────────'
+else
+  C_RST= C_BOLD= C_DIM= C_GRN= C_YEL= C_RED= C_CYN=
+  C_RULE='------------------------------------------------------------------------------------------'
+fi
 
 SEL=1
 MSG=
@@ -149,6 +166,58 @@ report() {
   [ -n "$LOWEST" ] || LOWEST=-
 }
 
+# tty_extras: live standing-allowance and pending-approval summary for tty mode.
+tty_allowance_line() {
+  [ -n "$REPO_DIR" ] || return 0
+  if world_find_allowance "$REPO_DIR" claude; then
+    printf '  %sallowance%s  %s%s active%s (%s/%s draws today · zero-prompt)\n' \
+      "$C_DIM" "$C_RST" "$C_GRN" "$ALLOW_PRESET" "$C_RST" "$ALLOW_DRAWS" "$ALLOW_MAX"
+  else
+    printf '  %sallowance%s  %snone active%s (press %sp%s to grant on /surface/repos)\n' \
+      "$C_DIM" "$C_RST" "$C_YEL" "$C_RST" "$C_BOLD" "$C_RST"
+  fi
+}
+
+tty_approvals_line() {
+  command -v curl >/dev/null 2>&1 || return 0
+  _req=$(curl -sf --max-time 1 "${base%/}/surface/requests.json" </dev/null 2>/dev/null) || return 0
+  _pending=$(printf '%s' "$_req" | jq -r '[(.requests // .approvals // [])[] | select((.status // "pending") == "pending")] | length' 2>/dev/null || printf '0')
+  case $_pending in
+    '' | *[!0-9]*) _pending=0 ;;
+  esac
+  if [ "$_pending" -gt 0 ]; then
+    printf '  %sapprovals%s  %s%s%s pending on Surface%s (press %so%s to review)\n' \
+      "$C_DIM" "$C_RST" "$C_BOLD" "$C_YEL" "$_pending" "$C_RST" "$C_BOLD" "$C_RST"
+  else
+    printf '  %sapprovals%s  %snone pending%s\n' "$C_DIM" "$C_RST" "$C_DIM" "$C_RST"
+  fi
+}
+
+tty_worktree_line() {
+  _wt=$WORLD_WS/$1
+  [ -d "$_wt" ] || return 0
+  _br=$(git -C "$_wt" rev-parse --abbrev-ref HEAD 2>/dev/null || :)
+  _chg=$(git -C "$_wt" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
+  _ahead=$(git -C "$_wt" rev-list --count '@{u}..HEAD' 2>/dev/null || :)
+  printf '  %sworktree%s   %s%s%s' "$C_DIM" "$C_RST" "$C_CYN" "${_br:-detached}" "$C_RST"
+  if [ "${_chg:-0}" -gt 0 ]; then
+    printf ' · %s%s uncommitted%s' "$C_YEL" "$_chg" "$C_RST"
+  else
+    printf ' · %sclean%s' "$C_GRN" "$C_RST"
+  fi
+  [ -z "$_ahead" ] || [ "$_ahead" = 0 ] || printf ' · %s+%s commit(s)%s' "$C_GRN" "$_ahead" "$C_RST"
+  printf '\n'
+}
+
+state_color() {
+  case $1 in
+    ok) printf '%s' "$C_GRN" ;;
+    ready-finish) printf '%s' "$C_YEL" ;;
+    expired | down | host-drift | fallback) printf '%s' "$C_RED" ;;
+    *) printf '%s' "$C_DIM" ;;
+  esac
+}
+
 FMT='%s %-10s %-14s %-7s %-9s %-11s %-12s %6s  %s\n'
 
 frame() {
@@ -165,14 +234,26 @@ frame() {
     watch="watcher stopped (it starts with the next World panel or New World agent)"
   fi
   [ "$mode" != tty ] || printf '\033[H\033[2J'
-  printf 'World %s · %s · workspace %s' "$up" "$WORLD_ADDR" "${WS:-?}"
-  [ -z "$REPO_DIR" ] || printf ' → %s' "$REPO_DIR"
-  printf ' · %s\n' "$watch"
-  [ "$up" = ok ] || printf '  World: %s. Fix: %s\n' "$PROB_DETAIL" "$PROB_FIX"
-  [ -z "$repo_note" ] || printf '  %s\n' "$repo_note"
-  printf '%s\n' '------------------------------------------------------------------------------------------'
+  if [ "$mode" = tty ]; then
+    _uc=$C_GRN; [ "$up" = ok ] || _uc=$C_RED
+    printf '%sλ World %s%s%s · %s%s%s · workspace %s%s%s' \
+      "$C_BOLD" "$_uc" "$up" "$C_RST" "$C_DIM" "$WORLD_ADDR" "$C_RST" "$C_BOLD" "${WS:-?}" "$C_RST"
+    [ -z "$REPO_DIR" ] || printf ' → %s%s%s' "$C_CYN" "$REPO_DIR" "$C_RST"
+    printf ' · %s%s%s\n' "$C_DIM" "$watch" "$C_RST"
+    [ "$up" = ok ] || printf '  %sWorld:%s %s. Fix: %s\n' "$C_RED" "$C_RST" "$PROB_DETAIL" "$PROB_FIX"
+    [ -z "$repo_note" ] || printf '  %s%s%s\n' "$C_YEL" "$repo_note" "$C_RST"
+    tty_allowance_line
+    tty_approvals_line
+  else
+    printf 'World %s · %s · workspace %s' "$up" "$WORLD_ADDR" "${WS:-?}"
+    [ -z "$REPO_DIR" ] || printf ' → %s' "$REPO_DIR"
+    printf ' · %s\n' "$watch"
+    [ "$up" = ok ] || printf '  World: %s. Fix: %s\n' "$PROB_DETAIL" "$PROB_FIX"
+    [ -z "$repo_note" ] || printf '  %s\n' "$repo_note"
+  fi
+  printf '%s%s%s\n' "$C_DIM" "$C_RULE" "$C_RST"
   # shellcheck disable=SC2059
-  printf "$FMT" ' ' PANE EPISODE HOST LEVEL WORLD SESSION CALLS 'LOWEST BUDGET LEFT'
+  printf "${C_DIM}$FMT${C_RST}" ' ' PANE EPISODE HOST LEVEL WORLD SESSION CALLS 'LOWEST BUDGET LEFT'
   if [ "$NROWS" -eq 0 ]; then
     printf '  no open agent panes for this workspace: n starts a World agent, l a plain one\n'
   fi
@@ -194,34 +275,53 @@ frame() {
       if [ "$_i" -eq "$SEL" ]; then
         S_URL=${REVIEW:-$SURFACE} S_MARK=$LOCAL_MARK S_REASON=$REASON
       fi
-      # shellcheck disable=SC2059
-      printf "$FMT" "$mark" "$pane" "$ep" "$host" "$lvl" "$PANE_STATE" "$PANE_LEFT" "$CALLS" "$LOWEST"
+      if [ "$mode" = tty ]; then
+        _sc=$(state_color "$PANE_STATE")
+        _mc=; _mr=
+        if [ "$_i" -eq "$SEL" ]; then mark='▸'; _mc=$C_BOLD$C_CYN; _mr=$C_RST; fi
+        printf '%s%s%s %-10s %s%-14s%s %-7s %s%-9s%s %s%-11s%s %-12s %6s  %s\n' \
+          "$_mc" "$mark" "$_mr" "$pane" "$_mc" "$ep" "$_mr" "$host" "$C_GRN" "$lvl" "$C_RST" \
+          "$_sc" "$PANE_STATE" "$C_RST" "$PANE_LEFT" "$CALLS" "$LOWEST"
+      else
+        # shellcheck disable=SC2059
+        printf "$FMT" "$mark" "$pane" "$ep" "$host" "$lvl" "$PANE_STATE" "$PANE_LEFT" "$CALLS" "$LOWEST"
+      fi
     else
-      # shellcheck disable=SC2059
-      printf "$FMT" "$mark" "$pane" "$ep" "$host" "$lvl" - - - 'not in World'
+      if [ "$mode" = tty ]; then
+        _lc=$C_YEL; [ "$lvl" != fallback ] || _lc=$C_RED
+        _mc=; _mr=
+        if [ "$_i" -eq "$SEL" ]; then mark='▸'; _mc=$C_BOLD$C_CYN; _mr=$C_RST; fi
+        printf '%s%s%s %-10s %-14s %-7s %s%-9s%s %s%-11s %-12s %6s  %s%s\n' \
+          "$_mc" "$mark" "$_mr" "$pane" "$ep" "$host" "$_lc" "$lvl" "$C_RST" "$C_DIM" - - - 'not in World' "$C_RST"
+      else
+        # shellcheck disable=SC2059
+        printf "$FMT" "$mark" "$pane" "$ep" "$host" "$lvl" - - - 'not in World'
+      fi
     fi
   done <<EOF
 $ROWS
 EOF
-  printf '%s\n' '------------------------------------------------------------------------------------------'
+  printf '%s%s%s\n' "$C_DIM" "$C_RULE" "$C_RST"
   if selected; then
     if [ "$S_LEVEL" = confined ]; then
-      printf '%s: last entries (provenance --episode %s)\n' "$S_EP" "$S_EP"
+      printf '%s%s%s: last entries (provenance --episode %s)\n' "$C_BOLD" "$S_EP" "$C_RST" "$S_EP"
+      [ "$mode" != tty ] || tty_worktree_line "$S_EP"
       _prov=$("$WORLDD" --addr "$WORLD_ADDR" provenance --episode "$S_EP" </dev/null 2>&1)
       printf '%s\n' "$_prov" | sed '/^[[:space:]]*$/d' | tail -n 5 | while IFS= read -r l; do
         printf '  %s\n' "$l"
         _last=$(printf '%s' "$l" | sed -n 's/.* entries=[0-9][0-9]*-\([0-9][0-9]*\).*/\1/p')
         [ -z "$_last" ] || printf '  last entry: #%s (w, then %s, prints its why chain)\n' "$_last" "$_last"
       done
-      printf 'surface: %s%s\n' "$S_URL" "$S_MARK"
-      [ -z "$S_REASON" ] || printf '%s\n' "$S_REASON"
+      printf 'surface: %s%s%s%s\n' "$C_CYN" "$S_URL" "$C_RST" "$S_MARK"
+      [ -z "$S_REASON" ] || printf '%s%s%s\n' "$C_DIM" "$S_REASON" "$C_RST"
     else
       printf '%s pane %s: not confined, so World has no entries for it.\n' "$S_LEVEL" "$S_PANE"
     fi
   fi
-  [ -z "$MSG" ] || printf '%s\n' "$MSG"
+  [ -z "$MSG" ] || printf '%s%s%s\n' "$C_YEL" "$MSG" "$C_RST"
   MSG=
   printf 'j/k select · n new World agent · l new plain agent · o open review or surface · w why <entry> · f finish · r revoke session · q quit\n'
+  [ "$mode" != tty ] || printf '%sa apps · p repos & allowances · s setup · g focus selected pane%s\n' "$C_DIM" "$C_RST"
 }
 
 # say TEXT: in the panel, on the next frame; in --keys mode, now.
@@ -313,6 +413,33 @@ invoke() { # ACTION TITLE
   fi
 }
 
+open_target() { # URL
+  _url=$1
+  if [ "$mode" != tty ]; then
+    say "open: $_url (not opened: no terminal)"
+  elif [ "$(uname -s)" = Darwin ] && command -v open >/dev/null 2>&1; then
+    open "$_url" >/dev/null 2>&1 </dev/null
+    say "Opened $_url"
+  elif command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$_url" >/dev/null 2>&1 </dev/null &
+    say "Opened $_url"
+  else
+    say "open: $_url (no open or xdg-open here: open it in a browser)"
+  fi
+}
+
+focus_selected() {
+  if ! selected || [ -z "$S_PANE" ] || [ "$S_PANE" = "(exited)" ]; then
+    say "No live pane is selected to focus."
+    return 0
+  fi
+  if world_herdr pane focus "$S_PANE" >/dev/null; then
+    say "Focused pane $S_PANE."
+  else
+    say "ailang-world: herdr could not focus pane $S_PANE."
+  fi
+}
+
 # key K: one key's action. Returns 1 on q.
 key() {
   case $1 in
@@ -321,6 +448,10 @@ key() {
     n) invoke world-agent "New World agent" ;;
     l) invoke plain-agent "New plain agent" ;;
     o) open_url ;;
+    a) open_target "${BROWSER_BASE}/surface#apps" ;;
+    p) open_target "${BROWSER_BASE}/surface/repos" ;;
+    s) open_target "${BROWSER_BASE}/surface#setup" ;;
+    g) focus_selected ;;
     w) why ;;
     f) finish_ep ;;
     r) revoke ;;

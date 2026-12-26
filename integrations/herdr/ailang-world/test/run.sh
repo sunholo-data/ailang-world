@@ -1187,5 +1187,17 @@ run world-agent-popup "$T/answers" --workspace myrepo --pane p-1 --prompt
 check "27d --prompt bypasses standing allowance" has "$T/worldd.log" "episode start ep27d4 --repo $T/repo"
 refute "27d --prompt does not query allowance list" has "$T/worldd.log" "allowance list"
 
+# ---------------------------------------------------------------- 28. panel quick jumps (a/p/s/g)
+setup panel-jumps
+printf '{"pane":"p-28","episode":"ep28","host":"claude","repo":"%s","started":"2026-12-26T16:00:00Z"}\n' "$T/repo" >"$T/state/panes.jsonl"
+(umask 077 && printf '%s\n' "$FAKE_TOKEN" >"$T/sessions/ep28.session")
+printf 'a\np\ns\ng\nq\n' >"$T/answers"
+run world-panel "$T/answers" --keys --workspace myrepo
+check "28 panel quick jumps exit 0" [ "$CODE" -eq 0 ]
+check "28 a opens localhost Apps URL" has "$T/out" "open: http://localhost:47330/surface#apps"
+check "28 p opens localhost Repos URL" has "$T/out" "open: http://localhost:47330/surface/repos"
+check "28 s opens localhost Setup URL" has "$T/out" "open: http://localhost:47330/surface#setup"
+check "28 g focuses selected pane via herdr" grep -qx "pane focus p-28" "$T/herdr.log"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
