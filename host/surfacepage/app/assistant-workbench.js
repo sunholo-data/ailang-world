@@ -1758,12 +1758,13 @@
           extraHost.append(approveBtn);
         } else if (isAllowanceErr) {
           const presetName = String((action && action.preset) || '').trim();
+          const inWorldApp = typeof win.navigator !== 'undefined' && /WorldApp\//.test(String(win.navigator.userAgent || ''));
           const label = presetName
-            ? 'Grant "' + presetName + '" allowance on /surface/repos →'
+            ? (inWorldApp ? 'Grant "' + presetName + '" allowance with Touch ID →' : 'Grant "' + presetName + '" allowance on /surface/repos →')
             : 'Grant allowance on /surface/repos →';
           const reposBtn = el('a', 'asw-action-link', label);
           reposBtn.href = presetName
-            ? '/surface/repos?preset=' + encodeURIComponent(presetName)
+            ? '/surface/repos?preset=' + encodeURIComponent(presetName) + (inWorldApp ? '&grant=1&world_open_browser=1' : '')
             : '/surface/repos';
           extraHost.append(reposBtn);
         }

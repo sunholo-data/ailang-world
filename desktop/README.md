@@ -25,9 +25,11 @@ in the window. The remote page gets no Tauri APIs, because no capability grants 
   offline copy and no bundled data.
 - **The build needs cargo.** World's agent sandbox has no cargo, so an attended session or the
   operator builds the app (N3's plan row). `desktop/target/` and `desktop/build/` are git-ignored.
-- **Passkeys inside the window are not established yet.** An embedded macOS web view may need
-  entitlements this unsigned app lacks. Approve with your SSH key, or open the same page in a
-  browser, until N4 measures it.
+- **Passkeys hand off to your system browser.** Unsigned macOS web views lack Apple's
+  WebAuthn entitlements, so clicking **Grant allowance (Passkey)** inside `World.app` opens the
+  exact same-origin `/surface/repos` confirmation in your default browser (where your Touch ID
+  passkey lives), while `World.app` polls and updates automatically once confirmed. Only
+  same-origin `/surface` URLs with `world_open_browser=1` are handed off (`browser_handoff_url`).
 
 The design and plan are `design_docs/planned/w-world-os-surface.md` and
 `w-world-os-surface-sprint-plan.md` §"S1 re-cut".

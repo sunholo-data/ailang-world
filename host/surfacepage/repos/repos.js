@@ -117,6 +117,24 @@
     }
   }
 
+  function wantsAutoGrantFromLocation() {
+    if (typeof location === 'undefined' || !location || typeof location.search !== 'string') {
+      return false;
+    }
+    try {
+      return new URLSearchParams(location.search).get('grant') === '1';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isWorldAppWebView() {
+    return typeof navigator !== 'undefined' && /WorldApp\//.test(String(navigator.userAgent || ''));
+  }
+
+  let autoGrantHandled = false;
+  let browserGrantPollTimer = null;
+
   function sortPresets(presets, allowanceByPreset, sortMode) {
     const mode = sortMode || 'alpha';
     const list = Array.isArray(presets) ? presets.slice() : [];
@@ -314,7 +332,76 @@
       throw new Error(granted.reason || ('HTTP ' + grantRes.status));
     }
     await load();
-    statusEl.textContent = 'Granted standing allowance ' + granted.allowance_id + ' for ' + presetName + ' (' + granted.approved_by + ')';
+    const tail = wantsAutoGrantFromLocation() ? ' — you can return to World.app' : '';
+    statusEl.textContent = 'Granted standing allowance ' + granted.allowance_id + ' for ' + presetName + ' (' + granted.approved_by + ')' + tail;
+  }
+
+  async function prepareAllowanceChallenge(presetName) {
+    const prepRes = await fetch('/surface/allowances', {
+      method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ v: 1, action: 'prepare', preset: presetName, max_per_day: 10, valid_days: 30 }),
+    });
+    const prep = await prepRes.json();
+    if (!prepRes.ok) {
+      throw new Error(prep.reason || ('HTTP ' + prepRes.status));
+    }
+    const msg = new Uint8Array(90);
+    msg.set(new TextEncoder().encode('world-approval/v1'), 0);
+    msg.set(unhex(prep.digest), 18);
+    msg.set(unhex(prep.challenge), 50);
+    new DataView(msg.buffer).setBigUint64(82, BigInt(prep.expires_at));
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', msg));
+    return { prep, hash };
+  }
+
+  async function prepareAllowanceForConfirm(presetName, passkeyGroup, btn, row) {
+    btn.disabled = true;
+    statusEl.textContent = 'Preparing Touch ID confirmation for ' + presetName + '…';
+    try {
+      const { prep, hash } = await prepareAllowanceChallenge(presetName);
+      offerPasskeyConfirm(presetName, passkeyGroup, prep, hash, btn, row);
+    } catch (err) {
+      statusEl.textContent = 'Allowance prepare failed: ' + (err && err.message ? err.message : String(err));
+      btn.disabled = false;
+    }
+  }
+
+  function handoffAllowanceGrantToBrowser(presetName, btn) {
+    btn.disabled = true;
+    statusEl.textContent = 'Opened Touch ID confirmation in your browser for ' + presetName + ' — waiting for completion…';
+    const handoff = location.origin + '/surface/repos?preset=' + encodeURIComponent(presetName) + '&grant=1&world_open_browser=1';
+    location.href = handoff;
+    if (browserGrantPollTimer) {
+      clearInterval(browserGrantPollTimer);
+      browserGrantPollTimer = null;
+    }
+    let attempts = 0;
+    browserGrantPollTimer = setInterval(async () => {
+      attempts++;
+      try {
+        const res = await fetch('/surface/allowances.json', { cache: 'no-store', credentials: 'omit' });
+        if (res && res.ok) {
+          const data = await res.json();
+          const found = (data.allowances || []).find((a) => a.preset_name === presetName && !a.stale);
+          if (found) {
+            clearInterval(browserGrantPollTimer);
+            browserGrantPollTimer = null;
+            await load();
+            statusEl.textContent = 'Granted standing allowance ' + found.allowance_id + ' for ' + presetName + ' (' + found.approved_by + ')';
+            return;
+          }
+        }
+      } catch (_) {}
+      if (attempts >= 60) {
+        clearInterval(browserGrantPollTimer);
+        browserGrantPollTimer = null;
+        btn.disabled = false;
+        statusEl.textContent = 'Timed out waiting for browser Touch ID confirmation for ' + presetName + '. Click Grant allowance to try again.';
+      }
+    }, 1500);
   }
 
   // A slow prepare outlives the click's user activation, and the browser then answers
@@ -364,26 +451,14 @@
   }
 
   async function grantAllowanceWithPasskey(presetName, passkeyGroup, btn, row) {
+    if (isWorldAppWebView()) {
+      handoffAllowanceGrantToBrowser(presetName, btn);
+      return;
+    }
     btn.disabled = true;
     statusEl.textContent = 'Preparing allowance for ' + presetName + '…';
     try {
-      const prepRes = await fetch('/surface/allowances', {
-        method: 'POST',
-        credentials: 'omit',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ v: 1, action: 'prepare', preset: presetName, max_per_day: 10, valid_days: 30 }),
-      });
-      const prep = await prepRes.json();
-      if (!prepRes.ok) {
-        throw new Error(prep.reason || ('HTTP ' + prepRes.status));
-      }
-      const msg = new Uint8Array(90);
-      msg.set(new TextEncoder().encode('world-approval/v1'), 0);
-      msg.set(unhex(prep.digest), 18);
-      msg.set(unhex(prep.challenge), 50);
-      new DataView(msg.buffer).setBigUint64(82, BigInt(prep.expires_at));
-      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', msg));
+      const { prep, hash } = await prepareAllowanceChallenge(presetName);
 
       statusEl.textContent = 'Waiting for passkey to grant allowance for ' + presetName + '…';
       let stallTimer = setTimeout(() => {
@@ -517,6 +592,10 @@
           grantBtn.type = 'button';
           grantBtn.addEventListener('click', () => { grantAllowanceWithPasskey(p.name, passkeyGroup, grantBtn, alRow); });
           alRow.appendChild(grantBtn);
+          if (highlightName && p.name === highlightName && wantsAutoGrantFromLocation() && !isWorldAppWebView() && !autoGrantHandled) {
+            autoGrantHandled = true;
+            prepareAllowanceForConfirm(p.name, passkeyGroup, grantBtn, alRow);
+          }
         } else {
           alRow.appendChild(el('div', 'meta', 'No active standing allowance · enroll a passkey for this origin or run ailang-worldd allowance grant --preset ' + p.name));
         }

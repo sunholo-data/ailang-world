@@ -77,6 +77,38 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     Ok(Options { url: parsed, fullscreen })
 }
 
+/// WorldApp user-agent marker lets /surface pages hand WebAuthn passkey ceremonies
+/// off to the operator's system browser (where passkey entitlements live).
+const WORLD_APP_UA: &str =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) WorldApp/0.1";
+
+/// browser_handoff_url checks whether a same-origin /surface navigation explicitly asks
+/// World.app to open the page in the system browser (e.g. for WebAuthn Touch ID).
+/// Any cross-origin or non-/surface URL is refused.
+fn browser_handoff_url(u: &Url, allowed_url: &Url) -> Option<Url> {
+    if u.origin() != allowed_url.origin() || surface_allowed(u).is_err() {
+        return None;
+    }
+    let has_flag = u
+        .query_pairs()
+        .any(|(k, v)| k == "world_open_browser" && v == "1");
+    if !has_flag {
+        return None;
+    }
+    let kept: Vec<(String, String)> = u
+        .query_pairs()
+        .filter(|(k, _)| k != "world_open_browser")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    let mut clean = u.clone();
+    if kept.is_empty() {
+        clean.set_query(None);
+    } else {
+        clean.query_pairs_mut().clear().extend_pairs(kept);
+    }
+    Some(clean)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let opts = match parse_args(&args) {
@@ -86,18 +118,29 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let origin = opts.url.origin();
+    let allowed_url = opts.url.clone();
     tauri::Builder::default()
         .setup(move |app| {
-            let allowed = origin.clone();
+            let allowed = allowed_url.clone();
             WebviewWindowBuilder::new(app, "world", WebviewUrl::External(opts.url.clone()))
                 .title("World")
+                .user_agent(WORLD_APP_UA)
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(390.0, 600.0)
                 .maximized(!opts.fullscreen)
                 .fullscreen(opts.fullscreen)
                 // Same-origin only: a link elsewhere does not navigate the World window.
-                .on_navigation(move |u| u.origin() == allowed)
+                // Same-origin ?world_open_browser=1 links hand off WebAuthn Touch ID to the
+                // system browser while keeping the World window in place.
+                .on_navigation(move |u| {
+                    if let Some(clean) = browser_handoff_url(u, &allowed) {
+                        let _ = std::process::Command::new("/usr/bin/open")
+                            .arg(clean.as_str())
+                            .spawn();
+                        return false;
+                    }
+                    u.origin() == allowed.origin()
+                })
                 .build()?;
             Ok(())
         })
@@ -151,5 +194,22 @@ mod tests {
         }
         assert!(parse_args(&args(&["--url"])).is_err());
         assert!(parse_args(&args(&["--bogus"])).is_err());
+    }
+
+    #[test]
+    fn browser_handoff_allows_same_origin_surface_only() {
+        let allowed = Url::parse("http://localhost:7644/surface").unwrap();
+        let req = Url::parse("http://localhost:7644/surface/repos?preset=ailang-world&grant=1&world_open_browser=1").unwrap();
+        let clean = browser_handoff_url(&req, &allowed).expect("expected handoff URL");
+        assert_eq!(clean.as_str(), "http://localhost:7644/surface/repos?preset=ailang-world&grant=1");
+
+        let normal = Url::parse("http://localhost:7644/surface/repos?preset=ailang-world").unwrap();
+        assert!(browser_handoff_url(&normal, &allowed).is_none());
+
+        let cross = Url::parse("https://example.com/surface/repos?world_open_browser=1").unwrap();
+        assert!(browser_handoff_url(&cross, &allowed).is_none());
+
+        let non_surface = Url::parse("http://localhost:7644/v1/log?world_open_browser=1").unwrap();
+        assert!(browser_handoff_url(&non_surface, &allowed).is_none());
     }
 }
