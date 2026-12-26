@@ -116,11 +116,16 @@ func TestPasskeyEnrollFlagRules(t *testing.T) {
 			return append(enrollArgs(r.db, "mark-mac", ed), "--registration", r.reg)
 		}, want: []string{"--origin and --registration are for --format webauthn"}},
 		{name: "WN2-name", args: func(t *testing.T, r enrolRig) []string { return dropFlag(r.args(), "--name") },
-			want: []string{"--name, --origin and --registration are required with --format webauthn"}},
+			want: []string{"--name and --origin are required with --format webauthn"}},
 		{name: "WN2-origin", args: func(t *testing.T, r enrolRig) []string { return dropFlag(r.args(), "--origin") },
-			want: []string{"--name, --origin and --registration are required with --format webauthn"}},
-		{name: "WN2-registration", args: func(t *testing.T, r enrolRig) []string { return dropFlag(r.args(), "--registration") },
-			want: []string{"--name, --origin and --registration are required with --format webauthn"}},
+			want: []string{"--name and --origin are required with --format webauthn"}},
+		// --registration defaults to ~/Downloads/world-registration-<name>.json, still refused if it exists.
+		{name: "WN4-default-registration-exists", setup: func(t *testing.T, r enrolRig) {
+			if err := os.WriteFile(defaultRegistration(t), []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, args: func(t *testing.T, r enrolRig) []string { return dropFlag(r.args(), "--registration") },
+			want: []string{"/Downloads/world-registration-mark-mac.json already exists or cannot be checked"}},
 		{name: "WN2a-name-grammar", args: func(t *testing.T, r enrolRig) []string { return replaceFlag(r.args(), "--name", "Mark") },
 			want: []string{`--name "Mark": approval: approver name must match`}},
 		{name: "N3-no-world-store", args: func(t *testing.T, r enrolRig) []string {
@@ -215,6 +220,43 @@ func TestPasskeyEnrollFlagRules(t *testing.T) {
 			t.Fatalf("%d approvers, %d passkeys; want 0", n, m)
 		}
 	})
+}
+
+// defaultRegistration points HOME at a scratch home with a Downloads directory and returns the
+// path enrol uses for mark-mac when --registration is omitted.
+func defaultRegistration(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.Mkdir(filepath.Join(home, "Downloads"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(home, "Downloads", "world-registration-mark-mac.json")
+}
+
+// Without --registration, enrol reads the file the page's Save button downloads.
+func TestPasskeyEnrollDefaultRegistration(t *testing.T) {
+	r := newEnrolRig(t)
+	r.reg = defaultRegistration(t)
+	var out, errw bytes.Buffer
+	term := &ceremonyTerm{}
+	term.answer = func(n int) (string, error) {
+		if n > 0 {
+			return "y\n", nil
+		}
+		file := browserFor(approvaltest.NewPasskey(approval.AlgES256, 48))(t, linkFragment(t, out.String()))
+		if err := os.WriteFile(r.reg, file, 0o600); err != nil {
+			t.Error(err)
+		}
+		return codeOf(t, file) + "\n", nil
+	}
+	if code := runApprover(dropFlag(r.args(), "--registration"), &out, &errw, enrolEnv(term, nil)); code != exitOK {
+		t.Fatalf("code %d; stderr %q", code, errw.String())
+	}
+	if !strings.Contains(out.String(), "save the file it offers as "+r.reg+" BEFORE you enter the code") {
+		t.Fatalf("stdout does not name the default file: %q", out.String())
+	}
+	enrolled(t, r.creds)
 }
 
 // dropFlag removes flag and its value from args.

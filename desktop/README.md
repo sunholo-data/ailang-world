@@ -8,7 +8,7 @@ Daily OS v1 (D-WORLD-130) puts it first on the attended track.
 ```sh
 desktop/make-app.sh                 # build desktop/build/World.app (plain cargo; no Tauri CLI)
 desktop/make-app.sh --install       # also copy it to ~/Applications
-open desktop/build/World.app        # the local daemon: http://127.0.0.1:7644/surface
+open desktop/build/World.app        # the local daemon: http://localhost:7644/surface
 open desktop/build/World.app --args --url https://<host>.ts.net:8453/surface --fullscreen
 cd desktop && cargo test            # the address-law tests
 ```

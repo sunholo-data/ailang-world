@@ -1026,7 +1026,7 @@ a.brand:hover { background: var(--hBtnHover); }
 }
 .ep-more-item {
   appearance: none; border: 0; background: transparent; color: var(--ink); text-align: left;
-  padding: 7px 10px; border-radius: 5px; font: 500 12.5px/1.25 var(--font); cursor: pointer;
+  padding: 7px 10px; border-radius: 5px; font: 500 12.5px/1.25 var(--font); cursor: pointer; text-decoration: none;
 }
 .ep-more-item:hover { background: var(--sel); color: var(--selFg); }
 
@@ -1978,7 +1978,7 @@ a.brand:hover { background: var(--hBtnHover); }
 #stage[data-view="review"] #L0,
 #stage[data-view="review"] #L1 { visibility: hidden; pointer-events: none; }
 
-.review-entry-btn { text-decoration: none; display: inline-flex; align-items: center; }
+a.ep-act-btn { text-decoration: none; display: inline-flex; align-items: center; }
 .needs-review-link { font-weight: 600; color: var(--app); text-decoration: none; white-space: nowrap; }
 .needs-review-link:hover { text-decoration: underline; }
 

@@ -2617,7 +2617,7 @@
     return { cls: 'is-local', label: 'Local worktree · Not pushed', state: 'local' };
   }
 
-  function episodePrimaryActionHTML(F, pendingConfirms = [], { finishBoxRendered = false, isWorking = false, finishHint = '' } = {}) {
+  function episodePrimaryActionHTML(F, pendingConfirms = [], { isWorking = false, finishHint = '' } = {}) {
     if (!F || !F.episode) return '';
     const ep = F.episode;
     const prURL = typeof (F.prUrl || F.prURL) === 'string' && /^https?:\/\//i.test(F.prUrl || F.prURL) ? (F.prUrl || F.prURL) : '';
@@ -2633,12 +2633,9 @@
     if (pending) {
       return `<a class="ep-act-btn is-primary is-passkey" href="/surface/confirm/${esc(pending.id)}" data-ep-primary-action="approve-passkey">Approve with Passkey</a>`;
     }
-    if (finishBoxRendered) {
-      const cli = `ailang-worldd episode finish ${ep}`;
-      return `<button type="button" class="ep-act-btn is-secondary" data-copy-cli="${esc(cli)}" data-ep-primary-action="copy-finish-cli" title="Copy the finish CLI command">Copy finish CLI</button>`;
-    }
-    const finishBtnClass = isWorking ? 'ep-act-btn is-working-soft' : 'ep-act-btn is-primary';
-    return `<button type="button" class="${finishBtnClass}" data-verb="episode finish ${esc(ep)}" data-ep-primary-action="finish"${finishHint ? ` title="${esc(finishHint)}"` : ''}>Finish &amp; review PR…</button>`;
+    // Finish itself lives on the review screen, beside the evidence it approves.
+    const reviewClass = isWorking ? 'ep-act-btn is-working-soft' : 'ep-act-btn is-primary';
+    return `<a class="${reviewClass}" href="${esc(reviewHashURL(ep))}" data-review-episode="${esc(ep)}" data-ep-primary-action="review"${finishHint ? ` title="${esc(finishHint)}"` : ''}>Review &amp; finish →</a>`;
   }
 
   // openFrontHTML is an open episode's live mission card: human dialogue + task intent on the left,
@@ -2659,17 +2656,17 @@
     const headTitle = F.title || (o.sessionLive ? (shownAgent ? `Interactive session · ${shownAgent}` : 'Interactive session') : F.episode);
     const isWorking = aState === 'working';
     const finishHint = isWorking && !F.pr ? 'Agent is still working — wait until it finishes before opening a PR' : '';
-    const finishBoxRendered = Boolean(typeof WorldHeadNodePreview !== 'undefined' && WorldHeadNodePreview.isCompletedWithoutPR?.(F));
-    const primaryAction = episodePrimaryActionHTML(F, pendingConfirms, { finishBoxRendered, isWorking, finishHint });
+    const primaryAction = episodePrimaryActionHTML(F, pendingConfirms, { isWorking, finishHint });
     const epActions = F.episode ? `<div class="ep-actions" data-episode-actions>
-      <a class="ep-act-btn review-entry-btn" href="${esc(reviewHashURL(F.episode))}" data-review-episode="${esc(F.episode)}">Review &amp; approve →</a>
       <span data-ep-primary-slot>${primaryAction}</span>
       <details class="ep-more" data-detail="ep-more">
         <summary class="ep-act-btn">More</summary>
         <div class="ep-more-menu">
+          <a class="ep-more-item" href="${esc(reviewHashURL(F.episode))}" data-review-episode="${esc(F.episode)}">Open review</a>
           <button type="button" class="ep-more-item" data-verb="episode report ${esc(F.episode)}">Episode report</button>
           ${o.sessionLive ? '<button type="button" class="ep-more-item" data-verb="why head">Why latest call</button>' : ''}
           <button type="button" class="ep-more-item" data-copy-cli="ailang-worldd episode report ${esc(F.episode)}">Copy CLI command</button>
+          <button type="button" class="ep-more-item" data-copy-cli="ailang-worldd episode finish ${esc(F.episode)}">Copy finish CLI</button>
         </div>
       </details>
     </div>` : '';
@@ -7340,8 +7337,7 @@
         const aState = agentStateOf(F);
         const isWorking = aState === 'working';
         const finishHint = isWorking && !F.pr ? 'Agent is still working — wait until it finishes before opening a PR' : '';
-        const finishBoxRendered = !section.hidden && !rows.length && links.childNodes.length > 0;
-        setHTML(primarySlot, episodePrimaryActionHTML(F, rows, { finishBoxRendered, isWorking, finishHint }));
+        setHTML(primarySlot, episodePrimaryActionHTML(F, rows, { isWorking, finishHint }));
       }
     }
   }

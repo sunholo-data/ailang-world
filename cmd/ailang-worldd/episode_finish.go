@@ -244,6 +244,12 @@ func runEpisodeFinishWith(args []string, stdout, stderr io.Writer, env sessionEn
 		if statusText == "" {
 			return fail("nothing to finish", "the worktree has no changes against HEAD", newRound)
 		}
+		if !*dry { // before any check runs: a check can take many minutes, and its outcome needs a live session
+			if err := finishSessionLive(ctx, credentials, ep, time.Now().Unix()); err != nil {
+				return fail(err.Error(), "finish records each check outcome under a live episode session; no check has run",
+					"ailang-worldd episode start --resume "+ep+" --preset "+*preset+"\nif the session was revoked, start a new round instead: "+newRound)
+			}
+		}
 		token, err := resolveSession(filepath.Join(p.SessionsDir, ep+".session"), stderr)
 		if err != nil {
 			return fail("episode "+ep+"'s session has expired: finish records under it", "a live episode session is required", newRound)
@@ -518,6 +524,32 @@ func runEpisodeFinishWith(args []string, stdout, stderr io.Writer, env sessionEn
 	}
 	fmt.Fprintln(stdout, pr.URL)
 	return exitOK
+}
+
+// finishSessionLive refuses unless the credentials store holds an unexpired
+// session for ep. A revoked session has no row. This is the liveness rule
+// episode start --resume applies, so its refusal and that remedy agree.
+func finishSessionLive(ctx context.Context, credentials, ep string, now int64) error {
+	ro, err := store.OpenCredentialsReadOnly(credentials)
+	if err != nil {
+		return err
+	}
+	defer ro.Close()
+	rows, err := ro.ListEpisodeSessions(ctx, ep)
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return fmt.Errorf("episode %s has no session credential (revoked or already finished)", ep)
+	}
+	latest := int64(0)
+	for _, row := range rows {
+		latest = max(latest, row.ExpiresAt)
+	}
+	if latest <= now {
+		return fmt.Errorf("episode %s's session has expired (at %s)", ep, time.Unix(latest, 0).Format(time.RFC3339))
+	}
+	return nil
 }
 
 // inferFinishPreset resolves the launch preset name from the episode's pinned

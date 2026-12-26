@@ -275,7 +275,83 @@
     };
   }
 
-  async function grantAllowanceWithPasskey(presetName, passkeyGroup, btn) {
+  // Browsers refuse passkeys on an IP-address origin: link to the same page on localhost.
+  function renderPasskeyOriginBanner(loc) {
+    const banner = document.getElementById('passkey-origin-banner');
+    if (!banner || !loc) return;
+    const show = ['127.0.0.1', '[::1]', '::1'].includes(loc.hostname);
+    banner.hidden = !show;
+    banner.textContent = '';
+    if (!show) return;
+    const link = el('a', 'inline-link', 'Open this page on localhost');
+    link.href = 'http://localhost' + (loc.port ? ':' + loc.port : '') + loc.pathname + (loc.search || '') + (loc.hash || '');
+    appendContent(banner, ['Passkeys need localhost and do not work at ' + loc.hostname + '. ', link]);
+  }
+
+  function requestAllowanceAssertion(passkeyGroup, hash) {
+    return navigator.credentials.get({
+      publicKey: {
+        challenge: hash,
+        rpId: location.hostname,
+        allowCredentials: passkeyGroup.allow.map((a) => ({ type: 'public-key', id: unb64u(a) })),
+        userVerification: 'required',
+        timeout: 120000,
+      },
+    });
+  }
+
+  async function recordAllowanceGrant(presetName, prep, cred) {
+    statusEl.textContent = 'Recording standing allowance…';
+    const grantRes = await fetch('/surface/allowances', {
+      method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ v: 1, action: 'grant', challenge: prep.challenge, webauthn: assertionJSON(cred) }),
+    });
+    const granted = await grantRes.json();
+    if (!grantRes.ok) {
+      throw new Error(granted.reason || ('HTTP ' + grantRes.status));
+    }
+    await load();
+    statusEl.textContent = 'Granted standing allowance ' + granted.allowance_id + ' for ' + presetName + ' (' + granted.approved_by + ')';
+  }
+
+  // A slow prepare outlives the click's user activation, and the browser then answers
+  // NotAllowedError. Keep the prepared challenge and ask for one fresh click, whose handler calls
+  // credentials.get() before it awaits anything. The daemon refuses a challenge that has expired
+  // by then, and startOver brings the Grant button back.
+  function offerPasskeyConfirm(presetName, passkeyGroup, prep, hash, btn, row) {
+    const confirmBtn = el('button', '', 'Confirm with Touch ID');
+    confirmBtn.type = 'button';
+    const ask = 'Click “Confirm with Touch ID” to grant the allowance for ' + presetName;
+    const startOver = (text) => {
+      confirmBtn.hidden = true;
+      btn.hidden = false;
+      btn.disabled = false;
+      statusEl.textContent = text;
+    };
+    confirmBtn.addEventListener('click', async () => {
+      confirmBtn.disabled = true;
+      try {
+        const pending = requestAllowanceAssertion(passkeyGroup, hash);
+        statusEl.textContent = 'Waiting for passkey to grant allowance for ' + presetName + '…';
+        await recordAllowanceGrant(presetName, prep, await pending);
+      } catch (err) {
+        if (err && err.name === 'NotAllowedError') {
+          confirmBtn.disabled = false;
+          statusEl.textContent = ask;
+          return;
+        }
+        startOver('Allowance grant failed: ' + (err && err.message ? err.message : String(err)));
+      }
+    });
+    btn.hidden = true;
+    row.appendChild(confirmBtn);
+    statusEl.textContent = ask;
+  }
+
+  async function grantAllowanceWithPasskey(presetName, passkeyGroup, btn, row) {
     btn.disabled = true;
     statusEl.textContent = 'Preparing allowance for ' + presetName + '…';
     try {
@@ -298,29 +374,15 @@
       const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', msg));
 
       statusEl.textContent = 'Waiting for passkey to grant allowance for ' + presetName + '…';
-      const cred = await navigator.credentials.get({
-        publicKey: {
-          challenge: hash,
-          rpId: location.hostname,
-          allowCredentials: passkeyGroup.allow.map((a) => ({ type: 'public-key', id: unb64u(a) })),
-          userVerification: 'required',
-          timeout: 120000,
-        },
-      });
-      statusEl.textContent = 'Recording standing allowance…';
-      const grantRes = await fetch('/surface/allowances', {
-        method: 'POST',
-        credentials: 'omit',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ v: 1, action: 'grant', challenge: prep.challenge, webauthn: assertionJSON(cred) }),
-      });
-      const granted = await grantRes.json();
-      if (!grantRes.ok) {
-        throw new Error(granted.reason || ('HTTP ' + grantRes.status));
+      let cred;
+      try {
+        cred = await requestAllowanceAssertion(passkeyGroup, hash);
+      } catch (err) {
+        if (!err || err.name !== 'NotAllowedError') throw err;
+        offerPasskeyConfirm(presetName, passkeyGroup, prep, hash, btn, row);
+        return;
       }
-      await load();
-      statusEl.textContent = 'Granted standing allowance ' + granted.allowance_id + ' for ' + presetName + ' (' + granted.approved_by + ')';
+      await recordAllowanceGrant(presetName, prep, cred);
     } catch (err) {
       statusEl.textContent = 'Allowance grant failed: ' + (err && err.message ? err.message : String(err));
       btn.disabled = false;
@@ -434,7 +496,7 @@
           alRow.appendChild(el('div', 'meta', 'No active standing allowance (max 10/day · 30d)'));
           const grantBtn = el('button', '', 'Grant allowance (Passkey)');
           grantBtn.type = 'button';
-          grantBtn.addEventListener('click', () => { grantAllowanceWithPasskey(p.name, passkeyGroup, grantBtn); });
+          grantBtn.addEventListener('click', () => { grantAllowanceWithPasskey(p.name, passkeyGroup, grantBtn, alRow); });
           alRow.appendChild(grantBtn);
         } else {
           alRow.appendChild(el('div', 'meta', 'No active standing allowance · enroll a passkey for this origin or run ailang-worldd allowance grant --preset ' + p.name));
@@ -908,7 +970,9 @@
     renderSchedules,
     renderPresets,
     renderProfiles,
+    renderPasskeyOriginBanner,
   };
+  if (typeof location !== 'undefined') renderPasskeyOriginBanner(location);
 
   function rerenderLastPresets() {
     if (!lastPresetsState) return;

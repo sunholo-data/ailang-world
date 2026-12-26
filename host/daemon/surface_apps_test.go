@@ -257,7 +257,7 @@ func TestSurfaceAppLaunchTargets(t *testing.T) {
 			{Name: pin.Name, Version: pin.Version, Manifest: pin.Manifest, Agent: "codex", Mode: "headless", Launchable: true},
 		}
 		f.d.addAppLaunchTargets(ctx, rows)
-		if len(rows[0].LaunchPresets) != 0 || rows[0].LaunchGeneration != 0 || !strings.Contains(rows[0].LaunchReason, "operator runner is unavailable") {
+		if len(rows[0].LaunchPresets) != 0 || rows[0].LaunchGeneration != 0 || !strings.Contains(rows[0].LaunchReason, "operator runner is unavailable. Run ailang-worldd service runner status") {
 			t.Fatalf("stale runner admitted: %+v", rows[0])
 		}
 	})

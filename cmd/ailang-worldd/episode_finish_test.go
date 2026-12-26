@@ -322,6 +322,45 @@ func TestEpisodeFinishValidationAC2(t *testing.T) {
 	}
 }
 
+// An expired or revoked session refuses from the credentials store before any
+// check runs, sandboxed or not, even when the daemon's probe would still pass.
+func TestEpisodeFinishSessionPreflight(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{
+		{"expired", "session has expired (at "},
+		{"revoked", "has no session credential"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFinishFixture(t)
+			f.rep.Start.Checks = []store.StartCheck{
+				{Name: "pinned", Argv: []string{"go", "test"}, Cwd: ".", TimeoutS: 1, Exec: "pinned", Args: []string{"test"}},
+				{Name: "host", Argv: []string{"/bin/sh", "-c", "echo ran > marker"}, Cwd: ".", TimeoutS: 1, Unsandboxed: true},
+			}
+			st, err := store.OpenCredentials(f.health.CredentialsDB)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.RevokeSession(boundedTestContext(t), f.credentialID); err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "expired" {
+				past := time.Now().Unix() - 7200
+				if _, _, _, err := authority.Mint(boundedTestContext(t), st, "ep1", []broker.Capability{{Effect: "Workspace.Write", Scope: "world", Budget: 10, ExpiresAt: past + 60}}, 60, past, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			st.Close()
+			rc, _, errw := f.run(testMintEnv("y\n", 1), "--include-unattributed")
+			_, markerErr := os.Stat(filepath.Join(f.wt, "marker"))
+			if rc != 1 || !strings.Contains(errw, tc.want) || !strings.Contains(errw, "ailang-worldd episode start --resume ep1 --preset fixture") {
+				t.Fatalf("%d %s", rc, errw)
+			}
+			if f.checks != 0 || f.outcomes != 0 || !os.IsNotExist(markerErr) {
+				t.Fatalf("a check ran: sandboxed %d, outcomes %d, host marker %v", f.checks, f.outcomes, markerErr)
+			}
+		})
+	}
+}
+
 func TestEpisodeFinishChecksAC3(t *testing.T) {
 	for _, allow := range []bool{false, true} {
 		t.Run(fmt.Sprint(allow), func(t *testing.T) {

@@ -1202,7 +1202,7 @@ assert(kept.has('world.appearance'));
   hollow(readyChainedHTML);
   assert(readyChainedHTML.includes('data-ws-ready="1"') && readyChainedHTML.includes('data-ws-chip="out/report.md"') && readyChainedHTML.includes('Chained from Source · episode ap0'));
 
-  // Finish & review PR UX while WORKING: muted hint + softened Finish button; idle keeps is-primary.
+  // Review & finish UX while WORKING: muted hint + softened primary link; idle keeps is-primary.
   const baseOpenFront = {
     id: 'ep-live-1', kind: 'open', episode: 'ep-live-1', label: 'ep-live-1',
     title: 'Fix live UX', agent: 'agy', rel: '1m ago', exact: '2026-12-06 13:47',
@@ -1212,13 +1212,15 @@ assert(kept.has('world.appearance'));
   const workingHTML = app.frontHTML({ front: { ...baseOpenFront, agentState: 'working' }, rail: [] }, null, null);
   hollow(workingHTML);
   assert(workingHTML.includes('Agent is still working — wait until it finishes before opening a PR'), 'working episode shows muted finish hint');
-  assert(workingHTML.includes('class="ep-act-btn is-working-soft"'), 'working episode softens Finish button');
-  assert(!workingHTML.includes('class="ep-act-btn is-primary"'), 'working episode does not style Finish as primary CTA');
+  assert(workingHTML.includes('class="ep-act-btn is-working-soft"'), 'working episode softens the primary action');
+  assert(!workingHTML.includes('class="ep-act-btn is-primary"'), 'working episode does not style Review & finish as primary CTA');
 
   const idleHTML = app.frontHTML({ front: { ...baseOpenFront, agentState: 'idle' }, rail: [] }, null, null);
   hollow(idleHTML);
   assert(!idleHTML.includes('Agent is still working'), 'idle episode hides working hint');
-  assert(idleHTML.includes('class="ep-act-btn is-primary"'), 'idle episode keeps primary Finish CTA');
+  assert(idleHTML.includes('class="ep-act-btn is-primary"'), 'idle episode keeps the primary CTA');
+  assert.equal((idleHTML.match(/data-ep-primary-action=/g) || []).length, 1, 'the header has one primary action');
+  assert(!idleHTML.includes('data-verb="episode finish') && !idleHTML.includes('Finish &amp; review PR'), 'Finish lives on the review screen, not the header');
 
   // Browser Finish CLI fallback tucks raw ailang-worldd episode finish inside collapsed <details> with plain-English lead.
   const fakeDoc = () => {
@@ -1274,8 +1276,8 @@ assert(kept.has('world.appearance'));
   assert.equal(app.reviewHashURL('ep 42'), '/surface#review/ep%2042');
   assert.equal(app.reviewHashURL(''), '/surface');
 
-  // Open episode card and Needs-you (with review links enabled) surface "Review & approve →".
-  assert(idleHTML.includes('href="/surface#review/ep-live-1"') && idleHTML.includes('Review &amp; approve →'), 'open episode card links to #review/<id>');
+  // The open episode card surfaces "Review & finish →"; Needs-you (with review links enabled) "Review & approve →".
+  assert(idleHTML.includes('href="/surface#review/ep-live-1" data-review-episode="ep-live-1" data-ep-primary-action="review">Review &amp; finish →</a>'), 'open episode card links to #review/<id>');
   const needsWithReview = app.needsYouHTML({ pending: [{ id: 'mr-1', episode: 'ep-live-1', agent: 'agy', grants: 2, expires: 120 }] }, 0, null, false, true);
   assert(needsWithReview.includes('href="/surface#review/ep-live-1"') && needsWithReview.includes('Review &amp; approve →'), 'Needs you can include Review & approve deep-link');
 

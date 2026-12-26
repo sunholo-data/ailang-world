@@ -7,7 +7,7 @@
 //! origin, and the remote page gets no Tauri APIs, because no capability grants them.
 //!
 //! Usage:
-//!   World                                   # http://127.0.0.1:7644/surface
+//!   World                                   # http://localhost:7644/surface
 //!   World --url https://studio.tailXXXX.ts.net:8453/surface
 //!   World --fullscreen
 //!   open World.app --args --url <url> --fullscreen
@@ -16,7 +16,8 @@
 
 use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 
-const DEFAULT_URL: &str = "http://127.0.0.1:7644/surface";
+/// WebAuthn refuses IP-address origins, so the default names localhost, not 127.0.0.1.
+const DEFAULT_URL: &str = "http://localhost:7644/surface";
 
 /// Options is the parsed command line.
 #[derive(Debug, PartialEq)]
@@ -115,7 +116,7 @@ mod tests {
     #[test]
     fn defaults_to_the_local_daemon() {
         let o = parse_args(&args(&[])).unwrap();
-        assert_eq!(o.url.as_str(), DEFAULT_URL);
+        assert_eq!(o.url.as_str(), "http://localhost:7644/surface");
         assert!(!o.fullscreen);
         assert!(parse_args(&args(&["--fullscreen"])).unwrap().fullscreen);
     }

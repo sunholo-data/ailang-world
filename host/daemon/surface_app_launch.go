@@ -47,7 +47,7 @@ func (d *Daemon) addAppLaunchTargets(ctx context.Context, rows []surfaceAppEntry
 			continue
 		}
 		if generation <= 0 {
-			a.LaunchReason = "The operator runner is unavailable. Check service runner status on the Studio."
+			a.LaunchReason = "The operator runner is unavailable. Run ailang-worldd service runner status (or service runner init && service runner install)."
 			continue
 		}
 		key := appLaunchKey{

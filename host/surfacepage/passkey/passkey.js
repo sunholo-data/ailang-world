@@ -108,7 +108,7 @@
     save.download = create ? `world-registration-${f.name}.json` : `world-assertion-${f.request}.json`;
     save.hidden = false;
     setState('done');
-    say(create ? 'Passkey created. Save the file, then type the enrolment code at the terminal.'
+    say(create ? 'Passkey created. Next, step 2: click Save. Only then do step 3: paste the code into the terminal.'
       : 'Signed by your passkey. Save the file, then run the approve command the terminal printed.', false);
   }
 
@@ -129,6 +129,8 @@
   $('what').textContent = f.op === 'create'
     ? `Create a passkey for approver ${f.name} at ${f.rp}`
     : `Approve request ${f.request}, expires ${new Date(f.expires * 1000).toLocaleString()}, message hash ${f.hash16}`;
+  document.body.dataset.op = f.op; // the numbered steps show for a create only
+  if (f.op === 'create') $('file-name').textContent = `world-registration-${f.name}.json`;
   const go = $('go');
   go.textContent = f.op === 'create' ? 'Create passkey' : 'Approve with passkey';
   go.addEventListener('click', () => { ceremony(f); });

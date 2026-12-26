@@ -115,13 +115,13 @@ func TestDecidePageAssets(t *testing.T) {
 	for _, bad := range []string{"sha256:" + strings.Repeat("AB", 32), "sha256:abc", strings.Repeat("ab", 32), "mr-0123456789abcdef"} {
 		requireRefusal(t, bad, a.serve("GET", "/surface/decide/"+bad, apLoopback, nil), 400, "BadRequest")
 	}
-	for file, sum := range map[string]string{"passkey/index.html": "1695ebc2ae20f303dbfa3b617b3bec4c76035447ec290deba91e695fec9cc06d",
-		"passkey/passkey.js": "0064c6c90099a3565b178cf170618b80a67bbf1f3444a1018cc4ee29f51ed53f",
+	for file, sum := range map[string]string{"passkey/index.html": "f3fcc65f87ea213b57fcc6b69c1ed30a8ff134231b2be4252bd5c1e06bbfddad",
+		"passkey/passkey.js": "8682f0fd13da289e0235aa85d873a95da66e044e1f757a1921e90511aa5b9dfa",
 		"approve/index.html": "be07d5cd5a8fb9841130a52df358746cd8837b502412b936f9159579db1d7473",
 		"approve/approve.js": "20bb2f2e9c27c6000f7e4a2088fbe0c47364cd214f71e0d43843324ed355d87c"} {
 		b, err := os.ReadFile(filepath.Join("..", "surfacepage", file))
 		if h := sha256.Sum256(b); err != nil || hex.EncodeToString(h[:]) != sum {
-			t.Errorf("the A2/A3 page's %s changed (%v)", file, err)
+			t.Errorf("the A2/A3 page's %s changed to %x (%v)", file, h, err)
 		}
 	}
 	page := string(surfacepage.DecidePage)

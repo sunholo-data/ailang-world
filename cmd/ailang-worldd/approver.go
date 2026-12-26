@@ -143,7 +143,7 @@ func readCapped(r io.Reader, max int64) ([]byte, error) {
 // ---- M3c ----
 
 const approverHelp = `usage: ailang-worldd approver enroll --name <name> --format ssh --pubkey <file> [--db <path>] [--credentials-db <path>]
-       ailang-worldd approver enroll --name <name> --format webauthn --origin <origin> --registration <file> [--db <path>] [--credentials-db <path>]
+       ailang-worldd approver enroll --name <name> --format webauthn --origin <origin> [--registration <file>] [--db <path>] [--credentials-db <path>]
        ailang-worldd approver list [--db <path>] [--credentials-db <path>]
        ailang-worldd approver revoke <name> [--db <path>] [--credentials-db <path>]
 
@@ -161,7 +161,7 @@ enroll   reads --pubkey once (one ssh-ed25519 or ecdsa-sha2-nistp256 key line,
 enroll --format webauthn prints a link to the daemon's page /surface/passkey
          at --origin; open it in a browser, create the passkey (Face ID,
          Touch ID, a PIN or a security key), and save the file it offers as
-         --registration, which must not exist yet. Then type the 26-character
+         --registration, which must not exist yet. Only then type the 26-character
          enrolment code the page shows, within 5m0s (a fingerprint of that
          file, not a secret), check what the y/N shows, and type y.
 list     prints every approver, read-only: name, format, key type,
@@ -178,7 +178,8 @@ revoke   marks the approver revoked after y. The row is kept: it never
   --pubkey <file>           the .pub file (compare: ssh-keygen -l -f <file>)
   --origin <origin>         http://localhost:<port> or https://<host>.ts.net, as the
                             daemon is reached (never an IP address); the passkey is bound to it
-  --registration <file>     where the browser saves the registration (a new file)
+  --registration <file>     where the browser saves the registration (a new file;
+                            default ~/Downloads/world-registration-<name>.json)
   --db <path>               the world store (default ~/.ailang/world/world.db)
   --credentials-db <path>   default credentials.db beside --db
 The global --addr is refused: approvers live in the credentials store.

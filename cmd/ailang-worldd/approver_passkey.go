@@ -15,6 +15,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -56,11 +57,18 @@ func (c ceremonyLink) link() string {
 // N6, N7 and N9-N14), after runApproverEnroll's WN1.
 func runApproverEnrollPasskey(name, origin, regPath, db, creds string, stdout, stderr io.Writer, env sessionEnv) int {
 	const prefix, nothing = "ailang-worldd approver enroll: ", "nothing was enrolled"
-	if name == "" || origin == "" || regPath == "" { // WN2
-		return approverRefuse(stderr, prefix, "--name, --origin and --registration are required with --format webauthn")
+	if name == "" || origin == "" { // WN2
+		return approverRefuse(stderr, prefix, "--name and --origin are required with --format webauthn")
 	}
 	if !approval.ApproverNamePattern.MatchString(name) { // WN2a: before any link; the law's R1 judges it again
 		return approverRefuse(stderr, prefix, "--name %q: %v", name, approval.ErrApproverName)
+	}
+	if regPath == "" { // where a browser saves the page's download; the name grammar above keeps it one file name
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return approverRefuse(stderr, prefix, "cannot find ~/Downloads (%v); pass --registration <file>", err)
+		}
+		regPath = filepath.Join(home, "Downloads", "world-registration-"+name+".json")
 	}
 	credPath, refusal := approverStores(db, creds) // N3
 	if refusal != "" {
@@ -89,7 +97,7 @@ func runApproverEnrollPasskey(name, origin, regPath, db, creds string, stdout, s
 		return code
 	}
 	defer func() { _ = term.Close() }()
-	fmt.Fprintf(stdout, "open this link in a browser (the daemon serving %s shows the page; nothing is sent to it), create the passkey, and save the file it offers as %s:\n  %s\n",
+	fmt.Fprintf(stdout, "open this link in a browser (the daemon serving %s shows the page; nothing is sent to it), create the passkey, and save the file it offers as %s BEFORE you enter the code here:\n  %s\n",
 		origin, regPath, ceremonyLink{V: 1, Op: "create", RP: rpID, Origin: origin, Name: name, Challenge: base64.RawURLEncoding.EncodeToString(challenge[:])}.link())
 	line, ok, complete := askApproverLine(term, "Enrolment code shown by the browser (XXXXX-XXXXX-XXXXX-XXXXX-XXXXXX): ", passkeyCeremonyBudget, env.after)
 	if !ok { // WN6

@@ -50,11 +50,11 @@ func TestApprovePageRoutes(t *testing.T) {
 	for _, id := range []string{"mr-0123", "mr-0123456789ABCDEF", "x"} {
 		requireRefusal(t, id, a.serve("GET", "/surface/approve/"+id, apLoopback, nil), 400, "BadRequest")
 	}
-	for file, sum := range map[string]string{"index.html": "1695ebc2ae20f303dbfa3b617b3bec4c76035447ec290deba91e695fec9cc06d",
-		"passkey.js": "0064c6c90099a3565b178cf170618b80a67bbf1f3444a1018cc4ee29f51ed53f"} {
+	for file, sum := range map[string]string{"index.html": "f3fcc65f87ea213b57fcc6b69c1ed30a8ff134231b2be4252bd5c1e06bbfddad",
+		"passkey.js": "8682f0fd13da289e0235aa85d873a95da66e044e1f757a1921e90511aa5b9dfa"} {
 		b, err := os.ReadFile(filepath.Join("..", "surfacepage", "passkey", file))
 		if h := sha256.Sum256(b); err != nil || hex.EncodeToString(h[:]) != sum {
-			t.Errorf("the A2 page's %s changed (%v)", file, err)
+			t.Errorf("the A2 page's %s changed to %x (%v)", file, h, err)
 		}
 	}
 	page := string(surfacepage.ApprovePage)

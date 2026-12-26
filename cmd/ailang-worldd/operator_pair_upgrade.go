@@ -94,6 +94,7 @@ func (e serviceEnv) waitRunnerExitUntil(c runnerConfig, deadline time.Time) (*os
 }
 
 func (e serviceEnv) stopRunnerJob(budget time.Duration) error {
+	deadline := e.runnerNow().Add(budget)
 	_, err := e.controller.Print(e.domain, runnerLabel)
 	if errors.Is(err, errServiceNotLoaded) {
 		return nil
@@ -113,10 +114,17 @@ func (e serviceEnv) stopRunnerJob(budget time.Duration) error {
 	if err != nil && !errors.Is(err, errServiceNotLoaded) {
 		return errors.New("could not stop the companion")
 	}
-	if _, err := e.controller.Print(e.domain, runnerLabel); !errors.Is(err, errServiceNotLoaded) {
-		return errors.New("cannot verify that the operator runner is unloaded")
+	// launchd finishes unloading after bootout returns, so poll until the job is gone.
+	for {
+		if _, err := e.controller.Print(e.domain, runnerLabel); errors.Is(err, errServiceNotLoaded) {
+			return nil
+		}
+		remaining := deadline.Sub(e.runnerNow())
+		if remaining <= 0 {
+			return errors.New("cannot verify that the operator runner is unloaded")
+		}
+		e.runnerSleep(min(remaining, 100*time.Millisecond))
 	}
-	return nil
 }
 
 func (e serviceEnv) drainRunner(c runnerConfig) (*os.File, error) {

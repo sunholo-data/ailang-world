@@ -21,7 +21,8 @@ import (
 
 const runnerLabel = "com.sunholo.ailang-world.operator-runner"
 const runnerSystemPath = "/usr/bin:/bin:/usr/sbin:/sbin"
-const runnerHelp = `usage: ailang-worldd service runner install --config FILE | start | stop | status | cancel ACTION-ID | reconcile-mint ACTION-ID | reconcile-worktree ACTION-ID | reconcile-files ACTION-ID | reconcile-start ACTION-ID | launch-status ACTION-ID | finish-status ACTION-ID | uninstall
+const runnerHelp = `usage: ailang-worldd service runner init [--out FILE] [--presets-dir DIR] [--install-gh] [--replace] | install --config FILE | start | stop | status | cancel ACTION-ID | reconcile-mint ACTION-ID | reconcile-worktree ACTION-ID | reconcile-files ACTION-ID | reconcile-start ACTION-ID | launch-status ACTION-ID | finish-status ACTION-ID | uninstall
+Init detects the installed World service, git, gh and up to 16 presets, and writes a configuration for you to review (default ~/.ailang-world/runner.json). It installs no runner. If the runner cannot pin the gh on PATH, init copies it to ~/.ailang-world/bin/gh; --install-gh makes or refreshes that copy.
 Install, stop, cancel, orphan mint revocation, worktree and file disposition and uninstall require typed y. Start uses the approved configuration.
 Config JSON keys: home, uid, address, world, credentials, executables (absolute path to sha256 digest), preset_names, tool_dirs, backend ("headless").
 Optional finish readiness keys: finish_remotes (approved GitHub URLs), finish_ssh_socket (approved login agent socket), finish_https_helper ("gh" or "osxkeychain"). Pin gh, git and any separate HTTPS helper.
@@ -289,6 +290,8 @@ func runServiceRunner(args []string, out, errOut io.Writer, e serviceEnv) int {
 		return refuse(errors.New("runner requires the macOS World service"))
 	}
 	switch verb {
+	case "init":
+		return e.initRunner(args[1:], out, errOut)
 	case "install":
 		if len(args) != 3 || args[1] != "--config" {
 			return refuse(errors.New("expected install --config FILE"))

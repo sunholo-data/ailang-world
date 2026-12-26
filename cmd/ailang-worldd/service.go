@@ -47,7 +47,7 @@ const serviceHelp = `usage: ailang-worldd service install|status|upgrade|stop|st
     [--surface-origin https://<host>.ts.net[:port]]... [--binary PATH] [--replace] [--pause]
     [--nominate-candidate VERDICT --world-publish BIN]
   status [--json] [--verbose]
-  runner install|start|stop|status|cancel|reconcile-mint|reconcile-worktree|reconcile-files|uninstall (see service runner --help)
+  runner init|install|start|stop|status|cancel|reconcile-mint|reconcile-worktree|reconcile-files|uninstall (see service runner --help)
   upgrade [--binary FILE] [--pause]
 Install, stop and uninstall require a typed y at the controlling terminal.
 Start uses the approved plist; edited plists require confirmation.

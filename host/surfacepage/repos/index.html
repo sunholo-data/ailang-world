@@ -183,6 +183,14 @@
     opacity: 0.55;
     cursor: default;
   }
+  button[hidden] { display: none; }
+  .origin-banner {
+    padding: 10px 14px;
+    border: 1px solid var(--warn-bd);
+    border-radius: var(--r-sm);
+    background: var(--warn-bg);
+    color: var(--warn);
+  }
   button:focus-visible,
   a:focus-visible {
     outline: 2px solid var(--terracotta);
@@ -456,6 +464,7 @@
     </div>
 </header>
 <main>
+  <div id="passkey-origin-banner" class="origin-banner" role="note" hidden></div>
   <div id="repo-views" role="group" aria-label="Show section">
     <button type="button" aria-controls="presets-view" aria-pressed="true">Repositories</button>
     <button type="button" aria-controls="schedules-view" aria-pressed="false">Schedules</button>

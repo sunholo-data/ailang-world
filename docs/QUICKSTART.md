@@ -78,7 +78,10 @@ Linux service support is a later milestone.
 
 ### Run the operator companion
 
-With World running, fill in the login UID, canonical paths, preset and `sha256:`-prefixed digest of its installed binary.
+With World running, `ailang-worldd service runner init` detects the installed service, `git`, `gh` and up to 16
+presets, writes `~/.ailang-world/runner.json` and prints the install command. It installs no runner. If the
+runner cannot pin your `gh` (Homebrew's directories are group-writable), init copies it to `~/.ailang-world/bin/gh`.
+Or write the file by hand: fill in the login UID, canonical paths, preset and `sha256:`-prefixed digest of the installed binary.
 ```json
 {
   "home": "/Users/operator", "uid": 501, "address": "127.0.0.1:7644",
@@ -2220,7 +2223,7 @@ ailang-worldd approver enroll --name demo-mac --format webauthn --origin http://
   --registration ~/Downloads/world-registration-demo-mac.json --db /tmp/se-world/world.db
 ```
 
-`enroll` refuses first, before any link prints, a registration path that already exists, an origin other than `http://localhost:<port>` or `https://<name>.ts.net`, a name that is not lowercase letters, digits, `.`, `_` and `-`, or a name already enrolled. It then prints a link to `http://localhost:7644/surface/passkey#…` and waits at the terminal. Open the link, check the page says *Create a passkey for approver demo-mac at localhost*, press **Create passkey**, pass your device's check, and press **Save** (the browser saves `world-registration-demo-mac.json` to `~/Downloads`). The page shows a 26-character enrolment code in five groups, `XXXXX-XXXXX-XXXXX-XXXXX-XXXXXX`. Type it at the terminal, or paste it; case, dashes and spaces do not matter. The code is a fingerprint of the file the browser saved, not a secret: it proves that the file the CLI read is the one your browser made, so a file swapped in by anything else is refused. The CLI then shows the passkey (algorithm, rp, `synced passkey` or `device-bound`) and asks `[y/N]` within 2 minutes; the code itself must arrive within 5 minutes. The page gives up a ceremony after 4 minutes and then saves nothing.
+`enroll` refuses first, before any link prints, a registration path that already exists, an origin other than `http://localhost:<port>` or `https://<name>.ts.net`, a name that is not lowercase letters, digits, `.`, `_` and `-`, or a name already enrolled. It then prints a link to `http://localhost:7644/surface/passkey#…` and waits at the terminal. Open the link, check the page says *Create a passkey for approver demo-mac at localhost*, press **Create passkey**, pass your device's check, and press **Save** (the browser saves `world-registration-demo-mac.json` to `~/Downloads`, which is also where `enroll` looks when `--registration` is omitted). Save before you enter the code: the CLI reads the file as soon as it has the code. The page shows a 26-character enrolment code in five groups, `XXXXX-XXXXX-XXXXX-XXXXX-XXXXXX`. Type it at the terminal, or paste it; case, dashes and spaces do not matter. The code is a fingerprint of the file the browser saved, not a secret: it proves that the file the CLI read is the one your browser made, so a file swapped in by anything else is refused. The CLI then shows the passkey (algorithm, rp, `synced passkey` or `device-bound`) and asks `[y/N]` within 2 minutes; the code itself must arrive within 5 minutes. The page gives up a ceremony after 4 minutes and then saves nothing.
 
 ```bash
 ailang-worldd approver list --db /tmp/se-world/world.db

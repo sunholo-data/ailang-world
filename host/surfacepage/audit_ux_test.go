@@ -108,10 +108,11 @@ const composer = require('./composer.js');
 
   const pendingConfirms = [{ id: 'vr-0123456789abcdef', episode: 'w-local', refused: '' }];
   assert.equal(app.episodeLifecyclePill(localEp, pendingConfirms).label, 'Awaiting Passkey');
-  assert.match(app.episodePrimaryActionHTML(localEp, pendingConfirms, { finishBoxRendered: true }), /Approve with Passkey/);
+  assert.match(app.episodePrimaryActionHTML(localEp, pendingConfirms), /Approve with Passkey/);
+  assert.doesNotMatch(app.episodePrimaryActionHTML(localEp, pendingConfirms), /Review &amp; finish/);
 
-  assert.match(app.episodePrimaryActionHTML(localEp, [], { finishBoxRendered: true }), /Copy finish CLI/);
-  assert.match(app.episodePrimaryActionHTML(localEp, [], { finishBoxRendered: true }), /data-copy-cli="ailang-worldd episode finish w-local"/);
+  assert.match(app.episodePrimaryActionHTML(localEp, []), /data-review-episode="w-local"[^>]*>Review &amp; finish →</);
+  assert.doesNotMatch(app.episodePrimaryActionHTML(localEp, []), /data-verb=/);
 
   const prEp = { kind: 'open', episode: 'w-pr', pr: 42, prUrl: 'https://github.com/org/repo/pull/42', open: { state: 'pr-open' } };
   assert.equal(app.episodeLifecyclePill(prEp, []).label, 'PR #42 open');

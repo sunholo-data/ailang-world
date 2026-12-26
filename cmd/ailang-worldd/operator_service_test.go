@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -358,6 +359,236 @@ func TestOperatorServiceUpgradePairFence(t *testing.T) {
 				t.Fatalf("want refusal %q; got %d %s kicks=%d binary=%s → %s writes=%v", tc.want, c, msg, f.homeJob.kicks, before, after, f.writes)
 			}
 		})
+	}
+}
+
+// lingeringRunner is a launchd whose bootout returns before the job is gone: Print still reports
+// the runner loaded for the next `lingers` calls.
+type lingeringRunner struct {
+	*fakeServiceController
+	lingers, prints int
+}
+
+func (l *lingeringRunner) Print(domain, label string) (string, error) {
+	if label == runnerLabel && l.stops > 0 {
+		l.prints++
+		if l.prints <= l.lingers {
+			return "state = running", nil
+		}
+	}
+	return l.fakeServiceController.Print(domain, label)
+}
+
+func TestOperatorServiceBootoutRace(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		lingers, code int
+	}{{"unloads after one poll", 1, 0}, {"never unloads", 1 << 30, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := operatorService(t)
+			f.mustInstall(t)
+			if c, s := f.command("start"); c != 0 {
+				t.Fatalf("start: %d %s", c, s)
+			}
+			slow := &lingeringRunner{fakeServiceController: f.ctl, lingers: tc.lingers}
+			f.env.controller = slow
+			began := f.env.runnerNow()
+			c, s := f.command("stop")
+			waited := f.env.runnerNow().Sub(began)
+			if c != tc.code || f.ctl.stops != 1 {
+				t.Fatalf("stop: %d %s (bootouts %d)", c, s, f.ctl.stops)
+			}
+			if tc.code == 0 && (slow.prints != 2 || waited != 100*time.Millisecond) {
+				t.Fatalf("polled %d times over %v, want 2 over 100ms", slow.prints, waited)
+			}
+			if tc.code != 0 && (!strings.Contains(s, "cannot verify that the operator runner is unloaded") || waited > f.env.wait) {
+				t.Fatalf("after %v: %s", waited, s)
+			}
+		})
+	}
+}
+
+// runnerInitFixture gives the operator fixture a Homebrew-like gh (group-writable directory) first
+// on PATH, one repository, and one preset per name. Opening a terminal fails the test.
+func runnerInitFixture(t *testing.T, presets ...string) (*operatorServiceFixture, string) {
+	t.Helper()
+	f := operatorService(t)
+	brew := filepath.Join(f.home, "brew")
+	if err := os.Mkdir(brew, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(brew, 0775); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(brew, "gh"), []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", brew+":"+os.Getenv("PATH"))
+	repo := filepath.Join(f.home, "repo")
+	for _, args := range [][]string{{"init", "-q", repo}, {"-C", repo, "remote", "add", "origin", "https://github.com/example/demo.git"},
+		{"-C", repo, "remote", "add", "private", "https://user:canary-secret@github.com/example/demo.git"}} {
+		if b, err := exec.Command(runnerSystemGit, args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, b)
+		}
+	}
+	dir := filepath.Join(filepath.Dir(f.env.paths.Record), "presets")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range presets {
+		remote := "origin"
+		if name == "private" {
+			remote = "private"
+		}
+		b, err := json.Marshal(launchPreset{Schema: "world/preset/v1", Name: name, Repo: repo, Remote: remote, Base: "main", Agent: "codex", TTLS: 3600, Grants: []presetGrant{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name+".json"), b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.env.terminal.openTerminal = func() (io.ReadWriteCloser, error) {
+		t.Error("runner init opened a terminal")
+		return nil, os.ErrNotExist
+	}
+	f.writes = nil
+	return f, filepath.Join(filepath.Dir(f.env.paths.Record), "runner.json")
+}
+
+func TestOperatorServiceInit(t *testing.T) {
+	f, file := runnerInitFixture(t, "private", "sol", "terra")
+	c, msg := f.command("init")
+	if c != 0 || !strings.HasSuffix(msg, "next: ailang-worldd service runner install --config "+file+"\n") || strings.Contains(msg, "canary-secret") {
+		t.Fatalf("init: %d %s", c, msg)
+	}
+	if info, err := os.Lstat(file); err != nil || info.Mode() != 0600 {
+		t.Fatalf("config mode: %v %v", info, err)
+	}
+	got, raw, err := readRunnerConfig(file)
+	if err != nil || bytes.Contains(raw, []byte("canary-secret")) {
+		t.Fatalf("config: %v %s", err, raw)
+	}
+	if err := f.env.checkRunnerConfig(got); err != nil {
+		t.Fatal(err)
+	}
+	gh := filepath.Join(filepath.Dir(f.env.paths.Binary), "gh")
+	if info, err := os.Lstat(gh); err != nil || info.Mode() != 0755 {
+		t.Fatalf("gh copy: %v %v", info, err)
+	}
+	if got.Address != f.config.Address || got.World != f.config.World || got.Credentials != f.config.Credentials || got.UID != os.Getuid() || got.Home != f.home ||
+		got.Executables[f.env.paths.Binary] != serviceFileHash(f.env.paths.Binary) || got.Executables[gh] != serviceFileHash(gh) || len(got.Executables) != 3 ||
+		strings.Join(got.ToolDirs, " ") != filepath.Dir(gh) || strings.Join(got.PresetNames, " ") != "private sol terra" ||
+		strings.Join(got.FinishRemotes, " ") != "https://github.com/example/demo.git" || got.FinishHTTPSHelper != "gh" {
+		t.Fatalf("detected configuration: %s", raw)
+	}
+
+	// An earlier proposal is kept unless --replace says otherwise.
+	if err := os.WriteFile(file, []byte("mine"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if c, msg := f.command("init"); c != 1 || !strings.Contains(msg, "already exists") || serviceFileHash(file) != serviceHash([]byte("mine")) {
+		t.Fatalf("overwrite: %d %s", c, msg)
+	}
+	if c, msg := f.command("init", "--replace"); c != 0 || serviceFileHash(file) != serviceHash(raw) {
+		t.Fatalf("replace: %d %s", c, msg)
+	}
+
+	// The printed command installs it, and still needs the typed y.
+	f.env.terminal.openTerminal = func() (io.ReadWriteCloser, error) { return &fakeTerm{r: strings.NewReader("n\n")}, nil }
+	if c, msg := f.command("install", "--config", file); c != 1 || !strings.Contains(msg, "aborted (not confirmed)") {
+		t.Fatalf("unattended install: %d %s", c, msg)
+	}
+	f.env.terminal.openTerminal = func() (io.ReadWriteCloser, error) { return &fakeTerm{r: strings.NewReader("y\n")}, nil }
+	if c, msg := f.command("install", "--config", file); c != 0 {
+		t.Fatalf("install: %d %s", c, msg)
+	}
+}
+
+func TestOperatorServiceInitGH(t *testing.T) {
+	f, file := runnerInitFixture(t, "sol")
+	gh := filepath.Join(filepath.Dir(f.env.paths.Binary), "gh")
+	if err := os.WriteFile(gh, []byte("older gh"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	// A good existing copy may be pinned by an installed runner: only --install-gh refreshes it.
+	if c, msg := f.command("init"); c != 0 || serviceFileHash(gh) != serviceHash([]byte("older gh")) {
+		t.Fatalf("existing copy: %d %s", c, msg)
+	}
+	brew := filepath.Join(f.home, "brew")
+	if c, msg := f.command("init", "--replace", "--install-gh"); c != 0 || serviceFileHash(gh) != serviceFileHash(filepath.Join(brew, "gh")) {
+		t.Fatalf("--install-gh: %d %s", c, msg)
+	}
+	// A gh the runner can pin where it is needs no copy.
+	if err := os.Chmod(brew, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if c, msg := f.command("init", "--replace"); c != 0 {
+		t.Fatalf("direct gh: %d %s", c, msg)
+	}
+	if got, _, err := readRunnerConfig(file); err != nil || strings.Join(got.ToolDirs, " ") != brew {
+		t.Fatalf("direct gh: %v %v", got.ToolDirs, err)
+	}
+	t.Setenv("PATH", "/nonexistent")
+	if err := os.Remove(gh); err != nil {
+		t.Fatal(err)
+	}
+	if c, msg := f.command("init", "--replace"); c != 1 || !strings.Contains(msg, "gh is not on PATH") || !strings.Contains(msg, "gh auth login") {
+		t.Fatalf("missing gh: %d %s", c, msg)
+	}
+}
+
+func TestOperatorServiceInitRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		presets    []string
+		args       func(*operatorServiceFixture) []string
+	}{
+		{"no presets", "no usable launch preset", nil, nil},
+		{"no service", "World service is not installed", []string{"sol"}, func(f *operatorServiceFixture) []string {
+			os.Remove(f.env.paths.Record)
+			return nil
+		}},
+		{"root", "non-root login user", []string{"sol"}, func(f *operatorServiceFixture) []string {
+			f.env.runnerLogin = func() (int, string, error) { return 0, f.home, nil }
+			return nil
+		}},
+		{"world file", "is a file World uses", []string{"sol"}, func(f *operatorServiceFixture) []string {
+			return []string{"--replace", "--out", f.config.World}
+		}},
+		{"link", "not a regular file", []string{"sol"}, func(f *operatorServiceFixture) []string {
+			link := filepath.Join(f.home, "link.json")
+			os.Symlink(f.config.World, link)
+			return []string{"--replace", "--out", link}
+		}},
+		{"argument", "unexpected argument", []string{"sol"}, func(*operatorServiceFixture) []string { return []string{"extra"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, file := runnerInitFixture(t, tc.presets...)
+			args := []string{"init"}
+			if tc.args != nil {
+				args = append(args, tc.args(f)...)
+			}
+			world := serviceFileHash(f.config.World)
+			c, msg := f.command(args...)
+			f.refused(t, tc.want, c, msg)
+			if serviceFileHash(file) != "" || serviceFileHash(f.config.World) != world {
+				t.Fatal("a refused init wrote a file")
+			}
+		})
+	}
+}
+
+func TestOperatorServiceInitPresetBound(t *testing.T) {
+	names := []string{}
+	for i := range 18 {
+		names = append(names, "p"+strconv.Itoa(10+i))
+	}
+	f, file := runnerInitFixture(t, names...)
+	c, msg := f.command("init")
+	got, _, err := readRunnerConfig(file)
+	if c != 0 || err != nil || strings.Join(got.PresetNames, " ") != strings.Join(names[:16], " ") || !strings.Contains(msg, "only the first 16 presets") {
+		t.Fatalf("%d %s %v %v", c, msg, got.PresetNames, err)
 	}
 }
 

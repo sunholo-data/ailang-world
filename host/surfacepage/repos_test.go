@@ -150,7 +150,7 @@ class FakeElement extends FakeNode {
 }
 
 const byId = new Map();
-for (const id of ['repo-filter', 'repo-shortcuts', 'repo-views', 'presets-view', 'profiles-view', 'resources', 'directory', 'schedules', 'presets', 'profiles', 'status', 'refresh', 'preset-filter', 'preset-sort', 'preset-focus-banner']) {
+for (const id of ['repo-filter', 'repo-shortcuts', 'repo-views', 'presets-view', 'profiles-view', 'resources', 'directory', 'schedules', 'presets', 'profiles', 'status', 'refresh', 'preset-filter', 'preset-sort', 'preset-focus-banner', 'passkey-origin-banner']) {
   const tag = id === 'refresh' ? 'button' : id === 'preset-filter' ? 'input' : id === 'preset-sort' ? 'select' : 'div';
   byId.set(id, new FakeElement(tag));
 }
@@ -423,6 +423,80 @@ assert.ok(clearBtn, 'focus banner must include Clear button');
 clearBtn.trigger('click');
 assert.equal(banner.hidden, true);
 assert.equal(byId.get('presets').childNodes.filter((c) => c.className.includes('is-highlighted')).length, 0);
+`)
+}
+
+func TestReposPagePasskeyOriginBanner(t *testing.T) {
+	if !strings.Contains(string(ReposPage), `id="passkey-origin-banner"`) {
+		t.Error("ReposPage missing the passkey origin banner")
+	}
+	runReposDOM(t, `
+const originBanner = byId.get('passkey-origin-banner');
+for (const hostname of ['127.0.0.1', '[::1]']) {
+  api.renderPasskeyOriginBanner({ hostname, port: '7644', pathname: '/surface/repos', search: '?preset=sol', hash: '' });
+  assert.equal(originBanner.hidden, false);
+  const link = originBanner.childNodes.find((n) => n.tagName === 'A');
+  assert.equal(link.href, 'http://localhost:7644/surface/repos?preset=sol');
+}
+for (const hostname of ['localhost', 'studio.example.ts.net']) {
+  api.renderPasskeyOriginBanner({ hostname, port: '7644', pathname: '/surface/repos', search: '', hash: '' });
+  assert.equal(originBanner.hidden, true);
+  assert.equal(originBanner.childNodes.length, 0);
+}
+`)
+}
+
+// The first credentials.get() runs after the prepare request, so a browser may refuse it for want
+// of a fresh gesture. The inline button must call it again inside its own click, on the same challenge.
+func TestReposPagePasskeyConfirmFallback(t *testing.T) {
+	runReposDOM(t, `
+globalThis.location = { hostname: 'localhost', search: '' };
+const posts = [];
+const reply = (body) => ({ ok: true, json: async () => body });
+globalThis.fetch = async (url, opts) => {
+  if (!opts || opts.method !== 'POST') throw new Error('offline');
+  const body = JSON.parse(opts.body);
+  posts.push(body);
+  return body.action === 'prepare'
+    ? reply({ digest: 'ab'.repeat(32), challenge: 'cd'.repeat(32), expires_at: 2000000000 })
+    : reply({ allowance_id: 'al-1', approved_by: 'mark' });
+};
+const gets = [];
+let refuse = true;
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { credentials: { get: (o) => {
+  gets.push(o.publicKey);
+  if (refuse) return Promise.reject(Object.assign(new Error('no gesture'), { name: 'NotAllowedError' }));
+  const b = new Uint8Array([1]).buffer;
+  return Promise.resolve({ id: 'x', rawId: b, type: 'public-key', response: { clientDataJSON: b, authenticatorData: b, signature: b, userHandle: null } });
+} } } });
+const buttons = (n, out = []) => { if (n.tagName === 'BUTTON') out.push(n); for (const c of n.childNodes || []) buttons(c, out); return out; };
+const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+api.renderPresets([{ name: 'sol', repo: 'o/r', agent: 'codex', profile: 'p', grants_count: 1 }],
+  new Map([['p', { project: 'p', state: 'active', probe_status: 'loaded' }]]), new Map(), { rp_id: 'localhost', allow: ['AQ'] });
+const card = byId.get('presets');
+const grant = buttons(card).find((b) => /grant/i.test(b.textContent));
+assert.ok(grant, 'a Grant button renders');
+(async () => {
+  grant.trigger('click');
+  await settle();
+  assert.equal(gets.length, 1);
+  assert.equal(grant.hidden, true);
+  const confirm = buttons(card).find((b) => b.textContent === 'Confirm with Touch ID');
+  assert.ok(confirm, 'NotAllowedError offers the inline confirm');
+
+  confirm.trigger('click');
+  assert.equal(gets.length, 2, 'credentials.get() runs synchronously in the click');
+  await settle();
+  assert.equal(confirm.disabled, false, 'a second refusal can be retried');
+
+  refuse = false;
+  confirm.trigger('click');
+  assert.equal(gets.length, 3);
+  await settle();
+  assert.deepEqual(gets[2].challenge, gets[0].challenge, 'the prepared challenge is reused');
+  assert.deepEqual(posts.map((p) => p.action), ['prepare', 'grant']);
+  assert.equal(posts[1].challenge, 'cd'.repeat(32));
+})().catch((e) => { console.error(e); process.exit(1); });
 `)
 }
 
