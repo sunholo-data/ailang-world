@@ -8831,18 +8831,16 @@
     const wizard = globalThis.WorldSetupWizard;
     if (!wizard) return '';
     const current = wizard.readStartView(storage);
-    const buttons = wizard.START_VIEWS.map(s => { const on = s.value === current; return `<button type="button" data-start-view="${esc(s.value)}" aria-pressed="${on}" style="font:inherit;flex:1 0 30%;min-height:44px;border-radius:var(--r);cursor:pointer;border:1px solid ${on ? 'var(--you)' : 'var(--ctl)'};background:${on ? 'var(--you)' : 'var(--btn)'};color:${on ? 'var(--onYou)' : 'var(--text)'};font-weight:${on ? 700 : 500};font-size:13px">${esc(s.label)}</button>`; }).join('');
-    return `<div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:12.5px;color:var(--sub)">Default start screen</div><div class="look-start" role="group" aria-label="Default start screen">${buttons}</div>
-      <div style="font-size:12px;color:var(--sub)">${esc(wizard.START_NOTE)}</div></div>
-      <div class="look-setup-row"><a class="look-setup" href="/surface#setup">Setup &amp; onboarding →</a></div>`;
+    const options = wizard.START_VIEWS.map(s => `<option value="${esc(s.value)}"${s.value === current ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
+    return `<label class="look-row"><span class="look-label">Start on</span><select class="look-select" data-start-select aria-label="Default start screen">${options}</select></label>
+      <div class="look-div" role="separator"></div>
+      <a class="look-setup" href="/surface#setup"><span>Setup checklist</span><span aria-hidden="true">→</span></a>`;
   }
   function renderLook() {
-    const opt = (key, v, label) => { const on = look[key] === v; return `<button type="button" data-look="${key}:${v}" aria-pressed="${on}" style="font:inherit;flex:1;min-height:44px;border-radius:var(--r);cursor:pointer;border:1px solid ${on ? 'var(--you)' : 'var(--ctl)'};background:${on ? 'var(--you)' : 'var(--btn)'};color:${on ? 'var(--onYou)' : 'var(--text)'};font-weight:${on ? 700 : 500};font-size:13px">${label}</button>`; };
-    $('look').innerHTML = `<div style="font-size:15px;font-weight:700">Settings</div>
-      <div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:12.5px;color:var(--sub)">Theme</div><div style="display:flex;gap:6px">${opt('theme', 'paper', 'Light (Paper)')}${opt('theme', 'night', 'Night')}</div></div>
-      <div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:12.5px;color:var(--sub)">Motion</div><div style="display:flex;gap:6px">${opt('motion', 'full', 'Full')}${opt('motion', 'reduced', 'Reduced')}</div></div>
-      ${startViewHTML()}
-      <div style="display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding-top:12px;font-size:12px;color:var(--sub)">Warm Daylight (Paper) and Night palettes. Your choices stay on this device.</div>`;
+    const opt = (key, v, label) => `<button type="button" data-look="${key}:${v}" aria-pressed="${look[key] === v}">${label}</button>`;
+    $('look').innerHTML = `<div class="look-row"><span class="look-label">Theme</span><div class="look-seg" role="group" aria-label="Theme">${opt('theme', 'paper', 'Light')}${opt('theme', 'night', 'Night')}</div></div>
+      <div class="look-row"><span class="look-label">Motion</span><div class="look-seg" role="group" aria-label="Motion">${opt('motion', 'full', 'Full')}${opt('motion', 'reduced', 'Reduced')}</div></div>
+      ${startViewHTML()}`;
   }
   function toggle(which) {
     const other = which === 'keys' ? 'look' : 'keys';
@@ -9536,14 +9534,20 @@
       openSetupView({keyboard: e.detail === 0});
       return;
     }
-    const choice = e.target.closest('[data-start-view]');
-    if (!choice) return;
-    if (!globalThis.WorldSetupWizard.writeStartView(storage, choice.dataset.startView)) { say('This browser does not keep the choice'); return; }
+    const b = e.target.closest('[data-look]');
+    if (!b) return;
+    const [k, v] = b.dataset.look.split(':');
+    look[k] = v;
+    saveLook();
+    applyLook();
     renderLook();
-    setupWizard?.syncStart();
-    $('look').querySelector(`[data-start-view="${choice.dataset.startView}"]`)?.focus({ preventScroll: true });
   });
-  $('look').addEventListener('click', e => { const b = e.target.closest('[data-look]'); if (!b) return; const [k, v] = b.dataset.look.split(':'); look[k] = v; saveLook(); applyLook(); renderLook(); });
+  $('look').addEventListener('change', e => {
+    const sel = e.target.closest('[data-start-select]');
+    if (!sel) return;
+    if (!globalThis.WorldSetupWizard.writeStartView(storage, sel.value)) { say('This browser does not keep the choice'); return; }
+    setupWizard?.syncStart();
+  });
   $('addr').addEventListener('keydown', e => {
     e.stopPropagation();
     if (e.key === 'Enter') { go(e.target.value); $('root').focus({ preventScroll: true }); }

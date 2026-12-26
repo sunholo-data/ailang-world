@@ -207,7 +207,16 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--you); outli
 /* Popovers + tooltip */
 .pop { position: absolute; right: 16px; top: 10px; z-index: 90; box-sizing: border-box; padding: 16px 18px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-md); }
 #keys { width: 400px; }
-#look { width: 400px; display: flex; flex-direction: column; gap: 14px; }
+#look { width: 276px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.look-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
+.look-label { font-size: 13px; color: var(--sub); font-weight: 500; }
+.look-seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 2px; border-radius: var(--r-sm); background: var(--hSegBg); border: 1px solid var(--line); }
+.look-seg button { font: inherit; font-size: 12.5px; font-weight: 500; min-width: 66px; height: 26px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; color: var(--hSegText); cursor: pointer; transition: background 120ms, color 120ms; }
+.look-seg button:hover { color: var(--text); }
+.look-seg button[aria-pressed="true"] { background: var(--hSegActive); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.look-select { font: inherit; font-size: 12.5px; font-weight: 500; height: 30px; min-width: 136px; padding: 0 8px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--hSegBg); color: var(--text); cursor: pointer; }
+.look-select:hover { border-color: var(--ctl); }
+.look-div { height: 1px; background: var(--line); margin: 4px -12px; }
 .kgrid { display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(0, 1fr); gap: 5px 12px; font-size: 13px; color: var(--sub); align-items: center; }
 .tip { position: absolute; z-index: 95; box-sizing: border-box; max-width: min(360px, calc(100vw - 16px)); max-height: calc(100% - 16px); overflow: hidden; overflow-wrap: anywhere; line-height: 1.45; padding: 10px 12px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-md); font-size: 12px; color: var(--text); pointer-events: none; }
 .tip .th { font-weight: 700; margin-bottom: 4px; display: flex; gap: 8px; align-items: center; }

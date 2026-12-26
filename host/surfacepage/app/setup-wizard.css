@@ -44,9 +44,7 @@
 .setup-start-words { display: flex; flex-direction: column; font-size: 13px; }
 .setup-start-words > span { color: var(--sub); font-size: 12.5px; }
 
-.look-start { display: flex; flex-wrap: wrap; gap: 6px; }
-.look-setup-row { border-top: 1px solid var(--line); padding-top: 10px; }
-.look-setup { display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px; border: 1px solid var(--ctl); border-radius: var(--r); background: var(--btn); color: var(--text); font-size: 13px; font-weight: 600; text-decoration: none; }
+.look-setup { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 8px; margin: 0 -4px; border-radius: var(--r-sm); color: var(--text); font-size: 13px; font-weight: 500; text-decoration: none; }
 .look-setup:hover { background: var(--sel); }
 .look-setup:focus-visible { outline: 2px solid var(--you); outline-offset: 2px; }
 @media (max-width: 700px) {
