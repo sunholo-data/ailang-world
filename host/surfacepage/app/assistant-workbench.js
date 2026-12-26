@@ -105,15 +105,24 @@
     };
   }
 
-  // The part of an unfinished reply worth showing: its A2UI card source is hidden, and so is a
-  // fence that may still turn into one. The cards arrive with the finished reply.
-  const A2UI_FENCE = '```world-a2ui';
+  // The part of an unfinished reply worth showing: its A2UI card and action proposal
+  // sources are hidden, and so is a fence that may still turn into one. Cards arrive with
+  // the finished reply after AILANG policy validation.
+  const HIDDEN_FENCES = ['```world-a2ui', '```world-action'];
   function visibleStreamText(raw) {
-    const text = String(raw || '').replace(/```world-a2ui[\s\S]*?\n```/g, '');
-    const open = text.indexOf(A2UI_FENCE);
-    if (open >= 0) return text.slice(0, open);
-    for (let n = A2UI_FENCE.length - 1; n > 3; n--) {
-      if (text.endsWith(A2UI_FENCE.slice(0, n))) return text.slice(0, -n);
+    let text = String(raw || '')
+      .replace(/```world-a2ui[\s\S]*?\n```/g, '')
+      .replace(/```world-action[\s\S]*?\n```/g, '');
+    let cut = -1;
+    for (const fence of HIDDEN_FENCES) {
+      const open = text.indexOf(fence);
+      if (open >= 0 && (cut < 0 || open < cut)) cut = open;
+    }
+    if (cut >= 0) return text.slice(0, cut);
+    for (const fence of HIDDEN_FENCES) {
+      for (let n = fence.length - 1; n > 3; n--) {
+        if (text.endsWith(fence.slice(0, n))) return text.slice(0, -n);
+      }
     }
     return text;
   }

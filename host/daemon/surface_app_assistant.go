@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sunholo-data/ailang-world/host/assistantail"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/toolprobe"
@@ -802,6 +803,147 @@ func extractAssistantA2UICards(markdown string) (string, []AssistantA2UICard) {
 		cleaned = strings.ReplaceAll(cleaned, "\n\n\n", "\n\n")
 	}
 	return cleaned, cards
+}
+
+func parseAssistantActionBlock(raw string) []json.RawMessage {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	var arr []json.RawMessage
+	if err := json.Unmarshal([]byte(trimmed), &arr); err == nil {
+		out := make([]json.RawMessage, 0, min(len(arr), 4))
+		for _, item := range arr {
+			if len(out) >= 4 {
+				break
+			}
+			t := bytes.TrimSpace(item)
+			if len(t) > 0 && t[0] == '{' {
+				out = append(out, t)
+			}
+		}
+		return out
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &obj); err == nil && obj != nil {
+		return []json.RawMessage{[]byte(trimmed)}
+	}
+	return nil
+}
+
+// extractAssistantActionProposals parses any ```world-action ... ``` fenced JSON
+// blocks emitted by the AI and strips the raw fence from prose markdown.
+// Every proposal is validated by the live-executed AILANG module host/assistantail/policy.ail.
+func extractAssistantActionProposals(markdown string) (string, []json.RawMessage) {
+	lines := strings.Split(strings.ReplaceAll(markdown, "\r\n", "\n"), "\n")
+	var kept []string
+	var proposals []json.RawMessage
+
+	inBlock := false
+	var buf []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !inBlock {
+			if strings.HasPrefix(strings.ToLower(trimmed), "```world-action") {
+				inBlock = true
+				buf = buf[:0]
+				continue
+			}
+			kept = append(kept, line)
+		} else {
+			if trimmed == "```" {
+				inBlock = false
+				for _, p := range parseAssistantActionBlock(strings.Join(buf, "\n")) {
+					if len(proposals) < 4 {
+						proposals = append(proposals, p)
+					}
+				}
+				continue
+			}
+			buf = append(buf, line)
+		}
+	}
+	if inBlock {
+		kept = append(kept, "```world-action")
+		kept = append(kept, buf...)
+	}
+
+	cleaned := strings.TrimSpace(strings.Join(kept, "\n"))
+	for strings.Contains(cleaned, "\n\n\n") {
+		cleaned = strings.ReplaceAll(cleaned, "\n\n\n", "\n\n")
+	}
+	return cleaned, proposals
+}
+
+func (d *Daemon) resolveAssistantAilangBin() string {
+	for _, cand := range []string{strings.TrimSpace(d.cfg.AilangBin), strings.TrimSpace(d.cfg.ToolAilangBin)} {
+		if cand != "" {
+			if _, err := os.Stat(cand); err == nil {
+				return cand
+			}
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		for _, rel := range []string{
+			filepath.Join(".pinned-ailang", "v1.6.3", "ailang"),
+			filepath.Join(".pinned-ailang", "ailang"),
+		} {
+			p := filepath.Join(home, rel)
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+func (d *Daemon) evaluateAssistantActionProposals(ctx context.Context, env assistantail.Envelope) (assistantail.Result, error) {
+	if d.assistantPolicyRunner != nil {
+		return d.assistantPolicyRunner(ctx, env)
+	}
+	bin := d.resolveAssistantAilangBin()
+	if bin == "" {
+		return assistantail.Result{}, errors.New("no pinned ailang binary available to evaluate assistant actions")
+	}
+	return assistantail.EvaluateProposals(ctx, bin, env)
+}
+
+func mergeValidatedAssistantActions(validated []assistantail.ValidatedAction, existing []AssistantAction) []AssistantAction {
+	out := make([]AssistantAction, 0, len(validated)+len(existing))
+	seen := make(map[string]struct{}, len(validated)+len(existing))
+	keyOf := func(a AssistantAction) string {
+		return a.Kind + "|" + a.Preset + "|" + a.ScheduleID + "|" + a.Command + "|" + a.Arg + "|" + a.URL + "|" + a.Hash
+	}
+	for _, va := range validated {
+		a := AssistantAction{
+			Kind:        va.Kind,
+			Label:       va.Label,
+			Description: va.Description,
+			HowTo:       va.HowTo,
+			Preset:      va.Preset,
+			Task:        va.Task,
+			ScheduleID:  va.ScheduleID,
+			Command:     va.Command,
+			Arg:         va.Arg,
+			URL:         va.URL,
+			Hash:        va.Hash,
+		}
+		k := keyOf(a)
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		seen[k] = struct{}{}
+		out = append(out, a)
+	}
+	for _, a := range existing {
+		k := keyOf(a)
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		seen[k] = struct{}{}
+		out = append(out, a)
+	}
+	return out
 }
 
 func formatAssistantViewContextSummary(vc *assistantViewContext) string {
@@ -1782,7 +1924,7 @@ func orDash(s string) string {
 	return s
 }
 
-func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, cliResults []AssistantCLIResult, hasScreenshot bool) string {
+func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, cliResults []AssistantCLIResult, hasScreenshot bool, activeAppCtx string) string {
 	snapJSON, _ := json.Marshal(snap)
 	var b strings.Builder
 	b.WriteString("You are the AILANG World OS Assistant embedded in /surface and /surface/repos.\n")
@@ -1790,7 +1932,13 @@ func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapsh
 	b.WriteString("Never invent episodes, schedules, PRs, presets, or errors that are not in the snapshot.\n")
 	b.WriteString("Never claim you executed mutations yourself — the Surface UI renders clickable Action Cards below your reply.\n")
 	b.WriteString("When guiding the operator through UI steps, include concise \"How to do this yourself\" paths (e.g. `Top Bar → Repos → Filter \"world\" → Grant standing allowance`) matching the Action Card `how_to` / `ui_target` guidance.\n")
-	b.WriteString("Optional structured A2UI cards: when metrics, checklists, or comparison tables make an answer clearer than prose, you MAY emit a fenced ```world-a2ui JSON block matching `{\"title\":\"...\",\"subtitle\":\"...\",\"badge\":\"...\",\"kpis\":[{\"label\":\"...\",\"value\":\"...\",\"tone\":\"ok|warn|error|neutral\"}],\"checklist\":[{\"label\":\"...\",\"status\":\"done|pending|blocked|warn\",\"detail\":\"...\"}],\"table\":{\"columns\":[\"...\"],\"rows\":[[\"...\"]]}}`. The UI renders it inline as a calm card and strips the raw JSON fence.\n\n")
+	b.WriteString("Optional structured A2UI cards: when metrics, checklists, or comparison tables make an answer clearer than prose, you MAY emit a fenced ```world-a2ui JSON block matching `{\"title\":\"...\",\"subtitle\":\"...\",\"badge\":\"...\",\"kpis\":[{\"label\":\"...\",\"value\":\"...\",\"tone\":\"ok|warn|error|neutral\"}],\"checklist\":[{\"label\":\"...\",\"status\":\"done|pending|blocked|warn\",\"detail\":\"...\"}],\"table\":{\"columns\":[\"...\"],\"rows\":[[\"...\"]]}}`. The UI renders it inline as a calm card and strips the raw JSON fence.\n")
+	b.WriteString("Structured Action Proposals (validated by AILANG policy): whenever the operator wants to make a change, improve/simplify/fix/personalise an app, start an episode, resume or run a schedule, or run a read-only World check, emit a fenced ```world-action JSON block (one object or an array of up to 4 objects). Supported kinds:\n")
+	b.WriteString("- `{\"kind\":\"episode_launch\",\"preset\":\"<installed preset name>\",\"app\":\"<active_app if evolving an app>\",\"label\":\"Short button title\",\"description\":\"What this confined episode will do\",\"task\":\"Concrete, actionable task brief for the confined episode\"}`\n")
+	b.WriteString("- `{\"kind\":\"schedule_resume\",\"schedule_id\":\"<id>\",\"label\":\"Resume <id>\"}` or `schedule_run_now`\n")
+	b.WriteString("- `{\"kind\":\"cli_inspect\",\"command\":\"service_status|session_list|allowance_list|app_list|episode_report|why\",\"arg\":\"...\",\"label\":\"...\"}`\n")
+	b.WriteString("- `{\"kind\":\"open_url\",\"url\":\"/surface/...\",\"label\":\"...\"}` or `{\"kind\":\"open_hash\",\"hash\":\"#...\",\"label\":\"...\"}`\n")
+	b.WriteString("The daemon executes AILANG policy (assistantail/policy.ail) to validate every proposed action against the live snapshot and renders clickable Launch/Action Cards below your reply. Do NOT tell the user to manually copy/paste a brief when you can emit a ```world-action episode_launch block directly.\n\n")
 	b.WriteString("Operator Primer (AILANG World):\n")
 	b.WriteString("- Authority model: Standing allowances are bound to preset SHA-256 + exec profile digest. Stale allowances are renewed via a WebAuthn Passkey ceremony on /surface/repos. Binary `ailang-worldd service upgrade --pause` stays terminal-attended.\n")
 	b.WriteString("- Schedules: Support `auto_merge_on_green_ci`, direct-merge fallback on green CI, circuit breaker pause on repeated failures, and safe `resume` / `run-now` actions via POST /surface/schedules.\n")
@@ -1822,6 +1970,11 @@ func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapsh
 	if vcSummary := formatAssistantViewContextSummary(req.ViewContext); vcSummary != "" {
 		b.WriteString("\nCurrent Operator View Context:\n")
 		b.WriteString(vcSummary)
+		b.WriteString("\n")
+	}
+	if strings.TrimSpace(activeAppCtx) != "" {
+		b.WriteString("\nActive World App Context (source files & recent evolution history):\n")
+		b.WriteString(activeAppCtx)
 		b.WriteString("\n")
 	}
 	if hasScreenshot {
@@ -1991,17 +2144,17 @@ func formatAssistantFallbackError(engine string, err error) string {
 }
 
 func (d *Daemon) runAssistantEngine(ctx context.Context, req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, cliResults []AssistantCLIResult, deterministicMD, screenshotPath string) (replyMD, engineUsed, fallbackNote string) {
-	return d.streamAssistantEngine(ctx, req, snap, actions, cliResults, deterministicMD, screenshotPath, nil)
+	return d.streamAssistantEngine(ctx, req, snap, actions, cliResults, deterministicMD, screenshotPath, "", nil)
 }
 
 // streamAssistantEngine is runAssistantEngine reporting to sink (nil: nobody). Each engine
 // attempt starts with an "engine" or "fallback" status, which voids the deltas before it.
-func (d *Daemon) streamAssistantEngine(ctx context.Context, req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, cliResults []AssistantCLIResult, deterministicMD, screenshotPath string, sink *assistantStreamSink) (replyMD, engineUsed, fallbackNote string) {
+func (d *Daemon) streamAssistantEngine(ctx context.Context, req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, cliResults []AssistantCLIResult, deterministicMD, screenshotPath, activeAppCtx string, sink *assistantStreamSink) (replyMD, engineUsed, fallbackNote string) {
 	if req.Engine == "instant" {
 		sink.delta([]byte(deterministicMD))
 		return deterministicMD, "instant", ""
 	}
-	fullPrompt := buildAssistantLLMPrompt(req, snap, actions, cliResults, screenshotPath != "")
+	fullPrompt := buildAssistantLLMPrompt(req, snap, actions, cliResults, screenshotPath != "", activeAppCtx)
 
 	engines := []string{req.Engine}
 	if req.Engine == "auto" {
@@ -2234,9 +2387,26 @@ func (d *Daemon) executeAssistantRun(ctx context.Context, validated validatedAss
 	}
 
 	deterministicMD, actions, deterministicCards, summary := synthesizeAssistantResponse(validated.Prompt, snap, validated.ViewContext, cliResults)
-	d.enrichAssistantAppEvolution(ctx, validated.Prompt, validated.ViewContext, snap, &deterministicMD, &actions, &deterministicCards)
-	rawReplyMD, engineUsed, fallbackNote := d.streamAssistantEngine(ctx, validated, snap, actions, cliResults, deterministicMD, screenshotPath, sink)
+	if validated.Engine == "instant" {
+		d.enrichAssistantAppEvolution(ctx, validated.Prompt, validated.ViewContext, snap, &deterministicMD, &actions, &deterministicCards)
+	}
+	activeAppCtx := d.formatActiveAppPromptContext(ctx, validated.ViewContext)
+	rawReplyMD, engineUsed, fallbackNote := d.streamAssistantEngine(ctx, validated, snap, actions, cliResults, deterministicMD, screenshotPath, activeAppCtx, sink)
 	replyMD, parsedCards := extractAssistantA2UICards(rawReplyMD)
+	replyMD, rawProposals := extractAssistantActionProposals(replyMD)
+	if len(rawProposals) > 0 {
+		env := d.buildAssistantPolicyEnvelope(rawProposals, snap, validated.ViewContext, validated.Prompt)
+		if policyRes, err := d.evaluateAssistantActionProposals(ctx, env); err == nil && policyRes.OK {
+			if len(policyRes.Actions) > 0 {
+				actions = mergeValidatedAssistantActions(policyRes.Actions, actions)
+			}
+			if policyRes.RecordEvolution && policyRes.EvolutionApp != "" {
+				if evoCard := d.recordAssistantEvolutionFromAILANG(ctx, policyRes.EvolutionApp, validated.Prompt, validated.ViewContext); evoCard != nil {
+					deterministicCards = append([]AssistantA2UICard{*evoCard}, deterministicCards...)
+				}
+			}
+		}
+	}
 	a2uiCards := parsedCards
 	if len(a2uiCards) == 0 && len(deterministicCards) > 0 {
 		a2uiCards = deterministicCards

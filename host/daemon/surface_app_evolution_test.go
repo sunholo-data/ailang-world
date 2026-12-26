@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -146,5 +147,60 @@ func TestSurfaceAppEvolutionPostAndHistory(t *testing.T) {
 	}
 	if !strings.Contains(asstResp.ReplyMarkdown, "Evolving Document Studio") {
 		t.Fatalf("expected Evolving Document Studio section in reply, got %q", asstResp.ReplyMarkdown)
+	}
+
+	// 5. AI-proposed ```world-action``` block validated by live AILANG policy (host/assistantail/policy.ail):
+	// Works for ANY user prompt (no keyword matching!) and rejects disallowed proposals.
+	d.presetsDir = filepath.Join(t.TempDir(), "presets")
+	if err := os.MkdirAll(d.presetsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	presetJSON := `{"name":"ailang-world","repo":"` + repoDir + `","agent":"claude","grants":[{"effect":"Workspace.Read","scope":"worktree","budget":100}]}`
+	if err := os.WriteFile(filepath.Join(d.presetsDir, "ailang-world.json"), []byte(presetJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.assistantRunner = func(_ context.Context, _ string, prompt string) (string, error) {
+		if !strings.Contains(prompt, "host/surfacepage/app/files-workbench.js") {
+			t.Errorf("expected active app source files in LLM prompt without keyword gating")
+		}
+		return "I can launch a calm UI pass on Document Studio.\n\n```world-action\n[\n  {\"kind\":\"episode_launch\",\"preset\":\"ailang-world\",\"app\":\"files\",\"label\":\"Calm Document Studio\",\"task\":\"Reduce toolbar density in Document Studio.\"},\n  {\"kind\":\"shell_exec\",\"command\":\"rm -rf /\"}\n]\n```\n", nil
+	}
+	if d.resolveAssistantAilangBin() != "" {
+		aiBody, _ := json.Marshal(map[string]any{
+			"prompt": "make this feel calmer",
+			"engine": "agy",
+			"view_context": map[string]any{
+				"hash":         "#apps/files",
+				"active_angle": "apps",
+				"active_app":   "files",
+			},
+		})
+		aiReq := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/apps/assistant/run", bytes.NewReader(aiBody))
+		aiReq.Header.Set("Origin", "http://localhost:7644")
+		aiReq.Header.Set("Sec-Fetch-Site", "same-origin")
+		aiReq.Header.Set("Content-Type", "application/json")
+		aiRec := httptest.NewRecorder()
+		d.handleSurfaceAssistantRun(aiRec, aiReq, origins)
+		if aiRec.Code != http.StatusOK {
+			t.Fatalf("AI world-action status=%d body=%s", aiRec.Code, aiRec.Body.String())
+		}
+		var aiResp surfaceAssistantReply
+		if err := json.Unmarshal(aiRec.Body.Bytes(), &aiResp); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(aiResp.ReplyMarkdown, "```world-action") {
+			t.Fatalf("expected raw world-action fence stripped from prose, got %q", aiResp.ReplyMarkdown)
+		}
+		if len(aiResp.Actions) == 0 || aiResp.Actions[0].Kind != "episode_launch" || aiResp.Actions[0].Label != "Calm Document Studio" {
+			t.Fatalf("expected AILANG-validated Calm Document Studio episode_launch action, got %+v", aiResp.Actions)
+		}
+		if !strings.Contains(aiResp.Actions[0].Task, "host/surfacepage/app/files-workbench.js") {
+			t.Fatalf("expected AILANG to enrich episode task with source files, got %q", aiResp.Actions[0].Task)
+		}
+		for _, a := range aiResp.Actions {
+			if a.Kind == "shell_exec" {
+				t.Fatalf("AILANG policy must reject shell_exec, got %+v", aiResp.Actions)
+			}
+		}
 	}
 }

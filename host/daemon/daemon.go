@@ -52,6 +52,7 @@ import (
 	"github.com/sunholo-data/ailang/serveapi/protocol"
 
 	"github.com/sunholo-data/ailang-world/host/archive"
+	"github.com/sunholo-data/ailang-world/host/assistantail"
 	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/capsule"
@@ -460,6 +461,7 @@ type Daemon struct {
 	assistantRunner           func(ctx context.Context, engine, prompt string) (string, error)
 	assistantCLIRunner        func(ctx context.Context, args []string) (string, error)
 	assistantScreenshotRunner func(ctx context.Context, url string, width, height int) ([]byte, error)
+	assistantPolicyRunner     func(ctx context.Context, env assistantail.Envelope) (assistantail.Result, error)
 	earlyEnd                earlyEndState
 	episodeLauncher         func(episodeLaunchExec) error
 	claudeTokenLookup       func() (string, string)

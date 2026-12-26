@@ -174,6 +174,7 @@ ROOTS=(
   "design_docs|."
   ".|world"
   "packages/se-tools|se_tools"
+  "host|assistantail"
 )
 
 # Exact Leg-1 module manifest (identity allowlist, NOT a count). An intentional module
@@ -202,6 +203,7 @@ LEG1_MODULES=(
   design_docs/sketches/worlddapi.ail
   design_docs/sketches/worldkernel.ail
   design_docs/sketches/worldtypes.ail
+  host/assistantail/policy.ail
   packages/se-tools/se_tools/builtins_search.ail
   packages/se-tools/se_tools/check.ail
   packages/se-tools/se_tools/cli.ail
@@ -423,6 +425,10 @@ REQUIRED_VERIFIED = {
         "evolutionBuiltinApp", "evolutionStatusOk", "evolutionTransitionOk",
         "evolutionNoteSizeOk", "evolutionContextSizeOk", "evolutionCommitLimit",
         "evolutionIdLenOk"},
+    "host/assistantail/policy.ail": {
+        "actionKindAllowed", "cliCommandAllowed", "actionTaskBoundsOk",
+        "actionLabelBoundsOk", "actionProposalCap", "safeSurfaceUrl",
+        "safeHashTarget"},
     "design_docs/sketches/filesstudio.ail": {
         "formatMode", "exportTargetOk", "exportNeedsDocparse", "defaultExportExt",
         "contentSizeOk", "runRefShapeOk", "chainDepthOk", "filesActionOk"},
@@ -974,6 +980,36 @@ if passed != required or unexpected or len(tests) != len(required) or result.get
              f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
              f"failed_tests={result.get('failed_tests')}")
 print(f"   ✓ all {len(required)} appevolution sketch named tests pass")
+PY
+
+# ── Leg 2o — the live-executed assistant action policy's named inline tests ─
+echo "── Leg 2o: assistantail/policy named inline tests"
+( cd host && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json assistantail/policy.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on assistantail/policy.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"actionKindAllowed": 9, "cliCommandAllowed": 9, "actionTaskBoundsOk": 5,
+        "actionLabelBoundsOk": 5, "actionProposalCap": 5, "safeSurfaceUrl": 7,
+        "safeHashTarget": 6}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ assistantail/policy test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ assistantail/policy test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} assistantail/policy named tests pass")
 PY
 
 # ── Leg 2 — named inline tests (directory mode, V18/V22) ──────────────────────

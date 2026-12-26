@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sunholo-data/ailang-world/host/assistantail"
 	"github.com/sunholo-data/ailang-world/host/surfacefollow"
 )
 
@@ -486,9 +487,168 @@ func appEvolutionDisplayName(slug string) string {
 	}
 }
 
-// enrichAssistantAppEvolution folds active-app evolution history and 1-click
-// confined improvement episode launching directly into the AI Assistant so the
-// operator never needs a second drawer or extra top-bar buttons.
+// formatActiveAppPromptContext builds read-only active-app context (source files,
+// recent git commits, and attached run refs) so the AI always knows what app the
+// operator is viewing — with zero keyword filtering.
+func (d *Daemon) formatActiveAppPromptContext(ctx context.Context, viewCtx *assistantViewContext) string {
+	if viewCtx == nil {
+		return ""
+	}
+	app := strings.ToLower(strings.TrimSpace(viewCtx.ActiveApp))
+	if app == "" || !appRunNameRe.MatchString(app) {
+		return ""
+	}
+	files := appEvolutionSourceFiles(app)
+	commits := d.appEvolutionGitCommits(ctx, files, 6)
+	var b strings.Builder
+	fmt.Fprintf(&b, "- Active app: %s (`%s`)\n", appEvolutionDisplayName(app), app)
+	fmt.Fprintf(&b, "- Curated source files: %s\n", strings.Join(files, ", "))
+	if len(viewCtx.AppRunRefs) > 0 {
+		fmt.Fprintf(&b, "- Attached app-run refs: %s\n", strings.Join(viewCtx.AppRunRefs, ", "))
+	}
+	if len(commits) > 0 {
+		b.WriteString("- Recent commits:\n")
+		for _, c := range commits {
+			fmt.Fprintf(&b, "  - `%s` %s\n", c.ShortSHA, c.Subject)
+		}
+	}
+	return b.String()
+}
+
+// buildAssistantPolicyEnvelope prepares the JSON envelope evaluated by live
+// AILANG module host/assistantail/policy.ail.
+func (d *Daemon) buildAssistantPolicyEnvelope(
+	proposals []json.RawMessage,
+	snap AssistantSnapshot,
+	viewCtx *assistantViewContext,
+	userPrompt string,
+) assistantail.Envelope {
+	presets := make([]assistantail.PresetSummary, 0, len(snap.Presets))
+	for _, p := range snap.Presets {
+		presets = append(presets, assistantail.PresetSummary{
+			Name:            p.Name,
+			AllowanceActive: p.AllowanceActive,
+		})
+	}
+	schedules := make([]assistantail.ScheduleSummary, 0, len(snap.Schedules))
+	for _, s := range snap.Schedules {
+		schedules = append(schedules, assistantail.ScheduleSummary{
+			ID:     s.ID,
+			Paused: s.Paused,
+		})
+	}
+	env := assistantail.Envelope{
+		Proposals:  proposals,
+		Presets:    presets,
+		Schedules:  schedules,
+		UserPrompt: strings.TrimSpace(userPrompt),
+	}
+	if viewCtx != nil {
+		app := strings.ToLower(strings.TrimSpace(viewCtx.ActiveApp))
+		if app != "" && appRunNameRe.MatchString(app) {
+			env.ActiveApp = app
+			env.AppTitle = appEvolutionDisplayName(app)
+			env.SourceFiles = appEvolutionSourceFiles(app)
+			for _, rawRef := range viewCtx.AppRunRefs {
+				ref := strings.TrimSpace(rawRef)
+				if _, _, _, ok := parseAppRunRef(ref); ok {
+					env.AppRunRefs = append(env.AppRunRefs, ref)
+				}
+			}
+		}
+	}
+	return env
+}
+
+// recordAssistantEvolutionFromAILANG persists an app-evolution note and returns
+// an Evolution A2UI card when live AILANG policy (assistantail/policy.ail) approves
+// an AI-proposed episode_launch targeting the active app.
+func (d *Daemon) recordAssistantEvolutionFromAILANG(
+	ctx context.Context,
+	app, prompt string,
+	viewCtx *assistantViewContext,
+) *AssistantA2UICard {
+	cleanApp := strings.ToLower(strings.TrimSpace(app))
+	if cleanApp == "" || !appRunNameRe.MatchString(cleanApp) {
+		return nil
+	}
+	files := appEvolutionSourceFiles(cleanApp)
+	commits := d.appEvolutionGitCommits(ctx, files, 8)
+	var safeRefs []string
+	var ctxJSON string
+	if viewCtx != nil {
+		for _, rawRef := range viewCtx.AppRunRefs {
+			ref := strings.TrimSpace(rawRef)
+			if _, _, _, ok := parseAppRunRef(ref); ok {
+				safeRefs = append(safeRefs, ref)
+			}
+		}
+		if len(viewCtx.AppState) > 0 {
+			if raw, err := json.MarshalIndent(viewCtx.AppState, "", "  "); err == nil && EvolutionContextSizeOk(len(raw)) {
+				ctxJSON = string(raw)
+			}
+		}
+	}
+	var notes []AppEvolutionNote
+	root := d.appEvolutionRoot()
+	if root != "" {
+		d.appRunsMu.Lock()
+		notes, _ = listAppEvolutionNotesLocked(root, cleanApp, 12)
+		if EvolutionNoteSizeOk(len(strings.TrimSpace(prompt))) {
+			if id, err := newAppEvolutionID(d.approveNow()); err == nil {
+				rec := AppEvolutionNote{
+					Schema:      AppEvolutionNoteSchema,
+					ID:          id,
+					App:         cleanApp,
+					Status:      "noted",
+					Note:        strings.TrimSpace(prompt),
+					CreatedAt:   time.Unix(d.approveNow(), 0).UTC().Format(time.RFC3339),
+					RunRefs:     safeRefs,
+					ContextJSON: ctxJSON,
+				}
+				if writeAppEvolutionNoteAtomic(filepath.Join(root, cleanApp), rec) == nil {
+					notes = append([]AppEvolutionNote{rec}, notes...)
+				}
+			}
+		}
+		d.appRunsMu.Unlock()
+	}
+	appTitle := appEvolutionDisplayName(cleanApp)
+	var rows [][]string
+	for i, c := range commits {
+		if i >= 6 {
+			break
+		}
+		rows = append(rows, []string{c.ShortSHA, "commit", c.Subject})
+	}
+	for i, n := range notes {
+		if i >= 4 {
+			break
+		}
+		rows = append(rows, []string{n.Status, "note", assistantTruncateRunes(n.Note, 84)})
+	}
+	card := AssistantA2UICard{
+		Title:    appTitle + " Evolution",
+		Subtitle: fmt.Sprintf("%d source files · %d commits · %d notes", len(files), len(commits), len(notes)),
+		Badge:    cleanApp,
+		KPIs: []AssistantA2UIKPI{
+			{Label: "Commits", Value: strconv.Itoa(len(commits)), Tone: "ok"},
+			{Label: "Notes", Value: strconv.Itoa(len(notes)), Tone: "neutral"},
+			{Label: "Source files", Value: strconv.Itoa(len(files)), Tone: "neutral"},
+		},
+	}
+	if len(rows) > 0 {
+		card.Table = &AssistantA2UITable{
+			Columns: []string{"Ref", "Kind", "Summary"},
+			Rows:    rows,
+		}
+	}
+	return &card
+}
+
+// enrichAssistantAppEvolution is the deterministic No-LLM ("instant" engine)
+// fallback when no AI engine runs. For all AI engines, the LLM proposes
+// structured ```world-action``` blocks validated live by host/assistantail/policy.ail.
 func (d *Daemon) enrichAssistantAppEvolution(
 	ctx context.Context,
 	prompt string,

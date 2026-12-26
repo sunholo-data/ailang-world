@@ -1,0 +1,386 @@
+module assistantail/policy
+
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, getString, getBool, getArray, getStringArrayOrEmpty)
+import std/string (length as strLength, trim, startsWith, contains)
+import std/list (length as listLength, map, filter, take, foldl)
+import std/io (println)
+
+-- AILANG World Assistant Action Policy (world/assistant-action-policy/v1).
+-- Live-executed by ailang-worldd on every Assistant turn when the AI proposes
+-- structured actions (```world-action``` blocks). Validates every AI proposal
+-- against the live World snapshot, Z3-verified allowlists, and payload bounds
+-- before the Surface renders clickable Action Cards.
+
+export func actionKindAllowed(kind: string) -> bool ! {}
+ensures {
+  result == (
+    kind == "episode_launch"
+    || kind == "schedule_resume"
+    || kind == "schedule_run_now"
+    || kind == "cli_inspect"
+    || kind == "open_url"
+    || kind == "open_hash"
+  )
+}
+tests [
+  ("episode_launch", true),
+  ("schedule_resume", true),
+  ("schedule_run_now", true),
+  ("cli_inspect", true),
+  ("open_url", true),
+  ("open_hash", true),
+  ("shell_exec", false),
+  ("service_upgrade", false),
+  ("", false)
+]
+{
+  kind == "episode_launch"
+    || kind == "schedule_resume"
+    || kind == "schedule_run_now"
+    || kind == "cli_inspect"
+    || kind == "open_url"
+    || kind == "open_hash"
+}
+
+export func cliCommandAllowed(cmd: string) -> bool ! {}
+ensures {
+  result == (
+    cmd == "service_status"
+    || cmd == "session_list"
+    || cmd == "allowance_list"
+    || cmd == "app_list"
+    || cmd == "episode_report"
+    || cmd == "why"
+  )
+}
+tests [
+  ("service_status", true),
+  ("session_list", true),
+  ("allowance_list", true),
+  ("app_list", true),
+  ("episode_report", true),
+  ("why", true),
+  ("service_upgrade", false),
+  ("rm", false),
+  ("", false)
+]
+{
+  cmd == "service_status"
+    || cmd == "session_list"
+    || cmd == "allowance_list"
+    || cmd == "app_list"
+    || cmd == "episode_report"
+    || cmd == "why"
+}
+
+export func actionTaskBoundsOk(n: int) -> bool ! {}
+ensures { result == (n >= 1 && n <= 3500) }
+tests [(0, false), (1, true), (3500, true), (3501, false), (-1, false)]
+{ n >= 1 && n <= 3500 }
+
+export func actionLabelBoundsOk(n: int) -> bool ! {}
+ensures { result == (n >= 1 && n <= 120) }
+tests [(0, false), (1, true), (120, true), (121, false), (-1, false)]
+{ n >= 1 && n <= 120 }
+
+export func actionProposalCap(n: int) -> int ! {}
+ensures { result >= 0 && result <= 4 && (n < 0 || n > 4 || result == n) }
+tests [(-1, 0), (0, 0), (1, 1), (4, 4), (9, 4)]
+{ if n < 0 then 0 else if n > 4 then 4 else n }
+
+export func safeSurfaceUrl(url: string) -> bool ! {}
+ensures {
+  result == (
+    startsWith(url, "/surface")
+    && !(contains(url, ".."))
+    && !(contains(url, "//"))
+    && !(contains(url, "\\"))
+    && !(contains(url, " "))
+    && strLength(url) <= 256
+  )
+}
+tests [
+  ("/surface", true),
+  ("/surface/repos?preset=ailang-world", true),
+  ("/surface#apps/files", true),
+  ("/surface/../v1/commit", false),
+  ("https://evil.example/surface", false),
+  ("/surface//evil", false),
+  ("", false)
+]
+{
+  startsWith(url, "/surface")
+    && !(contains(url, ".."))
+    && !(contains(url, "//"))
+    && !(contains(url, "\\"))
+    && !(contains(url, " "))
+    && strLength(url) <= 256
+}
+
+export func safeHashTarget(hash: string) -> bool ! {}
+ensures {
+  result == (
+    startsWith(hash, "#")
+    && !(contains(hash, " "))
+    && strLength(hash) >= 2
+    && strLength(hash) <= 64
+  )
+}
+tests [
+  ("#apps/files", true),
+  ("#heads", true),
+  ("#", false),
+  ("#bad hash", false),
+  ("apps", false),
+  ("", false)
+]
+{
+  startsWith(hash, "#")
+    && !(contains(hash, " "))
+    && strLength(hash) >= 2
+    && strLength(hash) <= 64
+}
+
+func strOr(j: Json, key: string, fallback: string) -> string ! {} {
+  match getString(j, key) {
+    Some(s) => trim(s),
+    None => fallback
+  }
+}
+
+func boolOr(j: Json, key: string, fallback: bool) -> bool ! {} {
+  match getBool(j, key) {
+    Some(b) => b,
+    None => fallback
+  }
+}
+
+func arrOr(j: Json, key: string) -> list[Json] ! {} {
+  match getArray(j, key) {
+    Some(xs) => xs,
+    None => []
+  }
+}
+
+func findPresetStatus(presets: list[Json], name: string) -> (bool, bool) ! {} {
+  foldl(
+    \acc p. match acc {
+      (true, active) => (true, active),
+      (false, _) =>
+        if strOr(p, "name", "") == name then (true, boolOr(p, "allowance_active", false))
+        else (false, false)
+    },
+    (false, false),
+    presets
+  )
+}
+
+func scheduleExists(schedules: list[Json], id: string) -> bool ! {} {
+  foldl(
+    \found s. if found then true else strOr(s, "id", "") == id,
+    false,
+    schedules
+  )
+}
+
+func joinBullets(items: list[string]) -> string ! {} {
+  foldl(
+    \acc item. if acc == "" then "- ${item}" else "${acc}\n- ${item}",
+    "",
+    items
+  )
+}
+
+func enrichEvolutionTask(baseTask: string, appTitle: string, activeApp: string, sourceFiles: list[string], runRefs: list[string]) -> string ! {} {
+  let filesBullets = joinBullets(sourceFiles);
+  let refsBullets = joinBullets(runRefs);
+  let filesBlock = if listLength(sourceFiles) > 0 then "\n\nTarget app (${appTitle} / ${activeApp}) source files:\n${filesBullets}" else "";
+  let refsBlock = if listLength(runRefs) > 0 then "\n\nAttached app-run evidence:\n${refsBullets}" else "";
+  let combined = "${baseTask}${filesBlock}${refsBlock}";
+  if strLength(combined) <= 3500 then combined else baseTask
+}
+
+func evalOneProposal(
+  p: Json,
+  presets: list[Json],
+  schedules: list[Json],
+  activeApp: string,
+  appTitle: string,
+  sourceFiles: list[string],
+  runRefs: list[string],
+  userPrompt: string
+) -> (bool, Json, bool, string) ! {} {
+  let kind = strOr(p, "kind", "");
+  if !(actionKindAllowed(kind)) then
+    (false, jo([kv("reason", js("disallowed action kind: ${kind}"))]), false, "")
+  else if kind == "episode_launch" then {
+    let preset = strOr(p, "preset", "");
+    let presetStatus = findPresetStatus(presets, preset);
+    let presetFound = match presetStatus { (e, _) => e };
+    let allowanceActive = match presetStatus { (_, a) => a };
+    if !(presetFound) then
+      (false, jo([kv("reason", js("unknown preset: ${preset}"))]), false, "")
+    else {
+      let rawTask = strOr(p, "task", "");
+      let baseTask = if rawTask != "" then rawTask else userPrompt;
+      if !(actionTaskBoundsOk(strLength(baseTask))) then
+        (false, jo([kv("reason", js("episode task out of bounds"))]), false, "")
+      else {
+        let propApp = strOr(p, "app", "");
+        let targetsActiveApp = activeApp != "" && (propApp == activeApp || propApp == "");
+        let finalTask = if targetsActiveApp then
+          enrichEvolutionTask(baseTask, appTitle, activeApp, sourceFiles, runRefs)
+        else baseTask;
+        let rawLabel = strOr(p, "label", "");
+        let label = if actionLabelBoundsOk(strLength(rawLabel)) then rawLabel
+          else if targetsActiveApp && appTitle != "" then "Evolve ${appTitle} (${preset})"
+          else "Launch ${preset}";
+        let rawDesc = strOr(p, "description", "");
+        let statusTag = if allowanceActive then "Active standing allowance" else "Standing allowance or Touch ID required";
+        let desc = if rawDesc != "" then "${rawDesc} · ${statusTag}" else "Confined ${preset} episode · ${statusTag}";
+        let howTo = strOr(p, "how_to", "Click Launch to start this confined episode");
+        let card = jo([
+          kv("kind", js("episode_launch")),
+          kv("label", js(label)),
+          kv("description", js(desc)),
+          kv("how_to", js(howTo)),
+          kv("preset", js(preset)),
+          kv("task", js(finalTask))
+        ]);
+        (true, card, targetsActiveApp, if targetsActiveApp then activeApp else "")
+      }
+    }
+  } else if kind == "schedule_resume" || kind == "schedule_run_now" then {
+    let sid = strOr(p, "schedule_id", "");
+    if !(scheduleExists(schedules, sid)) then
+      (false, jo([kv("reason", js("unknown schedule_id: ${sid}"))]), false, "")
+    else {
+      let rawLabel = strOr(p, "label", "");
+      let fallback = if kind == "schedule_resume" then "Resume ${sid}" else "Run ${sid} now";
+      let label = if actionLabelBoundsOk(strLength(rawLabel)) then rawLabel else fallback;
+      let desc = strOr(p, "description", "Schedule ${sid}");
+      let howTo = strOr(p, "how_to", "Top Bar → Repos → Schedules");
+      let card = jo([
+        kv("kind", js(kind)),
+        kv("label", js(label)),
+        kv("description", js(desc)),
+        kv("how_to", js(howTo)),
+        kv("schedule_id", js(sid))
+      ]);
+      (true, card, false, "")
+    }
+  } else if kind == "cli_inspect" then {
+    let cmd = strOr(p, "command", "");
+    if !(cliCommandAllowed(cmd)) then
+      (false, jo([kv("reason", js("disallowed cli command: ${cmd}"))]), false, "")
+    else {
+      let arg = strOr(p, "arg", "");
+      let rawLabel = strOr(p, "label", "");
+      let label = if actionLabelBoundsOk(strLength(rawLabel)) then rawLabel else "Run ${cmd}";
+      let desc = strOr(p, "description", "Read-only World CLI check");
+      let card = jo([
+        kv("kind", js("cli_inspect")),
+        kv("label", js(label)),
+        kv("description", js(desc)),
+        kv("command", js(cmd)),
+        kv("arg", js(arg))
+      ]);
+      (true, card, false, "")
+    }
+  } else if kind == "open_url" then {
+    let url = strOr(p, "url", "");
+    if !(safeSurfaceUrl(url)) then
+      (false, jo([kv("reason", js("unsafe surface url: ${url}"))]), false, "")
+    else {
+      let rawLabel = strOr(p, "label", "");
+      let label = if actionLabelBoundsOk(strLength(rawLabel)) then rawLabel else "Open ${url}";
+      let desc = strOr(p, "description", "Open Surface route");
+      let card = jo([
+        kv("kind", js("open_url")),
+        kv("label", js(label)),
+        kv("description", js(desc)),
+        kv("url", js(url))
+      ]);
+      (true, card, false, "")
+    }
+  } else {
+    let hash = strOr(p, "hash", "");
+    if !(safeHashTarget(hash)) then
+      (false, jo([kv("reason", js("unsafe hash target: ${hash}"))]), false, "")
+    else {
+      let rawLabel = strOr(p, "label", "");
+      let label = if actionLabelBoundsOk(strLength(rawLabel)) then rawLabel else "Jump to ${hash}";
+      let desc = strOr(p, "description", "Navigate to ${hash}");
+      let card = jo([
+        kv("kind", js("open_hash")),
+        kv("label", js(label)),
+        kv("description", js(desc)),
+        kv("hash", js(hash))
+      ]);
+      (true, card, false, "")
+    }
+  }
+}
+
+export func evaluateEnvelope(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(err) => encode(jo([
+      kv("ok", jb(false)),
+      kv("error", js(err)),
+      kv("actions", ja([])),
+      kv("record_evolution", jb(false)),
+      kv("evolution_app", js("")),
+      kv("rejected", ja([]))
+    ])),
+    Ok(env) => {
+      let proposals = arrOr(env, "proposals");
+      let cap = actionProposalCap(listLength(proposals));
+      let bounded = take(cap, proposals);
+      let presets = arrOr(env, "presets");
+      let schedules = arrOr(env, "schedules");
+      let activeApp = strOr(env, "active_app", "");
+      let appTitle = strOr(env, "app_title", activeApp);
+      let sourceFiles = getStringArrayOrEmpty(env, "source_files");
+      let runRefs = getStringArrayOrEmpty(env, "app_run_refs");
+      let userPrompt = strOr(env, "user_prompt", "");
+
+      let results = map(
+        \p. evalOneProposal(p, presets, schedules, activeApp, appTitle, sourceFiles, runRefs, userPrompt),
+        bounded
+      );
+      let accepted = map(
+        \r. match r { (_, card, _, _) => card },
+        filter(\r. match r { (ok, _, _, _) => ok }, results)
+      );
+      let rejected = map(
+        \r. match r { (_, errObj, _, _) => errObj },
+        filter(\r. match r { (ok, _, _, _) => !(ok) }, results)
+      );
+      let evoState = foldl(
+        \acc r. match acc {
+          (true, appName) => (true, appName),
+          (false, _) => match r {
+            (true, _, true, eApp) => (true, eApp),
+            _ => (false, "")
+          }
+        },
+        (false, ""),
+        results
+      );
+      let recEvo = match evoState { (b, _) => b };
+      let evoApp = match evoState { (_, a) => a };
+
+      encode(jo([
+        kv("ok", jb(true)),
+        kv("actions", ja(accepted)),
+        kv("record_evolution", jb(recEvo)),
+        kv("evolution_app", js(evoApp)),
+        kv("rejected", ja(rejected))
+      ]))
+    }
+  }
+}
+
+export func main(raw: string) -> () ! {IO} {
+  println(evaluateEnvelope(raw))
+}
