@@ -1,0 +1,329 @@
+module browser/app
+
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getObject)
+import std/string (length as strLength, trim, toLower, startsWith, contains)
+import std/io (println)
+
+-- Confined Browser (apps/browser/app.ail) — Live-executed AILANG World App.
+-- Pure URL scheme validation, read-only browser tool allowlist, viewport
+-- clamping, planning/chaining decisions, and A2UI page-inspection card
+-- generation executed directly by ailang-worldd via host/worldappail under
+-- --caps IO (zero FS/Net/Env capabilities).
+
+export func browserActionAllowed(action: string) -> bool ! {}
+ensures {
+  result == (action == "describe" || action == "browse_plan" || action == "capture_card")
+}
+tests [
+  ("describe", true),
+  ("browse_plan", true),
+  ("capture_card", true),
+  ("exec", false),
+  ("click", false),
+  ("", false)
+]
+{
+  action == "describe" || action == "browse_plan" || action == "capture_card"
+}
+
+export func browserToolAllowed(tool: string) -> bool ! {}
+ensures {
+  result == (
+    tool == "browser_navigate"
+    || tool == "browser_snapshot"
+    || tool == "browser_take_screenshot"
+    || tool == "browser_console_messages"
+  )
+}
+tests [
+  ("browser_navigate", true),
+  ("browser_snapshot", true),
+  ("browser_take_screenshot", true),
+  ("browser_console_messages", true),
+  ("browser_evaluate", false),
+  ("browser_type", false),
+  ("", false)
+]
+{
+  tool == "browser_navigate"
+    || tool == "browser_snapshot"
+    || tool == "browser_take_screenshot"
+    || tool == "browser_console_messages"
+}
+
+export func browserUrlSchemeOk(url: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(url) > 8
+    && strLength(url) <= 2048
+    && (
+      startsWith(url, "https://")
+      || url == "http://127.0.0.1"
+      || startsWith(url, "http://127.0.0.1/")
+      || startsWith(url, "http://127.0.0.1:")
+      || url == "http://localhost"
+      || startsWith(url, "http://localhost/")
+      || startsWith(url, "http://localhost:")
+    )
+    && !(startsWith(url, "file://"))
+    && !(startsWith(url, "javascript:"))
+    && !(startsWith(url, "data:"))
+    && !(startsWith(url, "chrome://"))
+    && !(contains(url, "169.254.169.254"))
+    && !(contains(url, "metadata.google.internal"))
+    && !(contains(url, " "))
+    && !(contains(url, "\\"))
+    && !(contains(url, "@"))
+  )
+}
+tests [
+  ("https://example.com", true),
+  ("https://docs.example.com/guide?v=1", true),
+  ("http://127.0.0.1", true),
+  ("http://127.0.0.1:7644/surface", true),
+  ("http://localhost:3000/app", true),
+  ("http://example.com", false),
+  ("http://localhost.evil.com/", false),
+  ("file:///etc/passwd", false),
+  ("javascript:alert(1)", false),
+  ("data:text/html,<h1>hi</h1>", false),
+  ("chrome://settings", false),
+  ("https://169.254.169.254/latest/meta-data/", false),
+  ("https://metadata.google.internal/computeMetadata/v1/", false),
+  ("https://example.com/has space", false),
+  ("https://user:pass@example.com/", false),
+  ("https://", false),
+  ("", false)
+]
+{
+  strLength(url) > 8
+    && strLength(url) <= 2048
+    && (
+      startsWith(url, "https://")
+      || url == "http://127.0.0.1"
+      || startsWith(url, "http://127.0.0.1/")
+      || startsWith(url, "http://127.0.0.1:")
+      || url == "http://localhost"
+      || startsWith(url, "http://localhost/")
+      || startsWith(url, "http://localhost:")
+    )
+    && !(startsWith(url, "file://"))
+    && !(startsWith(url, "javascript:"))
+    && !(startsWith(url, "data:"))
+    && !(startsWith(url, "chrome://"))
+    && !(contains(url, "169.254.169.254"))
+    && !(contains(url, "metadata.google.internal"))
+    && !(contains(url, " "))
+    && !(contains(url, "\\"))
+    && !(contains(url, "@"))
+}
+
+export func browserViewportWClamp(w: int) -> int ! {}
+ensures {
+  result >= 320 && result <= 1920
+    && (w > 0 || result == 1280)
+    && (w <= 0 || w >= 320 || result == 320)
+    && (w <= 1920 || result == 1920)
+    && (w < 320 || w > 1920 || result == w)
+}
+tests [
+  (-10, 1280),
+  (0, 1280),
+  (100, 320),
+  (320, 320),
+  (1280, 1280),
+  (1920, 1920),
+  (3840, 1920)
+]
+{
+  if w <= 0 then 1280
+  else if w < 320 then 320
+  else if w > 1920 then 1920
+  else w
+}
+
+export func browserViewportHClamp(h: int) -> int ! {}
+ensures {
+  result >= 240 && result <= 1200
+    && (h > 0 || result == 800)
+    && (h <= 0 || h >= 240 || result == 240)
+    && (h <= 1200 || result == 1200)
+    && (h < 240 || h > 1200 || result == h)
+}
+tests [
+  (-10, 800),
+  (0, 800),
+  (100, 240),
+  (240, 240),
+  (800, 800),
+  (1200, 1200),
+  (2400, 1200)
+]
+{
+  if h <= 0 then 800
+  else if h < 240 then 240
+  else if h > 1200 then 1200
+  else h
+}
+
+func strOr(j: Json, key: string, fallback: string) -> string ! {} {
+  match getString(j, key) {
+    Some(s) => trim(s),
+    None => fallback
+  }
+}
+
+func intOr(j: Json, key: string, fallback: int) -> int ! {} {
+  match getInt(j, key) {
+    Some(n) => n,
+    None => fallback
+  }
+}
+
+func toolLabel(tool: string) -> string ! {} {
+  if tool == "browser_navigate" then "Navigate"
+  else if tool == "browser_snapshot" then "Accessibility Snapshot"
+  else if tool == "browser_take_screenshot" then "Screenshot"
+  else if tool == "browser_console_messages" then "Console Messages"
+  else tool
+}
+
+func handleDescribe() -> Json ! {} {
+  let card = jo([
+    kv("title", js("Confined Browser (AILANG)")),
+    kv("subtitle", js("Session-scoped Playwright MCP behind explicit domain allowlists and isolated headless profiles")),
+    kv("badge", js("browser/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Allowed tools")), kv("value", js("4 (read)")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Default viewport")), kv("value", js("1280×800")), kv("tone", js("neutral"))]),
+      jo([kv("label", js("Isolation")), kv("value", js("Ephemeral")), kv("tone", js("ok"))])
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("browser")),
+    kv("action", js("describe")),
+    kv("plan", jo([
+      kv("runtime", js("ailang")),
+      kv("module", js("browser/app")),
+      kv("connector", js("browser")),
+      kv("grant_scope", js("connector:browser:read")),
+      kv("session_scoped", jb(true)),
+      kv("mode", js("read"))
+    ])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("Confined Browser validates URL schemes, read-only tool allowlists, viewport bounds, and page-inspection cards live in `apps/browser/app.ail`."))
+  ])
+}
+
+func handleBrowsePlan(params: Json) -> Json ! {} {
+  let rawUrl = strOr(params, "url", "");
+  let urlLow = toLower(rawUrl);
+  let tool = strOr(params, "tool", "browser_snapshot");
+  let vw = browserViewportWClamp(intOr(params, "viewport_w", 0));
+  let vh = browserViewportHClamp(intOr(params, "viewport_h", 0));
+  if !(browserUrlSchemeOk(urlLow)) then
+    jo([kv("ok", jb(false)), kv("error", js("disallowed browser url: ${rawUrl}"))])
+  else if !(browserToolAllowed(tool)) then
+    jo([kv("ok", jb(false)), kv("error", js("unsupported browser tool: ${tool}"))])
+  else {
+    let lbl = toolLabel(tool);
+    let outFile = if tool == "browser_take_screenshot" then "out/browser/screenshot.png" else "";
+    let chainObj = if outFile != "" then
+      jo([kv("next_app", js("browser")), kv("mode", js(tool)), kv("filename", js(outFile))])
+    else
+      jo([kv("next_app", js("browser")), kv("mode", js(tool))]);
+    let card = jo([
+      kv("title", js("Browse Plan · ${lbl}")),
+      kv("subtitle", js("${rawUrl}")),
+      kv("badge", js("browser/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Tool")), kv("value", js(tool)), kv("tone", js("ok"))]),
+        jo([kv("label", js("Viewport")), kv("value", js("${show(vw)}×${show(vh)}")), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Profile")), kv("value", js("Isolated")), kv("tone", js("ok"))])
+      ])),
+      kv("checklist", ja([
+        jo([kv("label", js("URL scheme & SSRF check")), kv("status", js("done")), kv("detail", js("Verified https:// or loopback http://"))]),
+        jo([kv("label", js("Read-only tool allowlist")), kv("status", js("done")), kv("detail", js("Permitted tool: ${tool}"))]),
+        jo([kv("label", js("Host domain allowlist")), kv("status", js("pending")), kv("detail", js("Enforced by host/connector before launch"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("browser")),
+      kv("action", js("browse_plan")),
+      kv("plan", jo([
+        kv("url", js(rawUrl)),
+        kv("tool", js(tool)),
+        kv("tool_label", js(lbl)),
+        kv("connector", js("browser")),
+        kv("grant_scope", js("connector:browser:read")),
+        kv("mode", js("read")),
+        kv("session_scoped", jb(true)),
+        kv("isolated_profile", jb(true)),
+        kv("viewport_w", jint(vw)),
+        kv("viewport_h", jint(vh))
+      ])),
+      kv("chain", chainObj),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Planned read-only **${lbl}** (`${tool}`) on `${rawUrl}` at ${show(vw)}×${show(vh)} in an isolated Playwright session."))
+    ])
+  }
+}
+
+func handleCaptureCard(params: Json) -> Json ! {} {
+  let rawTitle = strOr(params, "title", "Untitled Page");
+  let pageTitle = if rawTitle == "" then "Untitled Page" else rawTitle;
+  let rawUrl = strOr(params, "url", "");
+  let urlLow = toLower(rawUrl);
+  let rawCount = intOr(params, "console_count", 0);
+  let consoleCount = if rawCount < 0 then 0 else rawCount;
+  if !(browserUrlSchemeOk(urlLow)) then
+    jo([kv("ok", jb(false)), kv("error", js("disallowed browser url: ${rawUrl}"))])
+  else {
+    let consoleTone = if consoleCount == 0 then "ok" else "warn";
+    let statusLabel = if consoleCount == 0 then "clean" else "console_messages";
+    let card = jo([
+      kv("title", js("Page Inspection · ${pageTitle}")),
+      kv("subtitle", js("${rawUrl}")),
+      kv("badge", js("browser/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Page")), kv("value", js(pageTitle)), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Console")), kv("value", js("${show(consoleCount)}")), kv("tone", js(consoleTone))]),
+        jo([kv("label", js("Profile")), kv("value", js("Isolated")), kv("tone", js("ok"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("browser")),
+      kv("action", js("capture_card")),
+      kv("plan", jo([
+        kv("title", js(pageTitle)),
+        kv("url", js(rawUrl)),
+        kv("console_count", jint(consoleCount)),
+        kv("status", js(statusLabel))
+      ])),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Inspected **${pageTitle}** (`${rawUrl}`) · ${show(consoleCount)} console message(s)."))
+    ])
+  }
+}
+
+export func runApp(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(e) => encode(jo([kv("ok", jb(false)), kv("error", js(e))])),
+    Ok(req) => {
+      let action = strOr(req, "action", "describe");
+      let params = match getObject(req, "params") { Some(o) => o, None => jo([]) };
+      if !(browserActionAllowed(action)) then
+        encode(jo([kv("ok", jb(false)), kv("error", js("unsupported browser app action: ${action}"))]))
+      else if action == "describe" then encode(handleDescribe())
+      else if action == "browse_plan" then encode(handleBrowsePlan(params))
+      else encode(handleCaptureCard(params))
+    }
+  }
+}
+
+export func main(raw: string) -> () ! {IO} {
+  println(runApp(raw))
+}

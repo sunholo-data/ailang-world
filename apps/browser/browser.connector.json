@@ -1,0 +1,37 @@
+{
+  "schema": "world/connector/v1",
+  "name": "browser",
+  "transport": "stdio",
+  "session_scoped": true,
+  "allowed_domains": [
+    "localhost",
+    "127.0.0.1"
+  ],
+  "command": [
+    "/usr/bin/env",
+    "npx",
+    "-y",
+    "@playwright/mcp@latest",
+    "--headless",
+    "--isolated"
+  ],
+  "timeout_ms": 30000,
+  "tools": {
+    "browser_navigate": {
+      "mode": "read",
+      "description": "Navigate the isolated headless browser to an allowlisted URL (requires Mcp.Call=connector:browser:read)."
+    },
+    "browser_snapshot": {
+      "mode": "read",
+      "description": "Capture the accessibility tree snapshot of the current isolated browser page."
+    },
+    "browser_take_screenshot": {
+      "mode": "read",
+      "description": "Capture a screenshot of the current isolated browser page."
+    },
+    "browser_console_messages": {
+      "mode": "read",
+      "description": "Read console log and error messages emitted by the current isolated browser page."
+    }
+  }
+}

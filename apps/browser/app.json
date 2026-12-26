@@ -1,0 +1,43 @@
+{
+  "schema": "world/app/v1",
+  "name": "browser",
+  "title": "Confined Browser",
+  "summary": "Read-only confined headless browser via Playwright MCP with isolated profiles, explicit domain allowlists, and session-scoped transport (grant Mcp.Call=connector:browser:read).",
+  "preset": {
+    "agent": "agy",
+    "launch": {
+      "mode": "headless",
+      "deadline_s": 900
+    },
+    "ttl_s": 3600,
+    "grants": [
+      {
+        "effect": "Workspace.Read",
+        "scope": "worktree",
+        "budget": 200
+      },
+      {
+        "effect": "Workspace.Write",
+        "scope": "worktree",
+        "budget": 50
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "kind": "file",
+      "glob": "out/**/*.png"
+    },
+    {
+      "kind": "file",
+      "glob": "out/**/*.md"
+    }
+  ],
+  "views": [
+    "card",
+    "media",
+    "list",
+    "checklist",
+    "output-link"
+  ]
+}

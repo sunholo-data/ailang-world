@@ -91,6 +91,7 @@ type Gateway struct {
 	docparseBridge DocparseBridge
 	docparseCache  *docparseCache
 	httpTransport  http.RoundTripper
+	stdioSessions  *stdioSessionPool
 }
 
 // NewGateway constructs a Gateway from pinned connector configs and grants.
@@ -116,7 +117,29 @@ func NewGateway(configs []*Config, grants []Grant) (*Gateway, error) {
 		connectors:    conns,
 		budgets:       budgets,
 		docparseCache: newDocparseCache(maxDocparseCacheEntries),
+		stdioSessions: newStdioSessionPool(),
 	}, nil
+}
+
+// Close shuts down any warm session-scoped stdio MCP child processes owned by
+// this Gateway, cleanly closing stdin and reaping every child process.
+func (g *Gateway) Close() error {
+	g.mu.Lock()
+	pool := g.stdioSessions
+	g.mu.Unlock()
+	if pool == nil {
+		return nil
+	}
+	return pool.Close()
+}
+
+func (g *Gateway) getStdioSessionPool() *stdioSessionPool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.stdioSessions == nil {
+		g.stdioSessions = newStdioSessionPool()
+	}
+	return g.stdioSessions
 }
 
 // SetGHRunner overrides the host `gh` executor (for unit tests).
@@ -346,6 +369,9 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	if err != nil {
 		return nil, err
 	}
+	if err := validateBrowserArgs(cfg, toolName, effectiveArgs); err != nil {
+		return nil, err
+	}
 	if named {
 		if err := g.authorizeMessagesCall(cfg, toolName, spec.Mode, effectiveArgs); err != nil {
 			return nil, fmt.Errorf("connector %s/%s: %w", connName, toolName, err)
@@ -406,7 +432,11 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	var resp string
 	switch cfg.Transport {
 	case TransportStdio:
-		resp, err = callStdioMCP(ctx, cfg, toolName, effectiveArgs, secrets)
+		if cfg.SessionScoped {
+			resp, err = g.getStdioSessionPool().Call(ctx, cfg, toolName, effectiveArgs, secrets)
+		} else {
+			resp, err = callStdioMCP(ctx, cfg, toolName, effectiveArgs, secrets)
+		}
 	case TransportGHRead:
 		resp, err = callGHRead(ctx, cfg, ghRunner, toolName, effectiveArgs, secrets)
 	case TransportGHTriage:
