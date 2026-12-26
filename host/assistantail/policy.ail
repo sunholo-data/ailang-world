@@ -365,12 +365,15 @@ func joinBullets(items: list[string]) -> string ! {} {
 }
 
 func enrichEvolutionTask(baseTask: string, appTitle: string, activeApp: string, sourceFiles: list[string], runRefs: list[string]) -> string ! {} {
+  let prefixed = if activeApp != "" && !(startsWith(baseTask, "World app:")) then
+    "World app: ${activeApp} — ${baseTask}"
+  else baseTask;
   let filesBullets = joinBullets(sourceFiles);
   let refsBullets = joinBullets(runRefs);
   let filesBlock = if listLength(sourceFiles) > 0 then "\n\nTarget app (${appTitle} / ${activeApp}) source files:\n${filesBullets}" else "";
   let refsBlock = if listLength(runRefs) > 0 then "\n\nAttached app-run evidence:\n${refsBullets}" else "";
-  let combined = "${baseTask}${filesBlock}${refsBlock}";
-  if strLength(combined) <= 3500 then combined else baseTask
+  let combined = "${prefixed}${filesBlock}${refsBlock}";
+  if strLength(combined) <= 3500 then combined else prefixed
 }
 
 func evalOneProposal(

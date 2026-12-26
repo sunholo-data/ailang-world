@@ -153,7 +153,7 @@
   let CW = DEFAULT_CW, PL = DESKTOP_PL, PR = DEFAULT_CW - DESKTOP_RIGHT_RAIL, PW = PR - PL;
   const TICK_T = 768, MINI_T = 818, MINI_H = 36, LEGEND_T = 892;
 
-  const APP_TASK_RE = /\bWorld app:\s*[A-Za-z0-9._-]+/;
+  const APP_TASK_RE = /(?:\bWorld app:\s*[A-Za-z0-9._-]+|\bapps\/[a-z0-9][a-z0-9-]{0,31}\/)/;
   function isAppState(s, lane) {
     if (!s) return false;
     if (lane?.apps || lane?.key === APPS_KEY) return true;
