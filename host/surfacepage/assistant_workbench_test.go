@@ -1254,6 +1254,18 @@ const api = globalThis.WorldAssistantWorkbench;
   assert.equal(storedSpot.label, 'Head status');
   assert.equal(win.location.href, '/surface#heads');
 
+  // Drawer lightened UI checks:
+  // - Health strip hidden when all 4 counters are 0
+  // - Quick-prompt chips auto-hide once conversation has turns, reappear on New chat
+  const drawerHealth = inst.drawer.querySelector('.asw-health-strip');
+  assert.ok(drawerHealth && drawerHealth.hidden === true, 'drawer health strip hidden when all counts are 0');
+  const drawerChips = inst.drawer.querySelector('.asw-chips');
+  assert.ok(drawerChips && drawerChips.hidden === true, 'drawer chips hidden once conversation has turns');
+  const drawerNewChat = inst.drawer.querySelector('#asw-drawer-new-chat');
+  assert.ok(drawerNewChat, 'drawer New chat icon button exists');
+  drawerNewChat.click();
+  assert.equal(drawerChips.hidden, false, 'drawer chips reappear on empty thread after New chat');
+
   // Escape closes drawer
   inst.openDrawer();
   assert.equal(inst.state.drawerOpen, true);

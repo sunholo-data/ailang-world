@@ -30,14 +30,60 @@
   const SPOTLIGHT_RETRY_MAX_MS = 2000;
 
   const ENGINE_OPTIONS = [
-    { value: 'auto', label: 'AI (Auto — Agy → Codex → Claude)' },
-    { value: 'agy', label: 'Agy' },
-    { value: 'codex', label: 'Codex (gpt-6.3-astra)' },
-    { value: 'claude', label: 'Claude (read-only)' },
-    { value: 'instant', label: 'Fast (No LLM, <20ms)' },
+    { value: 'auto', label: 'AI (Auto — Agy → Codex → Claude)', shortLabel: 'Auto' },
+    { value: 'agy', label: 'Agy', shortLabel: 'Agy' },
+    { value: 'codex', label: 'Codex (gpt-6.3-astra)', shortLabel: 'Codex' },
+    { value: 'claude', label: 'Claude (read-only)', shortLabel: 'Claude' },
+    { value: 'instant', label: 'Fast (No LLM, <20ms)', shortLabel: 'Fast' },
   ];
   const VALID_ENGINES = new Set(ENGINE_OPTIONS.map(o => o.value));
   const NEAR_BOTTOM_PX = 48;
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  function makeIcon(doc, kind, fallbackText) {
+    if (!doc || typeof doc.createElementNS !== 'function') {
+      return doc.createTextNode(fallbackText || '');
+    }
+    const svg = doc.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.6');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    const add = (tag, attrs) => {
+      const n = doc.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      svg.appendChild(n);
+    };
+    if (kind === 'expand') {
+      add('path', { d: 'M9.5 2.5h4v4' });
+      add('path', { d: 'M13.5 2.5L8.5 7.5' });
+      add('path', { d: 'M6.5 13.5h-4v-4' });
+      add('path', { d: 'M2.5 13.5l5-5' });
+    } else if (kind === 'new') {
+      add('path', { d: 'M8 3.2v9.6' });
+      add('path', { d: 'M3.2 8h9.6' });
+    } else if (kind === 'close') {
+      add('path', { d: 'M4 4l8 8' });
+      add('path', { d: 'M12 4l-8 8' });
+    } else if (kind === 'view') {
+      add('circle', { cx: '8', cy: '8', r: '3' });
+      add('path', { d: 'M8 1.8v2.2M8 12v2.2M1.8 8H4M12 8h2.2' });
+    } else if (kind === 'image') {
+      add('rect', { x: '2', y: '3', width: '12', height: '10', rx: '2' });
+      add('circle', { cx: '5.5', cy: '6.3', r: '1' });
+      add('path', { d: 'M2.5 11.5l3.2-3 2.5 2.3 2.3-2 3 2.7' });
+    } else if (kind === 'mic') {
+      add('rect', { x: '5.8', y: '2', width: '4.4', height: '7', rx: '2.2' });
+      add('path', { d: 'M3.5 7.8a4.5 4.5 0 0 0 9 0' });
+      add('path', { d: 'M8 12.3V14.2' });
+    }
+    return svg;
+  }
 
   // Splits server-sent events out of text that arrives in arbitrary pieces.
   function createSSEParser(onEvent) {
@@ -82,11 +128,11 @@
   }
 
   const QUICK_PROMPTS = [
-    { id: 'status', label: 'Status & warnings', prompt: 'Give me a live status summary and any warnings across World.' },
-    { id: 'stale-paused', label: 'Stale allowances & paused schedules', prompt: 'Are there any stale standing allowances or paused schedules I should fix?' },
-    { id: 'ui-notes', label: 'Open UI notes & errors', prompt: 'Show open UI feedback notes and recent UI errors.' },
-    { id: 'app-runs', label: 'Recent Docparse & AgentQ runs', prompt: 'Summarize recent Docparse and AgentQ workbench runs and any failures.' },
-    { id: 'build-app', label: '+ Build a new app', primary: true, prompt: 'Build a new World App — guide me through creating a new workbench using world/app-run/v1 and #apps, and prepare a confined episode to build it.' },
+    { id: 'status', label: 'Status & warnings', shortLabel: 'Status', prompt: 'Give me a live status summary and any warnings across World.' },
+    { id: 'stale-paused', label: 'Stale allowances & paused schedules', shortLabel: 'Allowances & schedules', prompt: 'Are there any stale standing allowances or paused schedules I should fix?' },
+    { id: 'ui-notes', label: 'Open UI notes & errors', shortLabel: 'UI notes', prompt: 'Show open UI feedback notes and recent UI errors.' },
+    { id: 'app-runs', label: 'Recent Docparse & AgentQ runs', shortLabel: 'Recent runs', prompt: 'Summarize recent Docparse and AgentQ workbench runs and any failures.' },
+    { id: 'build-app', label: '+ Build a new app', shortLabel: '+ New app', primary: true, prompt: 'Build a new World App — guide me through creating a new workbench using world/app-run/v1 and #apps, and prepare a confined episode to build it.' },
   ];
 
   const A2UI_TONES = new Set(['ok', 'warn', 'error', 'neutral']);
@@ -571,7 +617,10 @@
   async function captureViewportScreenshot(doc, win) {
     const mediaDevices = win && win.navigator && win.navigator.mediaDevices;
     if (!mediaDevices || typeof mediaDevices.getDisplayMedia !== 'function') {
-      return { error: 'Screen capture is unavailable in this browser. Paste or drop a PNG image into the composer instead.' };
+      return {
+        unsupported: true,
+        error: 'Screen capture is unavailable in this browser — choose an image file, or paste (⌘V) / drop a PNG into the composer.',
+      };
     }
     let stream = null;
     try {
@@ -1282,9 +1331,10 @@
 
         const details = el('details', 'asw-app-evo-details');
         const summary = el('summary', 'asw-app-evo-summary');
+        const metaText = `${commits.length} commit${commits.length === 1 ? '' : 's'}${notes.length ? ` · ${notes.length} note${notes.length === 1 ? '' : 's'}` : ''} ▾`;
         summary.append(
           el('span', 'asw-app-evo-title', title),
-          el('span', 'asw-app-evo-meta', `${commits.length} commit${commits.length === 1 ? '' : 's'}${notes.length ? ` · ${notes.length} note${notes.length === 1 ? '' : 's'}` : ''} · History`)
+          el('span', 'asw-app-evo-meta', metaText)
         );
         details.append(summary);
 
@@ -1434,11 +1484,13 @@
           }
         }
         if (v.captureBtn) {
-          v.captureBtn.className = hasVC ? 'asw-tool-btn asw-capture-btn is-active' : 'asw-tool-btn asw-capture-btn';
+          const iconCls = v.mode === 'drawer' ? ' is-icon' : '';
+          v.captureBtn.className = 'asw-tool-btn asw-capture-btn' + iconCls + (hasVC ? ' is-active' : '');
         }
         if (v.screenshotBtn) {
+          const iconCls = v.mode === 'drawer' ? ' is-icon' : '';
           v.screenshotBtn.disabled = state.capturing;
-          v.screenshotBtn.className = hasShot ? 'asw-tool-btn asw-screenshot-btn is-active' : 'asw-tool-btn asw-screenshot-btn';
+          v.screenshotBtn.className = 'asw-tool-btn asw-screenshot-btn' + iconCls + (hasShot ? ' is-active' : '');
         }
       }
     };
@@ -1462,7 +1514,7 @@
       return state.attachment.viewContext;
     };
 
-    const captureScreenshot = async () => {
+    const captureScreenshot = async (fallbackFileInput) => {
       if (state.capturing) return null;
       state.capturing = true;
       state.error = '';
@@ -1473,6 +1525,9 @@
         if (res.error) {
           state.error = res.error;
           renderError();
+          if (res.unsupported && fallbackFileInput && typeof fallbackFileInput.click === 'function') {
+            try { fallbackFileInput.click(); } catch (_) {}
+          }
           return null;
         }
         if (!state.attachment.viewContext) {
@@ -1534,24 +1589,28 @@
       const pills = [
         {
           label: 'Active episodes',
+          shortLabel: 'active',
           count: Number(h.active_episodes || 0),
           tone: Number(h.active_episodes || 0) > 0 ? 'ok' : 'neutral',
           prompt: 'What episodes are currently running?',
         },
         {
           label: 'Paused schedules',
+          shortLabel: 'paused',
           count: Number(h.paused_schedules || 0),
           tone: Number(h.paused_schedules || 0) > 0 ? 'warn' : 'neutral',
           prompt: 'Which schedules are paused and why? Give me resume actions.',
         },
         {
           label: 'Stale allowances',
+          shortLabel: 'stale',
           count: Number(h.stale_allowances || 0),
           tone: Number(h.stale_allowances || 0) > 0 ? 'warn' : 'neutral',
           prompt: 'Which standing allowances are stale and need Passkey renewal?',
         },
         {
           label: 'Open UI notes',
+          shortLabel: 'notes',
           count: Number(h.open_ui_notes || 0),
           tone: Number(h.open_ui_notes || 0) > 0 ? 'info' : 'neutral',
           prompt: 'Summarize the open UI feedback notes.',
@@ -1560,12 +1619,17 @@
 
       for (const v of views) {
         v.healthStrip.textContent = '';
-        for (const p of pills) {
+        const list = v.mode === 'drawer' ? pills.filter(p => p.count > 0) : pills;
+        if (v.mode === 'drawer') {
+          v.healthStrip.hidden = list.length === 0;
+        }
+        for (const p of list) {
           const btn = el('button', 'asw-health-pill is-' + p.tone);
           btn.type = 'button';
+          btn.title = p.label;
           btn.append(
             el('span', 'asw-health-count', String(p.count)),
-            el('span', 'asw-health-label', p.label)
+            el('span', 'asw-health-label', v.mode === 'drawer' ? p.shortLabel : p.label)
           );
           btn.addEventListener('click', () => {
             sendPrompt(p.prompt, { source: v.mode });
@@ -1815,14 +1879,23 @@
       const forceScroll = Boolean(opts && opts.forceScroll);
       const smooth = Boolean(opts && opts.smooth);
       for (const v of views) {
+        if (v.mode === 'drawer' && v.chipsRow) {
+          v.chipsRow.hidden = state.turns.length > 0 || state.running;
+        }
         v.thread.textContent = '';
         v.live = null;
         if (state.turns.length === 0 && !state.running) {
           const empty = el('div', 'asw-empty');
-          empty.append(
-            el('p', 'asw-empty-title', 'Ask about live World state or pick a quick prompt above.'),
-            el('p', 'asw-empty-sub', 'Answers are grounded in live daemon state and paired with safe one-click Action Cards.')
-          );
+          if (v.mode === 'drawer') {
+            empty.append(
+              el('p', 'asw-empty-title', 'Ask about World or personalise this app.')
+            );
+          } else {
+            empty.append(
+              el('p', 'asw-empty-title', 'Ask about live World state or pick a quick prompt above.'),
+              el('p', 'asw-empty-sub', 'Answers are grounded in live daemon state and paired with safe one-click Action Cards.')
+            );
+          }
           v.thread.append(empty);
           v.stickToBottom = true;
           syncJumpLatest(v);
@@ -2170,12 +2243,15 @@
 
       if (isDrawer) {
         const header = el('div', 'asw-drawer-header');
-        header.append(el('h2', 'asw-drawer-title', 'λ World Assistant'));
+        header.append(el('h2', 'asw-drawer-title', 'λ Assistant'));
         const actions = el('div', 'asw-drawer-actions');
 
-        const openFull = el('button', 'asw-drawer-btn', 'Open full screen ↗');
+        const openFull = el('button', 'asw-drawer-btn asw-drawer-icon-btn');
         openFull.type = 'button';
         openFull.id = 'asw-drawer-fullscreen';
+        openFull.title = 'Open full screen';
+        openFull.setAttribute('aria-label', 'Open full screen');
+        openFull.append(makeIcon(doc, 'expand', '↗'));
         openFull.addEventListener('click', () => {
           closeDrawer();
           const loc = win.location || {};
@@ -2188,15 +2264,20 @@
           }
         });
 
-        const newBtn = el('button', 'asw-drawer-btn', 'New chat');
+        const newBtn = el('button', 'asw-drawer-btn asw-drawer-icon-btn');
         newBtn.type = 'button';
         newBtn.id = 'asw-drawer-new-chat';
+        newBtn.title = 'New chat';
+        newBtn.setAttribute('aria-label', 'New chat');
+        newBtn.append(makeIcon(doc, 'new', '+'));
         newBtn.addEventListener('click', clearChat);
 
-        const closeBtn = el('button', 'asw-drawer-btn asw-drawer-close', '×');
+        const closeBtn = el('button', 'asw-drawer-btn asw-drawer-icon-btn asw-drawer-close');
         closeBtn.type = 'button';
         closeBtn.id = 'asw-drawer-close';
+        closeBtn.title = 'Close (Esc)';
         closeBtn.setAttribute('aria-label', 'Close Assistant drawer');
+        closeBtn.append(makeIcon(doc, 'close', '×'));
         closeBtn.addEventListener('click', closeDrawer);
 
         actions.append(openFull, newBtn, closeBtn);
@@ -2260,9 +2341,10 @@
       chipsRow.setAttribute('role', 'group');
       chipsRow.setAttribute('aria-label', 'Quick prompts');
       for (const chip of QUICK_PROMPTS) {
-        const btn = el('button', chip.primary ? 'asw-chip is-primary' : 'asw-chip', chip.label);
+        const btn = el('button', chip.primary ? 'asw-chip is-primary' : 'asw-chip', isDrawer ? (chip.shortLabel || chip.label) : chip.label);
         btn.type = 'button';
         btn.id = (isDrawer ? 'asw-drawer-chip-' : 'asw-chip-') + chip.id;
+        btn.title = chip.label;
         btn.addEventListener('click', () => {
           sendPrompt(chip.prompt, { source: mode });
         });
@@ -2318,9 +2400,9 @@
       const engineSelect = el('select', 'asw-engine-select');
       engineSelect.id = isDrawer ? 'asw-drawer-engine' : 'asw-engine-select';
       engineSelect.setAttribute('aria-label', 'Assistant engine');
-      engineSelect.title = 'Choose which engine answers your question';
+      engineSelect.title = 'Choose which engine answers your question (Auto — Agy → Codex → Claude)';
       for (const opt of ENGINE_OPTIONS) {
-        const optionEl = el('option', '', opt.label);
+        const optionEl = el('option', '', isDrawer ? (opt.shortLabel || opt.label) : opt.label);
         optionEl.value = opt.value;
         engineSelect.append(optionEl);
       }
@@ -2334,33 +2416,63 @@
       leftTools.append(engineSelect);
 
       // Capture view button (instant, zero browser permission prompt)
-      const captureBtn = el('button', 'asw-tool-btn asw-capture-btn', 'Capture view');
+      const captureBtn = el('button', isDrawer ? 'asw-tool-btn asw-capture-btn is-icon' : 'asw-tool-btn asw-capture-btn', isDrawer ? '' : 'Capture view');
       captureBtn.type = 'button';
       captureBtn.id = isDrawer ? 'asw-drawer-capture' : 'asw-capture-view-btn';
-      captureBtn.title = 'Attach current route, headings, alerts, and viewport context (no permission prompt)';
+      captureBtn.setAttribute('aria-label', 'Capture current view context');
+      captureBtn.title = 'Capture current view context (route, headings, active app)';
+      if (isDrawer) captureBtn.append(makeIcon(doc, 'view', '◎'));
       captureBtn.addEventListener('click', () => {
         captureCurrentView();
       });
       leftTools.append(captureBtn);
 
-      // Optional Screenshot PNG capture button
-      const screenshotBtn = el('button', 'asw-tool-btn asw-screenshot-btn', 'Screenshot');
+      // Hidden image file picker fallback for browsers without getDisplayMedia (e.g. WKWebView / World.app)
+      const imageFileInput = el('input', 'asw-hidden-file');
+      imageFileInput.type = 'file';
+      imageFileInput.accept = 'image/png,image/jpeg,image/webp';
+      imageFileInput.hidden = true;
+      imageFileInput.setAttribute('aria-hidden', 'true');
+      imageFileInput.addEventListener('change', () => {
+        const files = imageFileInput.files;
+        if (files && files[0]) {
+          void attachImageFile(files[0]);
+        }
+        try { imageFileInput.value = ''; } catch (_) {}
+      });
+      composer.append(imageFileInput);
+
+      // Optional Screenshot PNG capture / image attach button
+      const screenshotBtn = el('button', isDrawer ? 'asw-tool-btn asw-screenshot-btn is-icon' : 'asw-tool-btn asw-screenshot-btn', isDrawer ? '' : 'Screenshot');
       screenshotBtn.type = 'button';
       screenshotBtn.id = isDrawer ? 'asw-drawer-screenshot' : 'asw-screenshot-btn';
-      screenshotBtn.title = 'Capture a PNG viewport screenshot (or paste/drop an image into the composer)';
+      screenshotBtn.setAttribute('aria-label', 'Capture screenshot or attach image');
+      screenshotBtn.title = 'Capture screenshot or attach image (or paste ⌘V / drop)';
+      if (isDrawer) screenshotBtn.append(makeIcon(doc, 'image', '⬚'));
       screenshotBtn.addEventListener('click', () => {
-        void captureScreenshot();
+        void captureScreenshot(imageFileInput);
       });
       leftTools.append(screenshotBtn);
 
       // Voice Mic button
       const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition || null;
-      const micBtn = el('button', 'asw-mic-btn', 'Mic');
+      const micBtn = el('button', isDrawer ? 'asw-mic-btn is-icon' : 'asw-mic-btn', isDrawer ? '' : 'Mic');
       micBtn.type = 'button';
       micBtn.id = isDrawer ? 'asw-drawer-mic' : 'asw-mic-btn';
       micBtn.setAttribute('aria-label', 'Voice input');
+      micBtn.title = 'Voice input';
+      if (isDrawer) micBtn.append(makeIcon(doc, 'mic', '●'));
       micBtn.hidden = !SpeechRec;
       let activeRecognition = null;
+
+      const setMicListening = (active) => {
+        state.listening = active;
+        micBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        micBtn.title = active ? 'Stop voice input' : 'Voice input';
+        if (!isDrawer) {
+          micBtn.textContent = active ? 'Listening…' : 'Mic';
+        }
+      };
 
       if (SpeechRec) {
         micBtn.addEventListener('click', () => {
@@ -2374,9 +2486,7 @@
             rec.interimResults = false;
             rec.maxAlternatives = 1;
             activeRecognition = rec;
-            state.listening = true;
-            micBtn.textContent = 'Listening…';
-            micBtn.setAttribute('aria-pressed', 'true');
+            setMicListening(true);
             rec.onresult = (ev) => {
               const transcript = ev && ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
               if (transcript) {
@@ -2385,22 +2495,16 @@
               }
             };
             rec.onerror = () => {
-              state.listening = false;
-              micBtn.textContent = 'Mic';
-              micBtn.setAttribute('aria-pressed', 'false');
+              setMicListening(false);
               activeRecognition = null;
             };
             rec.onend = () => {
-              state.listening = false;
-              micBtn.textContent = 'Mic';
-              micBtn.setAttribute('aria-pressed', 'false');
+              setMicListening(false);
               activeRecognition = null;
             };
             rec.start();
           } catch (_) {
-            state.listening = false;
-            micBtn.textContent = 'Mic';
-            micBtn.setAttribute('aria-pressed', 'false');
+            setMicListening(false);
           }
         });
       }
@@ -2478,6 +2582,7 @@
         fullscreenBtn,
         healthStrip,
         appEvoBar,
+        chipsRow,
         threadWrap,
         thread,
         jumpLatestBtn,
