@@ -142,6 +142,42 @@ func appEvolutionSourceFiles(app string) []string {
 			"host/surfacepage/app/mcp-workbench.js",
 			"host/surfacepage/app/mcp-workbench.css",
 		}
+	case "email":
+		return []string{
+			"apps/email/app.json",
+			"apps/email/email.connector.json",
+			"apps/email/app.ail",
+			"host/daemon/surface_app_connectors.go",
+			"host/surfacepage/app/mcp-workbench.js",
+			"host/surfacepage/app/mcp-workbench.css",
+		}
+	case "gcs":
+		return []string{
+			"apps/gcs/app.json",
+			"apps/gcs/gcs.connector.json",
+			"apps/gcs/app.ail",
+			"host/daemon/surface_app_connectors.go",
+			"host/surfacepage/app/mcp-workbench.js",
+			"host/surfacepage/app/mcp-workbench.css",
+		}
+	case "docs":
+		return []string{
+			"apps/docs/app.json",
+			"apps/docs/docs.connector.json",
+			"apps/docs/app.ail",
+			"host/daemon/surface_app_connectors.go",
+			"host/surfacepage/app/mcp-workbench.js",
+			"host/surfacepage/app/mcp-workbench.css",
+		}
+	case "github":
+		return []string{
+			"apps/github/app.json",
+			"apps/github/github.connector.json",
+			"apps/github/app.ail",
+			"host/daemon/surface_app_connectors.go",
+			"host/surfacepage/app/mcp-workbench.js",
+			"host/surfacepage/app/mcp-workbench.css",
+		}
 	default:
 		return []string{"apps/" + app + "/app.json"}
 	}
@@ -517,6 +553,14 @@ func appEvolutionDisplayName(slug string) string {
 		return "Sentry"
 	case "browser":
 		return "Confined Browser"
+	case "email":
+		return "Email Archive"
+	case "gcs":
+		return "Cloud Storage"
+	case "docs":
+		return "Gemini & Dev Docs"
+	case "github":
+		return "GitHub Triage"
 	default:
 		return slug
 	}

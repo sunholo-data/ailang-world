@@ -249,3 +249,86 @@ func TestRunSentryAppLiveAILANG(t *testing.T) {
 		t.Fatalf("expected Fix Brief A2UI card, got %s", string(fb.A2UICards[0]))
 	}
 }
+
+func TestRunEmailGcsDocsGitHubAppsLiveAILANG(t *testing.T) {
+	bin := resolvePinnedAilang(t)
+	appsDir := filepath.Join("..", "..", "apps")
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// Email Archive
+	emailPlan, err := Run(ctx, bin, appsDir, Request{
+		App:    "email",
+		Action: "search_plan",
+		Params: map[string]any{"tool": "email_search", "query": "invoice renewal", "top": 99},
+	})
+	if err != nil {
+		t.Fatalf("email search_plan failed: %v", err)
+	}
+	if !emailPlan.OK || emailPlan.Plan["top"] != float64(50) || emailPlan.Chain == nil || emailPlan.Chain.NextApp != "email/email_search" {
+		t.Fatalf("unexpected email plan: %+v", emailPlan)
+	}
+	emailBad, err := Run(ctx, bin, appsDir, Request{
+		App:    "email",
+		Action: "search_plan",
+		Params: map[string]any{"tool": "delete_message", "query": "test"},
+	})
+	if err != nil || emailBad.OK {
+		t.Fatalf("expected email disallowed tool refusal, got err=%v resp=%+v", err, emailBad)
+	}
+
+	// Cloud Storage (GCS)
+	gcsPlan, err := Run(ctx, bin, appsDir, Request{
+		App:    "gcs",
+		Action: "browse_plan",
+		Params: map[string]any{"tool": "list_objects", "bucket": "my-reports-bucket", "object": "2026/q4/", "page_size": 500},
+	})
+	if err != nil {
+		t.Fatalf("gcs browse_plan failed: %v", err)
+	}
+	if !gcsPlan.OK || gcsPlan.Plan["page_size"] != float64(200) || gcsPlan.Chain == nil || gcsPlan.Chain.NextApp != "gcs/list_objects" {
+		t.Fatalf("unexpected gcs plan: %+v", gcsPlan)
+	}
+	gcsBad, err := Run(ctx, bin, appsDir, Request{
+		App:    "gcs",
+		Action: "browse_plan",
+		Params: map[string]any{"tool": "read_object", "bucket": "my-reports-bucket", "object": "../secrets.json"},
+	})
+	if err != nil || gcsBad.OK {
+		t.Fatalf("expected gcs traversal refusal, got err=%v resp=%+v", err, gcsBad)
+	}
+
+	// Gemini & Dev Docs
+	docsPlan, err := Run(ctx, bin, appsDir, Request{
+		App:    "docs",
+		Action: "search_plan",
+		Params: map[string]any{"tool": "gemini_search_docs", "query": "generateContent", "language": "python", "limit": 99},
+	})
+	if err != nil {
+		t.Fatalf("docs search_plan failed: %v", err)
+	}
+	if !docsPlan.OK || docsPlan.Plan["limit"] != float64(20) || docsPlan.Chain == nil || docsPlan.Chain.NextApp != "docs/gemini_search_docs" {
+		t.Fatalf("unexpected docs plan: %+v", docsPlan)
+	}
+
+	// GitHub Triage
+	ghPlan, err := Run(ctx, bin, appsDir, Request{
+		App:    "github",
+		Action: "triage_plan",
+		Params: map[string]any{"tool": "list_issues", "owner": "sunholo-data", "repo": "ailang-world", "state": "open", "limit": 100},
+	})
+	if err != nil {
+		t.Fatalf("github triage_plan failed: %v", err)
+	}
+	if !ghPlan.OK || ghPlan.Plan["limit"] != float64(50) || ghPlan.Chain == nil || ghPlan.Chain.NextApp != "github/list_issues" {
+		t.Fatalf("unexpected github plan: %+v", ghPlan)
+	}
+	ghBad, err := Run(ctx, bin, appsDir, Request{
+		App:    "github",
+		Action: "triage_plan",
+		Params: map[string]any{"tool": "merge_pull_request", "owner": "sunholo-data", "repo": "ailang-world"},
+	})
+	if err != nil || ghBad.OK {
+		t.Fatalf("expected github mutation refusal, got err=%v resp=%+v", err, ghBad)
+	}
+}

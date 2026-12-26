@@ -1,0 +1,42 @@
+{
+  "schema": "world/connector/v1",
+  "name": "github",
+  "transport": "http",
+  "url": "https://api.githubcopilot.com/mcp/",
+  "timeout_ms": 20000,
+  "headers": {
+    "Authorization": "Bearer ${secret.GITHUB_TOKEN}"
+  },
+  "secrets": {
+    "GITHUB_TOKEN": {
+      "provider": "file0600",
+      "path": "/Users/operator/.ailang-world/secrets/github.token"
+    }
+  },
+  "tools": {
+    "list_issues": {
+      "mode": "read",
+      "description": "List issues in a GitHub repository."
+    },
+    "get_issue": {
+      "mode": "read",
+      "description": "Fetch full details and comments for one GitHub issue."
+    },
+    "list_pull_requests": {
+      "mode": "read",
+      "description": "List pull requests in a GitHub repository."
+    },
+    "get_pull_request": {
+      "mode": "read",
+      "description": "Inspect metadata and status for one GitHub pull request."
+    },
+    "search_issues": {
+      "mode": "read",
+      "description": "Search GitHub issues and pull requests."
+    },
+    "search_code": {
+      "mode": "read",
+      "description": "Search code across accessible GitHub repositories."
+    }
+  }
+}

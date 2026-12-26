@@ -1,0 +1,41 @@
+{
+  "schema": "world/app/v1",
+  "name": "docs",
+  "title": "Gemini & Dev Docs",
+  "summary": "Grounded read-only search and retrieval over official Google Gemini API & SDK documentation via hosted MCP.",
+  "preset": {
+    "agent": "agy",
+    "launch": {
+      "mode": "headless",
+      "deadline_s": 900
+    },
+    "ttl_s": 3600,
+    "grants": [
+      {
+        "effect": "Workspace.Read",
+        "scope": "worktree",
+        "budget": 200
+      },
+      {
+        "effect": "Workspace.Write",
+        "scope": "worktree",
+        "budget": 50
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "kind": "file",
+      "glob": "out/**/*.md"
+    },
+    {
+      "kind": "file",
+      "glob": "out/**/*.json"
+    }
+  ],
+  "views": [
+    "card",
+    "list",
+    "output-link"
+  ]
+}

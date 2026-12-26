@@ -1,0 +1,303 @@
+module gcs/app
+
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getArray, getObject)
+import std/string (length as strLength, trim, startsWith, endsWith, contains, substring)
+import std/list (length as listLength, take)
+import std/io (println)
+
+-- Cloud Storage (apps/gcs/app.ail) — Live-executed AILANG World App.
+-- Pure read-only GCS bucket/object validation, path-traversal refusal, and
+-- A2UI planning cards backed by Google Cloud Storage MCP under --caps IO.
+
+export func gcsActionAllowed(action: string) -> bool ! {}
+ensures {
+  result == (action == "describe" || action == "browse_plan" || action == "format_results")
+}
+tests [
+  ("describe", true),
+  ("browse_plan", true),
+  ("format_results", true),
+  ("delete_bucket", false),
+  ("upload", false),
+  ("", false)
+]
+{
+  action == "describe" || action == "browse_plan" || action == "format_results"
+}
+
+export func gcsToolAllowed(tool: string) -> bool ! {}
+ensures {
+  result == (
+    tool == "list_buckets"
+    || tool == "get_bucket_metadata"
+    || tool == "list_objects"
+    || tool == "get_object_metadata"
+    || tool == "read_object"
+  )
+}
+tests [
+  ("list_buckets", true),
+  ("get_bucket_metadata", true),
+  ("list_objects", true),
+  ("get_object_metadata", true),
+  ("read_object", true),
+  ("create_bucket", false),
+  ("delete_bucket", false),
+  ("delete_object", false),
+  ("write_text", false),
+  ("", false)
+]
+{
+  tool == "list_buckets"
+    || tool == "get_bucket_metadata"
+    || tool == "list_objects"
+    || tool == "get_object_metadata"
+    || tool == "read_object"
+}
+
+export func gcsBucketOk(bucket: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(bucket) >= 3 && strLength(bucket) <= 63
+    && !(startsWith(bucket, "-"))
+    && !(endsWith(bucket, "-"))
+    && !(startsWith(bucket, "."))
+    && !(endsWith(bucket, "."))
+    && !(contains(bucket, ".."))
+    && !(contains(bucket, "/"))
+    && !(contains(bucket, "\\"))
+    && !(contains(bucket, " "))
+    && !(contains(bucket, ";"))
+  )
+}
+tests [
+  ("my-analytics-bucket", true),
+  ("reports.prod.2026", true),
+  ("ab", false),
+  ("-bad-bucket", false),
+  ("bad-bucket-", false),
+  ("bad..bucket", false),
+  ("bad/bucket", false),
+  ("bad bucket", false),
+  ("", false)
+]
+{
+  strLength(bucket) >= 3 && strLength(bucket) <= 63
+    && !(startsWith(bucket, "-"))
+    && !(endsWith(bucket, "-"))
+    && !(startsWith(bucket, "."))
+    && !(endsWith(bucket, "."))
+    && !(contains(bucket, ".."))
+    && !(contains(bucket, "/"))
+    && !(contains(bucket, "\\"))
+    && !(contains(bucket, " "))
+    && !(contains(bucket, ";"))
+}
+
+export func gcsObjectPathOk(path: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(path) <= 512
+    && !(startsWith(path, "/"))
+    && !(contains(path, ".."))
+    && !(contains(path, "\\"))
+    && !(contains(path, "\n"))
+    && !(contains(path, "\r"))
+  )
+}
+tests [
+  ("", true),
+  ("reports/2026/q4-summary.pdf", true),
+  ("exports/daily.json", true),
+  ("/etc/passwd", false),
+  ("../secret.json", false),
+  ("a/../../b", false),
+  ("bad\\backslash", false),
+  ("bad\nline", false)
+]
+{
+  strLength(path) <= 512
+    && !(startsWith(path, "/"))
+    && !(contains(path, ".."))
+    && !(contains(path, "\\"))
+    && !(contains(path, "\n"))
+    && !(contains(path, "\r"))
+}
+
+export func gcsPageSizeClamp(n: int) -> int ! {}
+ensures {
+  result >= 1 && result <= 200
+  && (n <= 0 || n > 200 || result == n)
+  && (n > 0 || result == 50)
+  && (n <= 200 || result == 200)
+}
+tests [
+  (-1, 50),
+  (0, 50),
+  (1, 1),
+  (50, 50),
+  (200, 200),
+  (1000, 200)
+]
+{
+  if n <= 0 then 50
+  else if n > 200 then 200
+  else n
+}
+
+func strOr(j: Json, key: string, fallback: string) -> string ! {} {
+  match getString(j, key) {
+    Some(s) => trim(s),
+    None => fallback
+  }
+}
+
+func intOr(j: Json, key: string, fallback: int) -> int ! {} {
+  match getInt(j, key) {
+    Some(n) => n,
+    None => fallback
+  }
+}
+
+func arrOr(j: Json, key: string) -> list[Json] ! {} {
+  match getArray(j, key) {
+    Some(xs) => xs,
+    None => []
+  }
+}
+
+func truncStr(s: string, maxLen: int) -> string ! {} {
+  if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
+}
+
+func handleDescribe() -> Json ! {} {
+  let card = jo([
+    kv("title", js("Cloud Storage (AILANG)")),
+    kv("subtitle", js("Read-only GCS bucket & object explorer with Document Studio chaining")),
+    kv("badge", js("gcs/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Mode")), kv("value", js("Read-only")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Page cap")), kv("value", js("1..200 (def 50)")), kv("tone", js("neutral"))]),
+      jo([kv("label", js("Chain")), kv("value", js("Document Studio")), kv("tone", js("ok"))])
+    ])),
+    kv("checklist", ja([
+      jo([kv("label", js("Read-only GCS MCP allowlist (no write/delete tools)")), kv("status", js("done"))]),
+      jo([kv("label", js("Bucket name & path-traversal guards (Z3-verified)")), kv("status", js("done"))]),
+      jo([kv("label", js("Blind ADC credentials via file0600_path")), kv("status", js("done"))])
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("gcs")),
+    kv("action", js("describe")),
+    kv("plan", jo([
+      kv("runtime", js("ailang")),
+      kv("module", js("gcs/app")),
+      kv("connector", js("gcs")),
+      kv("default_tool", js("list_objects")),
+      kv("default_page_size", jint(50))
+    ])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("Cloud Storage validates read-only GCS bucket/object requests live in `apps/gcs/app.ail` and chains outputs into Document Studio."))
+  ])
+}
+
+func handleBrowsePlan(params: Json) -> Json ! {} {
+  let tool = strOr(params, "tool", "list_objects");
+  let projectId = strOr(params, "project_id", strOr(params, "projectId", ""));
+  let bucket = strOr(params, "bucket", strOr(params, "bucketName", ""));
+  let objectPath = strOr(params, "object", strOr(params, "prefix", ""));
+  let pageSize = gcsPageSizeClamp(intOr(params, "page_size", intOr(params, "pageSize", 50)));
+
+  if !(gcsToolAllowed(tool)) then
+    jo([kv("ok", jb(false)), kv("error", js("disallowed GCS tool: ${tool}"))])
+  else if tool == "list_buckets" && projectId == "" then
+    jo([kv("ok", jb(false)), kv("error", js("project_id is required for list_buckets"))])
+  else if tool != "list_buckets" && !(gcsBucketOk(bucket)) then
+    jo([kv("ok", jb(false)), kv("error", js("invalid GCS bucket name: ${bucket}"))])
+  else if !(gcsObjectPathOk(objectPath)) then
+    jo([kv("ok", jb(false)), kv("error", js("invalid GCS object path or prefix: ${objectPath}"))])
+  else if (tool == "read_object" || tool == "get_object_metadata") && objectPath == "" then
+    jo([kv("ok", jb(false)), kv("error", js("object path is required for ${tool}"))])
+  else {
+    let target = if tool == "list_buckets" then "project ${projectId}"
+      else if objectPath != "" then "gs://${bucket}/${truncStr(objectPath, 64)}"
+      else "gs://${bucket}/";
+    let card = jo([
+      kv("title", js("Cloud Storage Plan")),
+      kv("subtitle", js("${tool} · ${target}")),
+      kv("badge", js("gcs/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Tool")), kv("value", js(tool)), kv("tone", js("ok"))]),
+        jo([kv("label", js("Page size")), kv("value", js("${show(pageSize)}")), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Access")), kv("value", js("Read-only")), kv("tone", js("ok"))])
+      ])),
+      kv("checklist", ja([
+        jo([kv("label", js("Read-only GCS tool verified in gcs/app.ail")), kv("status", js("done"))]),
+        jo([kv("label", js("Bucket & object path free of traversal tokens")), kv("status", js("done"))]),
+        jo([kv("label", js("Chain target: gcs/${tool}")), kv("status", js("done")), kv("detail", js("Open fetched objects in Document Studio via app-run:"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("gcs")),
+      kv("action", js("browse_plan")),
+      kv("plan", jo([
+        kv("connector", js("gcs")),
+        kv("tool", js(tool)),
+        kv("project_id", js(projectId)),
+        kv("bucket", js(bucket)),
+        kv("object", js(objectPath)),
+        kv("page_size", jint(pageSize)),
+        kv("read_only_verified", jb(true))
+      ])),
+      kv("chain", jo([
+        kv("next_app", js("gcs/${tool}")),
+        kv("mode", js("read"))
+      ])),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Read-only GCS plan approved for `gcs/${tool}` on `${target}`."))
+    ])
+  }
+}
+
+func handleFormatResults(params: Json) -> Json ! {} {
+  let title = strOr(params, "title", "Cloud Storage Objects");
+  let items = take(25, arrOr(params, "items"));
+  let n = listLength(items);
+  let card = jo([
+    kv("title", js(truncStr(title, 96))),
+    kv("subtitle", js("${show(n)} items listed")),
+    kv("badge", js("gcs/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Objects")), kv("value", js("${show(n)}")), kv("tone", js("ok"))])
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("gcs")),
+    kv("action", js("format_results")),
+    kv("plan", jo([kv("items_shown", jint(n))])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("Listed **${show(n)}** Cloud Storage items."))
+  ])
+}
+
+export func runApp(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(e) => encode(jo([kv("ok", jb(false)), kv("error", js(e))])),
+    Ok(req) => {
+      let action = strOr(req, "action", "describe");
+      let params = match getObject(req, "params") { Some(o) => o, None => jo([]) };
+      if !(gcsActionAllowed(action)) then
+        encode(jo([kv("ok", jb(false)), kv("error", js("unsupported gcs app action: ${action}"))]))
+      else if action == "describe" then encode(handleDescribe())
+      else if action == "browse_plan" then encode(handleBrowsePlan(params))
+      else encode(handleFormatResults(params))
+    }
+  }
+}
+
+export func main(raw: string) -> () ! {IO} {
+  println(runApp(raw))
+}

@@ -1,6 +1,6 @@
-/* Unified Calm MCP & Confined Browser Workbench (BigQuery, Sentry, Browser) */
+/* Unified Calm MCP & Confined Browser Workbench */
 
-#apps-space:not([data-active-app="bigquery"]):not([data-active-app="sentry"]):not([data-active-app="browser"]) > #mcp-workbench {
+#apps-space:not([data-active-app="bigquery"]):not([data-active-app="sentry"]):not([data-active-app="browser"]):not([data-active-app="email"]):not([data-active-app="gcs"]):not([data-active-app="docs"]):not([data-active-app="github"]) > #mcp-workbench {
   display: none !important;
 }
 

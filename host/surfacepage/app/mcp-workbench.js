@@ -11,7 +11,7 @@
   const CONNECTOR_CALL_URL = '/surface/apps/connectors/call';
   const APP_RUNS_BASE_URL = '/surface/app-runs.json';
 
-  const SUPPORTED_APPS = Object.freeze(['bigquery', 'sentry', 'browser']);
+  const SUPPORTED_APPS = Object.freeze(['bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
 
   const APP_SPECS = Object.freeze({
     bigquery: Object.freeze({
@@ -53,6 +53,55 @@
         'mkdir -p ~/.ailang-world/connectors\n' +
         'cp apps/browser/browser.connector.json ~/.ailang-world/connectors/browser.connector.json',
     }),
+    email: Object.freeze({
+      slug: 'email',
+      title: 'Email Archive',
+      subtitle: 'Read-only MailMate archive · local AILANG eparse MCP · chains to Document Studio',
+      ailAction: 'search_plan',
+      defaultTool: 'email_search',
+      runLabel: 'Search mail',
+      busyRunLabel: 'Searching…',
+      fallbackHint:
+        'mkdir -p ~/.ailang-world/connectors\n' +
+        'sed "s|/Users/operator|$HOME|g" apps/email/email.connector.json > ~/.ailang-world/connectors/email.connector.json && chmod 600 ~/.ailang-world/connectors/email.connector.json',
+    }),
+    gcs: Object.freeze({
+      slug: 'gcs',
+      title: 'Cloud Storage',
+      subtitle: 'Read-only GCS explorer · Google Cloud MCP · blind ADC · chains to Document Studio',
+      ailAction: 'browse_plan',
+      defaultTool: 'list_objects',
+      runLabel: 'Browse GCS',
+      busyRunLabel: 'Fetching…',
+      fallbackHint:
+        'mkdir -p ~/.ailang-world/connectors\n' +
+        'sed "s|/Users/operator|$HOME|g" apps/gcs/gcs.connector.json > ~/.ailang-world/connectors/gcs.connector.json && chmod 600 ~/.ailang-world/connectors/gcs.connector.json',
+    }),
+    docs: Object.freeze({
+      slug: 'docs',
+      title: 'Gemini & Dev Docs',
+      subtitle: 'Grounded official Gemini API & SDK docs · hosted MCP · zero credentials',
+      ailAction: 'search_plan',
+      defaultTool: 'gemini_search_docs',
+      runLabel: 'Search docs',
+      busyRunLabel: 'Searching…',
+      fallbackHint:
+        'mkdir -p ~/.ailang-world/connectors\n' +
+        'cp apps/docs/docs.connector.json ~/.ailang-world/connectors/docs.connector.json && chmod 600 ~/.ailang-world/connectors/docs.connector.json',
+    }),
+    github: Object.freeze({
+      slug: 'github',
+      title: 'GitHub Triage',
+      subtitle: 'Read-only issues & PRs · official GitHub MCP · blind PAT',
+      ailAction: 'triage_plan',
+      defaultTool: 'list_issues',
+      runLabel: 'Fetch GitHub',
+      busyRunLabel: 'Fetching…',
+      fallbackHint:
+        'mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\n' +
+        'sed "s|/Users/operator|$HOME|g" apps/github/github.connector.json > ~/.ailang-world/connectors/github.connector.json\n' +
+        "printf '%s\\n' '<GITHUB_TOKEN>' > ~/.ailang-world/secrets/github.token && chmod 600 ~/.ailang-world/secrets/github.token",
+    }),
   });
 
   const BQ_LIMIT_OPTIONS = Object.freeze([50, 100, 500]);
@@ -62,6 +111,35 @@
     Object.freeze({ value: 'browser_take_screenshot', label: 'Screenshot' }),
     Object.freeze({ value: 'browser_console_messages', label: 'Console' }),
   ]);
+  const EMAIL_TOOL_OPTIONS = Object.freeze([
+    Object.freeze({ value: 'email_search', label: 'Semantic + keyword search' }),
+    Object.freeze({ value: 'email_query', label: 'Header filter query' }),
+    Object.freeze({ value: 'email_search_attachments', label: 'Search PDF attachments' }),
+    Object.freeze({ value: 'email_new', label: 'Recent mail (window)' }),
+    Object.freeze({ value: 'email_github', label: 'GitHub triage (7d)' }),
+    Object.freeze({ value: 'email_stats', label: 'Archive stats & freshness' }),
+  ]);
+  const GCS_TOOL_OPTIONS = Object.freeze([
+    Object.freeze({ value: 'list_buckets', label: 'List buckets' }),
+    Object.freeze({ value: 'list_objects', label: 'List objects' }),
+    Object.freeze({ value: 'read_object', label: 'Read object' }),
+    Object.freeze({ value: 'get_object_metadata', label: 'Object metadata' }),
+  ]);
+  const DOCS_LANG_OPTIONS = Object.freeze([
+    Object.freeze({ value: '', label: 'All languages' }),
+    Object.freeze({ value: 'python', label: 'Python' }),
+    Object.freeze({ value: 'javascript', label: 'JavaScript / TS' }),
+    Object.freeze({ value: 'go', label: 'Go' }),
+    Object.freeze({ value: 'java', label: 'Java' }),
+    Object.freeze({ value: 'dotnet', label: '.NET' }),
+  ]);
+  const GITHUB_TOOL_OPTIONS = Object.freeze([
+    Object.freeze({ value: 'list_issues', label: 'List issues' }),
+    Object.freeze({ value: 'list_pull_requests', label: 'List PRs' }),
+    Object.freeze({ value: 'search_issues', label: 'Search issues' }),
+    Object.freeze({ value: 'search_code', label: 'Search code' }),
+  ]);
+  const GITHUB_STATE_OPTIONS = Object.freeze(['open', 'closed', 'all']);
 
   function isSupportedMCPApp(slug) {
     return SUPPORTED_APPS.includes(String(slug || '').trim().toLowerCase());
@@ -173,6 +251,57 @@
         },
       };
     }
+    if (key === 'email') {
+      return {
+        app: 'email',
+        action: 'search_plan',
+        params: {
+          tool: String(fv.tool || 'email_search').trim(),
+          query: String(fv.query || '').trim(),
+          since: String(fv.since || '7d').trim(),
+          top: Number(fv.top) || 15,
+        },
+      };
+    }
+    if (key === 'gcs') {
+      return {
+        app: 'gcs',
+        action: 'browse_plan',
+        params: {
+          tool: String(fv.tool || 'list_objects').trim(),
+          project_id: String(fv.projectId || '').trim(),
+          bucket: String(fv.bucket || '').trim(),
+          object: String(fv.object || '').trim(),
+          page_size: Number(fv.pageSize) || 50,
+        },
+      };
+    }
+    if (key === 'docs') {
+      return {
+        app: 'docs',
+        action: 'search_plan',
+        params: {
+          tool: String(fv.tool || 'gemini_search_docs').trim(),
+          query: String(fv.query || '').trim(),
+          language: String(fv.language || '').trim(),
+          limit: Number(fv.limit) || 8,
+        },
+      };
+    }
+    if (key === 'github') {
+      return {
+        app: 'github',
+        action: 'triage_plan',
+        params: {
+          tool: String(fv.tool || 'list_issues').trim(),
+          owner: String(fv.owner || '').trim(),
+          repo: String(fv.repo || '').trim(),
+          state: String(fv.state || 'open').trim(),
+          query: String(fv.query || '').trim(),
+          limit: Number(fv.limit) || 20,
+        },
+      };
+    }
     return null;
   }
 
@@ -226,6 +355,67 @@
         },
       };
     }
+    if (key === 'email') {
+      const tool = typeof plan.tool === 'string' && plan.tool.trim() ? plan.tool.trim() : String(fv.tool || spec.defaultTool).trim();
+      const query = String(fv.query || '').trim();
+      const since = String(fv.since || '7d').trim() || '7d';
+      const top = Number(plan.top) || Number(fv.top) || 15;
+      if (tool === 'email_stats' || tool === 'email_triage_summary') {
+        return { connector: 'email', tool, args: {} };
+      }
+      if (tool === 'email_github') {
+        return { connector: 'email', tool, args: { since } };
+      }
+      if (tool === 'email_new') {
+        return { connector: 'email', tool, args: { since, filter: query, limit: top } };
+      }
+      if (tool === 'email_query') {
+        return { connector: 'email', tool, args: { expr: query } };
+      }
+      if (tool === 'email_show') {
+        return { connector: 'email', tool, args: { term: query, full: 1 } };
+      }
+      return { connector: 'email', tool, args: { query, top } };
+    }
+    if (key === 'gcs') {
+      const tool = typeof plan.tool === 'string' && plan.tool.trim() ? plan.tool.trim() : String(fv.tool || spec.defaultTool).trim();
+      const projectId = String(fv.projectId || '').trim();
+      const bucketName = String(fv.bucket || '').trim();
+      const obj = String(fv.object || '').trim();
+      const pageSize = Number(plan.page_size) || Number(fv.pageSize) || 50;
+      if (tool === 'list_buckets') {
+        return { connector: 'gcs', tool, args: { projectId, pageSize } };
+      }
+      if (tool === 'list_objects') {
+        const args = { bucketName, pageSize };
+        if (obj) args.prefix = obj;
+        return { connector: 'gcs', tool, args };
+      }
+      return { connector: 'gcs', tool, args: { bucketName, objectName: obj } };
+    }
+    if (key === 'docs') {
+      const tool = typeof plan.tool === 'string' && plan.tool.trim() ? plan.tool.trim() : String(fv.tool || spec.defaultTool).trim();
+      const query = String(fv.query || '').trim();
+      if (tool === 'gemini_get_doc') {
+        return { connector: 'docs', tool, args: { chunk_id: query } };
+      }
+      const args = { query, limit: Number(plan.limit) || Number(fv.limit) || 8 };
+      const lang = String(fv.language || '').trim();
+      if (lang) args.language = lang;
+      return { connector: 'docs', tool, args };
+    }
+    if (key === 'github') {
+      const tool = typeof plan.tool === 'string' && plan.tool.trim() ? plan.tool.trim() : String(fv.tool || spec.defaultTool).trim();
+      const owner = String(fv.owner || '').trim();
+      const repo = String(fv.repo || '').trim();
+      const state = String(fv.state || 'open').trim();
+      const query = String(fv.query || '').trim();
+      const perPage = Number(plan.limit) || Number(fv.limit) || 20;
+      if (tool === 'search_issues' || tool === 'search_code') {
+        return { connector: 'github', tool, args: { q: query, perPage } };
+      }
+      return { connector: 'github', tool, args: { owner, repo, state, perPage } };
+    }
     return null;
   }
 
@@ -247,11 +437,24 @@
       parsed = parsed.result;
     }
 
+    // Unwrap MCP content: [{type: "text", text: "..."}] when text is JSON
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.content) && parsed.content.length > 0) {
+      const firstText = parsed.content.find(c => c && c.type === 'text' && typeof c.text === 'string');
+      if (firstText) {
+        const inner = firstText.text.trim();
+        if (inner && (inner[0] === '{' || inner[0] === '[')) {
+          try {
+            parsed = JSON.parse(inner);
+          } catch (_) {}
+        }
+      }
+    }
+
     let arr = null;
     if (Array.isArray(parsed)) {
       arr = parsed;
     } else if (parsed && typeof parsed === 'object') {
-      for (const k of ['rows', 'issues', 'items', 'results', 'records', 'events']) {
+      for (const k of ['rows', 'issues', 'hits', 'buckets', 'objects', 'items', 'results', 'records', 'events']) {
         if (Array.isArray(parsed[k])) {
           arr = parsed[k];
           break;
@@ -291,19 +494,39 @@
 
   function formatPrettyOutput(raw) {
     if (raw === null || raw === undefined) return '';
+    let parsed = raw;
     if (typeof raw === 'string') {
       const trimmed = raw.trim();
-      if (trimmed && (trimmed[0] === '{' || trimmed[0] === '[')) {
-        try {
-          return JSON.stringify(JSON.parse(trimmed), null, 2);
-        } catch (_) {
-          return raw;
+      if (!trimmed || (trimmed[0] !== '{' && trimmed[0] !== '[')) return raw;
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (_) {
+        return raw;
+      }
+    }
+    if (parsed && typeof parsed === 'object') {
+      if (parsed.schema === 'world/connector-output/v1' && parsed.result !== undefined) {
+        parsed = parsed.result;
+      }
+      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.content) && parsed.content.length > 0) {
+        const texts = parsed.content
+          .filter(c => c && c.type === 'text' && typeof c.text === 'string')
+          .map(c => c.text);
+        if (texts.length > 0) {
+          const joined = texts.join('\n\n').trim();
+          if (joined && (joined[0] === '{' || joined[0] === '[')) {
+            try {
+              return JSON.stringify(JSON.parse(joined), null, 2);
+            } catch (_) {
+              return joined;
+            }
+          }
+          return joined;
         }
       }
-      return raw;
     }
     try {
-      return JSON.stringify(raw, null, 2);
+      return JSON.stringify(parsed, null, 2);
     } catch (_) {
       return String(raw);
     }
@@ -480,6 +703,33 @@
           url: 'http://127.0.0.1:7644/surface',
           tool: 'browser_snapshot',
         },
+        email: {
+          tool: 'email_search',
+          query: 'ailang world',
+          since: '7d',
+          top: 15,
+        },
+        gcs: {
+          tool: 'list_buckets',
+          projectId: '',
+          bucket: '',
+          object: '',
+          pageSize: 50,
+        },
+        docs: {
+          tool: 'gemini_search_docs',
+          query: 'generateContent structured output',
+          language: 'python',
+          limit: 8,
+        },
+        github: {
+          tool: 'list_issues',
+          owner: 'sunholo-data',
+          repo: 'ailang-world',
+          state: 'open',
+          query: '',
+          limit: 20,
+        },
       },
       busy: false,
       busyKind: '',
@@ -613,9 +863,14 @@
     copyRefBtn.type = 'button';
     copyRefBtn.id = 'mcpw-copy-ref-btn';
     copyRefBtn.hidden = true;
+    const openStudioBtn = el('button', 'mcpw-ghost-btn', 'Open in Studio');
+    openStudioBtn.type = 'button';
+    openStudioBtn.id = 'mcpw-open-studio-btn';
+    openStudioBtn.hidden = true;
     const downloadLink = el('a', 'mcpw-ghost-btn', 'Download');
     downloadLink.hidden = true;
     outputHeadRight.appendChild(viewToggleBtn);
+    outputHeadRight.appendChild(openStudioBtn);
     outputHeadRight.appendChild(copyRefBtn);
     outputHeadRight.appendChild(downloadLink);
 
@@ -805,6 +1060,204 @@
         row.appendChild(urlGroup);
         row.appendChild(actGroup);
         formFieldsSlot.appendChild(row);
+        return;
+      }
+
+      if (slug === 'email') {
+        const f = state.forms.email;
+        const row = el('div', 'mcpw-field-row');
+
+        const toolGroup = el('label', 'mcpw-field mcpw-field-compact');
+        toolGroup.appendChild(el('span', 'mcpw-label', 'Mode'));
+        const toolSel = el('select', 'mcpw-select');
+        toolSel.id = 'mcpw-email-tool';
+        for (const item of EMAIL_TOOL_OPTIONS) {
+          const opt = el('option', '', item.label);
+          opt.value = item.value;
+          toolSel.appendChild(opt);
+        }
+        toolSel.value = f.tool || 'email_search';
+        toolSel.addEventListener('change', () => { f.tool = toolSel.value; });
+        toolGroup.appendChild(toolSel);
+
+        const qGroup = el('label', 'mcpw-field');
+        qGroup.appendChild(el('span', 'mcpw-label', 'Query / filter'));
+        const qInput = el('input', 'mcpw-input');
+        qInput.type = 'text';
+        qInput.id = 'mcpw-email-query';
+        qInput.placeholder = 'from:alice@example.com or topic / PDF phrase';
+        qInput.value = f.query;
+        qInput.addEventListener('input', () => { f.query = qInput.value; });
+        qGroup.appendChild(qInput);
+
+        row.appendChild(toolGroup);
+        row.appendChild(qGroup);
+        formFieldsSlot.appendChild(row);
+        return;
+      }
+
+      if (slug === 'gcs') {
+        const f = state.forms.gcs;
+        const row1 = el('div', 'mcpw-field-row');
+
+        const toolGroup = el('label', 'mcpw-field mcpw-field-compact');
+        toolGroup.appendChild(el('span', 'mcpw-label', 'Action'));
+        const toolSel = el('select', 'mcpw-select');
+        toolSel.id = 'mcpw-gcs-tool';
+        for (const item of GCS_TOOL_OPTIONS) {
+          const opt = el('option', '', item.label);
+          opt.value = item.value;
+          toolSel.appendChild(opt);
+        }
+        toolSel.value = f.tool || 'list_buckets';
+        toolSel.addEventListener('change', () => { f.tool = toolSel.value; });
+        toolGroup.appendChild(toolSel);
+
+        const projGroup = el('label', 'mcpw-field');
+        projGroup.appendChild(el('span', 'mcpw-label', 'GCP Project ID (for list_buckets)'));
+        const projInput = el('input', 'mcpw-input');
+        projInput.type = 'text';
+        projInput.id = 'mcpw-gcs-project';
+        projInput.placeholder = 'my-gcp-project';
+        projInput.value = f.projectId;
+        projInput.addEventListener('input', () => { f.projectId = projInput.value; });
+        projGroup.appendChild(projInput);
+
+        row1.appendChild(toolGroup);
+        row1.appendChild(projGroup);
+
+        const row2 = el('div', 'mcpw-field-row');
+        const bGroup = el('label', 'mcpw-field');
+        bGroup.appendChild(el('span', 'mcpw-label', 'Bucket name'));
+        const bInput = el('input', 'mcpw-input');
+        bInput.type = 'text';
+        bInput.id = 'mcpw-gcs-bucket';
+        bInput.placeholder = 'my-bucket';
+        bInput.value = f.bucket;
+        bInput.addEventListener('input', () => { f.bucket = bInput.value; });
+        bGroup.appendChild(bInput);
+
+        const oGroup = el('label', 'mcpw-field');
+        oGroup.appendChild(el('span', 'mcpw-label', 'Prefix or object path'));
+        const oInput = el('input', 'mcpw-input');
+        oInput.type = 'text';
+        oInput.id = 'mcpw-gcs-object';
+        oInput.placeholder = 'reports/2026/summary.md';
+        oInput.value = f.object;
+        oInput.addEventListener('input', () => { f.object = oInput.value; });
+        oGroup.appendChild(oInput);
+
+        row2.appendChild(bGroup);
+        row2.appendChild(oGroup);
+
+        formFieldsSlot.appendChild(row1);
+        formFieldsSlot.appendChild(row2);
+        return;
+      }
+
+      if (slug === 'docs') {
+        const f = state.forms.docs;
+        const row = el('div', 'mcpw-field-row');
+
+        const qGroup = el('label', 'mcpw-field');
+        qGroup.appendChild(el('span', 'mcpw-label', 'Gemini API / SDK query'));
+        const qInput = el('input', 'mcpw-input');
+        qInput.type = 'text';
+        qInput.id = 'mcpw-docs-query';
+        qInput.placeholder = 'generateContent structured output';
+        qInput.value = f.query;
+        qInput.addEventListener('input', () => { f.query = qInput.value; });
+        qGroup.appendChild(qInput);
+
+        const langGroup = el('label', 'mcpw-field mcpw-field-compact');
+        langGroup.appendChild(el('span', 'mcpw-label', 'Language'));
+        const langSel = el('select', 'mcpw-select');
+        langSel.id = 'mcpw-docs-lang';
+        for (const item of DOCS_LANG_OPTIONS) {
+          const opt = el('option', '', item.label);
+          opt.value = item.value;
+          langSel.appendChild(opt);
+        }
+        langSel.value = f.language || '';
+        langSel.addEventListener('change', () => { f.language = langSel.value; });
+        langGroup.appendChild(langSel);
+
+        row.appendChild(qGroup);
+        row.appendChild(langGroup);
+        formFieldsSlot.appendChild(row);
+        return;
+      }
+
+      if (slug === 'github') {
+        const f = state.forms.github;
+        const row1 = el('div', 'mcpw-field-row');
+
+        const toolGroup = el('label', 'mcpw-field mcpw-field-compact');
+        toolGroup.appendChild(el('span', 'mcpw-label', 'Action'));
+        const toolSel = el('select', 'mcpw-select');
+        toolSel.id = 'mcpw-github-tool';
+        for (const item of GITHUB_TOOL_OPTIONS) {
+          const opt = el('option', '', item.label);
+          opt.value = item.value;
+          toolSel.appendChild(opt);
+        }
+        toolSel.value = f.tool || 'list_issues';
+        toolSel.addEventListener('change', () => { f.tool = toolSel.value; });
+        toolGroup.appendChild(toolSel);
+
+        const ownerGroup = el('label', 'mcpw-field');
+        ownerGroup.appendChild(el('span', 'mcpw-label', 'Owner'));
+        const ownerInput = el('input', 'mcpw-input');
+        ownerInput.type = 'text';
+        ownerInput.id = 'mcpw-github-owner';
+        ownerInput.placeholder = 'sunholo-data';
+        ownerInput.value = f.owner;
+        ownerInput.addEventListener('input', () => { f.owner = ownerInput.value; });
+        ownerGroup.appendChild(ownerInput);
+
+        const repoGroup = el('label', 'mcpw-field');
+        repoGroup.appendChild(el('span', 'mcpw-label', 'Repo'));
+        const repoInput = el('input', 'mcpw-input');
+        repoInput.type = 'text';
+        repoInput.id = 'mcpw-github-repo';
+        repoInput.placeholder = 'ailang-world';
+        repoInput.value = f.repo;
+        repoInput.addEventListener('input', () => { f.repo = repoInput.value; });
+        repoGroup.appendChild(repoInput);
+
+        row1.appendChild(toolGroup);
+        row1.appendChild(ownerGroup);
+        row1.appendChild(repoGroup);
+
+        const row2 = el('div', 'mcpw-field-row');
+        const stGroup = el('label', 'mcpw-field mcpw-field-compact');
+        stGroup.appendChild(el('span', 'mcpw-label', 'State'));
+        const stSel = el('select', 'mcpw-select');
+        stSel.id = 'mcpw-github-state';
+        for (const st of GITHUB_STATE_OPTIONS) {
+          const opt = el('option', '', st);
+          opt.value = st;
+          stSel.appendChild(opt);
+        }
+        stSel.value = f.state || 'open';
+        stSel.addEventListener('change', () => { f.state = stSel.value; });
+        stGroup.appendChild(stSel);
+
+        const qGroup = el('label', 'mcpw-field');
+        qGroup.appendChild(el('span', 'mcpw-label', 'Search query (for search actions)'));
+        const qInput = el('input', 'mcpw-input');
+        qInput.type = 'text';
+        qInput.id = 'mcpw-github-query';
+        qInput.placeholder = 'repo:sunholo-data/ailang-world is:open';
+        qInput.value = f.query;
+        qInput.addEventListener('input', () => { f.query = qInput.value; });
+        qGroup.appendChild(qInput);
+
+        row2.appendChild(stGroup);
+        row2.appendChild(qGroup);
+
+        formFieldsSlot.appendChild(row1);
+        formFieldsSlot.appendChild(row2);
       }
     };
 
@@ -842,8 +1295,11 @@
         copyRefBtn.setAttribute('data-run-ref', out.runRef);
         copyRefBtn.textContent = out.runRef.length > 56 ? out.runRef.slice(0, 55) + '…' : out.runRef;
         copyRefBtn.title = 'Copy ' + out.runRef;
+        openStudioBtn.hidden = false;
+        openStudioBtn.title = 'Open ' + out.runRef + ' in Document Studio';
       } else {
         copyRefBtn.hidden = true;
+        openStudioBtn.hidden = true;
       }
 
       const safeDl = safeBlobHref(out.downloadUrl);
@@ -1151,6 +1607,14 @@
           copyRefBtn.textContent = 'Copied ref';
           if (win.setTimeout) win.setTimeout(renderOutput, 1400);
         }).catch(() => {});
+      }
+    });
+
+    openStudioBtn.addEventListener('click', () => {
+      const out = state.callResultByApp[state.activeApp];
+      const ref = out && out.runRef;
+      if (ref && typeof win.WorldOpenInFilesStudio === 'function') {
+        win.WorldOpenInFilesStudio(ref);
       }
     });
 

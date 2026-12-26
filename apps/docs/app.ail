@@ -1,0 +1,260 @@
+module docs/app
+
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getArray, getObject)
+import std/string (length as strLength, trim, toLower, contains, substring)
+import std/list (length as listLength, take)
+import std/io (println)
+
+-- Gemini & Dev Docs (apps/docs/app.ail) — Live-executed AILANG World App.
+-- Pure read-only documentation search planning and A2UI rendering backed by
+-- Google's official Gemini API Docs MCP (https://gemini-api-docs-mcp.dev) under --caps IO.
+
+export func docsActionAllowed(action: string) -> bool ! {}
+ensures {
+  result == (action == "describe" || action == "search_plan" || action == "format_results")
+}
+tests [
+  ("describe", true),
+  ("search_plan", true),
+  ("format_results", true),
+  ("edit_doc", false),
+  ("", false)
+]
+{
+  action == "describe" || action == "search_plan" || action == "format_results"
+}
+
+export func docsToolAllowed(tool: string) -> bool ! {}
+ensures {
+  result == (tool == "gemini_search_docs" || tool == "gemini_get_doc")
+}
+tests [
+  ("gemini_search_docs", true),
+  ("gemini_get_doc", true),
+  ("write_doc", false),
+  ("", false)
+]
+{
+  tool == "gemini_search_docs" || tool == "gemini_get_doc"
+}
+
+export func docsQueryOk(q: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(q) >= 2 && strLength(q) <= 256
+    && !(contains(q, "\n"))
+    && !(contains(q, "\r"))
+  )
+}
+tests [
+  ("generateContent streaming", true),
+  ("guides/retries.md#backoff-strategy", true),
+  ("a", false),
+  ("", false),
+  ("bad\nnewline", false)
+]
+{
+  strLength(q) >= 2 && strLength(q) <= 256
+    && !(contains(q, "\n"))
+    && !(contains(q, "\r"))
+}
+
+export func docsLanguageAllowed(lang: string) -> bool ! {}
+ensures {
+  result == (
+    lang == ""
+    || lang == "python"
+    || lang == "javascript"
+    || lang == "go"
+    || lang == "java"
+    || lang == "dotnet"
+  )
+}
+tests [
+  ("", true),
+  ("python", true),
+  ("javascript", true),
+  ("go", true),
+  ("java", true),
+  ("dotnet", true),
+  ("rust", false),
+  ("bash", false)
+]
+{
+  lang == ""
+    || lang == "python"
+    || lang == "javascript"
+    || lang == "go"
+    || lang == "java"
+    || lang == "dotnet"
+}
+
+export func docsLimitClamp(n: int) -> int ! {}
+ensures {
+  result >= 1 && result <= 20
+  && (n <= 0 || n > 20 || result == n)
+  && (n > 0 || result == 8)
+  && (n <= 20 || result == 20)
+}
+tests [
+  (-3, 8),
+  (0, 8),
+  (1, 1),
+  (8, 8),
+  (20, 20),
+  (100, 20)
+]
+{
+  if n <= 0 then 8
+  else if n > 20 then 20
+  else n
+}
+
+func strOr(j: Json, key: string, fallback: string) -> string ! {} {
+  match getString(j, key) {
+    Some(s) => trim(s),
+    None => fallback
+  }
+}
+
+func intOr(j: Json, key: string, fallback: int) -> int ! {} {
+  match getInt(j, key) {
+    Some(n) => n,
+    None => fallback
+  }
+}
+
+func arrOr(j: Json, key: string) -> list[Json] ! {} {
+  match getArray(j, key) {
+    Some(xs) => xs,
+    None => []
+  }
+}
+
+func truncStr(s: string, maxLen: int) -> string ! {} {
+  if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
+}
+
+func handleDescribe() -> Json ! {} {
+  let card = jo([
+    kv("title", js("Gemini & Dev Docs (AILANG)")),
+    kv("subtitle", js("Grounded official Gemini API & SDK documentation lookup via MCP")),
+    kv("badge", js("docs/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Mode")), kv("value", js("Read-only")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Credentials")), kv("value", js("None required")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Limit")), kv("value", js("1..20 (def 8)")), kv("tone", js("neutral"))])
+    ])),
+    kv("checklist", ja([
+      jo([kv("label", js("Official hosted MCP: https://gemini-api-docs-mcp.dev")), kv("status", js("done"))]),
+      jo([kv("label", js("Language filter & limit bounds (Z3-verified)")), kv("status", js("done"))]),
+      jo([kv("label", js("Outputs chain into Document Studio (app-run:) for specs & guides")), kv("status", js("done"))])
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("docs")),
+    kv("action", js("describe")),
+    kv("plan", jo([
+      kv("runtime", js("ailang")),
+      kv("module", js("docs/app")),
+      kv("connector", js("docs")),
+      kv("default_tool", js("gemini_search_docs")),
+      kv("default_limit", jint(8))
+    ])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("Gemini & Dev Docs validates read-only documentation queries live in `apps/docs/app.ail` against `https://gemini-api-docs-mcp.dev`."))
+  ])
+}
+
+func handleSearchPlan(params: Json) -> Json ! {} {
+  let tool = strOr(params, "tool", "gemini_search_docs");
+  let query = strOr(params, "query", strOr(params, "chunk_id", ""));
+  let lang = toLower(strOr(params, "language", ""));
+  let limit = docsLimitClamp(intOr(params, "limit", 8));
+
+  if !(docsToolAllowed(tool)) then
+    jo([kv("ok", jb(false)), kv("error", js("disallowed docs tool: ${tool}"))])
+  else if !(docsQueryOk(query)) then
+    jo([kv("ok", jb(false)), kv("error", js("query or chunk_id must be 2..256 chars without newlines"))])
+  else if !(docsLanguageAllowed(lang)) then
+    jo([kv("ok", jb(false)), kv("error", js("unsupported SDK language filter: ${lang}"))])
+  else {
+    let langLbl = if lang != "" then lang else "all languages";
+    let card = jo([
+      kv("title", js("Docs Lookup Plan")),
+      kv("subtitle", js("${tool} · ${truncStr(query, 72)} · ${langLbl}")),
+      kv("badge", js("docs/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Tool")), kv("value", js(tool)), kv("tone", js("ok"))]),
+        jo([kv("label", js("Language")), kv("value", js(langLbl)), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Hits cap")), kv("value", js("${show(limit)}")), kv("tone", js("neutral"))])
+      ])),
+      kv("checklist", ja([
+        jo([kv("label", js("Read-only Gemini API Docs MCP tool verified")), kv("status", js("done"))]),
+        jo([kv("label", js("Query bounded & language allowlisted")), kv("status", js("done"))]),
+        jo([kv("label", js("Chain target: docs/${tool}")), kv("status", js("done")), kv("detail", js("Grounded citations without open web browsing"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("docs")),
+      kv("action", js("search_plan")),
+      kv("plan", jo([
+        kv("connector", js("docs")),
+        kv("tool", js(tool)),
+        kv("query", js(query)),
+        kv("language", js(lang)),
+        kv("limit", jint(limit)),
+        kv("read_only_verified", jb(true))
+      ])),
+      kv("chain", jo([
+        kv("next_app", js("docs/${tool}")),
+        kv("mode", js("read"))
+      ])),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Read-only docs search plan approved for `docs/${tool}` (limit **${show(limit)}**)."))
+    ])
+  }
+}
+
+func handleFormatResults(params: Json) -> Json ! {} {
+  let title = strOr(params, "title", "Documentation Hits");
+  let hits = take(20, arrOr(params, "hits"));
+  let n = listLength(hits);
+  let card = jo([
+    kv("title", js(truncStr(title, 96))),
+    kv("subtitle", js("${show(n)} grounded doc chunks")),
+    kv("badge", js("docs/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Hits")), kv("value", js("${show(n)}")), kv("tone", js("ok"))])
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("docs")),
+    kv("action", js("format_results")),
+    kv("plan", jo([kv("hits_shown", jint(n))])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("Prepared **${show(n)}** grounded documentation hits."))
+  ])
+}
+
+export func runApp(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(e) => encode(jo([kv("ok", jb(false)), kv("error", js(e))])),
+    Ok(req) => {
+      let action = strOr(req, "action", "describe");
+      let params = match getObject(req, "params") { Some(o) => o, None => jo([]) };
+      if !(docsActionAllowed(action)) then
+        encode(jo([kv("ok", jb(false)), kv("error", js("unsupported docs app action: ${action}"))]))
+      else if action == "describe" then encode(handleDescribe())
+      else if action == "search_plan" then encode(handleSearchPlan(params))
+      else encode(handleFormatResults(params))
+    }
+  }
+}
+
+export func main(raw: string) -> () ! {IO} {
+  println(runApp(raw))
+}

@@ -21,7 +21,7 @@ func TestMCPWorkbenchStaticRulesAndCSS(t *testing.T) {
 		t.Fatalf("%s must not contain </style", cssPath)
 	}
 	for _, token := range []string{
-		`#apps-space:not([data-active-app="bigquery"]):not([data-active-app="sentry"]):not([data-active-app="browser"]) > #mcp-workbench`,
+		`#apps-space:not([data-active-app="bigquery"]):not([data-active-app="sentry"]):not([data-active-app="browser"]):not([data-active-app="email"]):not([data-active-app="gcs"]):not([data-active-app="docs"]):not([data-active-app="github"]) > #mcp-workbench`,
 		`.mcpw-shell`,
 		`.mcpw-setup-card`,
 		`.mcpw-form-card`,
@@ -103,10 +103,14 @@ const api = globalThis.WorldMCPWorkbench;
 assert.ok(api, 'WorldMCPWorkbench must be exported on globalThis');
 
 // 2. Pure helper checks
-assert.deepEqual(api.SUPPORTED_APPS, ['bigquery', 'sentry', 'browser']);
+assert.deepEqual(api.SUPPORTED_APPS, ['bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
 assert.equal(api.isSupportedMCPApp('bigquery'), true);
 assert.equal(api.isSupportedMCPApp('sentry'), true);
 assert.equal(api.isSupportedMCPApp('browser'), true);
+assert.equal(api.isSupportedMCPApp('email'), true);
+assert.equal(api.isSupportedMCPApp('gcs'), true);
+assert.equal(api.isSupportedMCPApp('docs'), true);
+assert.equal(api.isSupportedMCPApp('github'), true);
 assert.equal(api.isSupportedMCPApp('files'), false);
 assert.equal(api.safeBlobHref('/surface/app-runs/blob?app=bigquery&run=run-1-abcdef&file=output.json'),
   '/surface/app-runs/blob?app=bigquery&run=run-1-abcdef&file=output.json&download=1');
@@ -373,6 +377,28 @@ async function runFlowTests() {
   const browserPlanCall = fetchLog.filter(f => f.url === '/surface/apps/run-ail' && f.body.app === 'browser');
   assert.equal(browserPlanCall.length, 1);
   assert.equal(browserPlanCall[0].body.action, 'browse_plan');
+
+  // --- Flow E: Email, GCS, Docs, GitHub mount cleanly and wire Open in Studio ---
+  for (const [slug, inputId] of [
+    ['email', 'mcpw-email-query'],
+    ['gcs', 'mcpw-gcs-bucket'],
+    ['docs', 'mcpw-docs-query'],
+    ['github', 'mcpw-github-owner'],
+  ]) {
+    appsSpace.dataset.activeApp = slug;
+    inst.mountIntoAppsSpace();
+    await new Promise(r => setImmediate(r));
+    assert.ok(inst.panel.findById(inputId), slug + ' form input must render: ' + inputId);
+  }
+  let openedRef = '';
+  fakeWin.WorldOpenInFilesStudio = (ref) => { openedRef = ref; return true; };
+  appsSpace.dataset.activeApp = 'bigquery';
+  inst.mountIntoAppsSpace();
+  await new Promise(r => setImmediate(r));
+  const openBtn = inst.panel.findById('mcpw-open-studio-btn');
+  assert.ok(openBtn && !openBtn.hidden, 'Open in Studio button must appear when runRef exists');
+  await openBtn.dispatch('click');
+  assert.equal(openedRef, 'app-run:bigquery/run-1700000001-123456/output.json');
 }
 
 runFlowTests().catch(err => {

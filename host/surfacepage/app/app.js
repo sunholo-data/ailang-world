@@ -608,6 +608,46 @@
       hash: '#apps/browser',
       runAppKey: 'browser',
     }),
+    Object.freeze({
+      slug: 'email',
+      icon: '✉',
+      title: 'Email Archive',
+      summary: 'Read-only MailMate search, PDF attachment lookup & Document Studio chaining via eparse MCP',
+      badge: 'MCP App',
+      badgeTone: 'workbench',
+      hash: '#apps/email',
+      runAppKey: 'email',
+    }),
+    Object.freeze({
+      slug: 'gcs',
+      icon: '◫',
+      title: 'Cloud Storage',
+      summary: 'Read-only Google Cloud Storage explorer with Z3 path guards & Document Studio chaining',
+      badge: 'MCP App',
+      badgeTone: 'workbench',
+      hash: '#apps/gcs',
+      runAppKey: 'gcs',
+    }),
+    Object.freeze({
+      slug: 'docs',
+      icon: '§',
+      title: 'Gemini & Dev Docs',
+      summary: 'Grounded official Google Gemini API & SDK documentation lookup via hosted MCP',
+      badge: 'MCP App',
+      badgeTone: 'workbench',
+      hash: '#apps/docs',
+      runAppKey: 'docs',
+    }),
+    Object.freeze({
+      slug: 'github',
+      icon: '⎇',
+      title: 'GitHub Triage',
+      summary: 'Read-only GitHub issue & PR triage with Z3 mutation guards & linked World fix briefs',
+      badge: 'MCP App',
+      badgeTone: 'workbench',
+      hash: '#apps/github',
+      runAppKey: 'github',
+    }),
   ]);
 
   function builtinAppBySlug(slug) {
@@ -626,6 +666,10 @@
     if (raw === '#bigquery') return 'bigquery';
     if (raw === '#sentry') return 'sentry';
     if (raw === '#browser') return 'browser';
+    if (raw === '#email') return 'email';
+    if (raw === '#gcs') return 'gcs';
+    if (raw === '#docs') return 'docs';
+    if (raw === '#github') return 'github';
     return '';
   }
 
@@ -5047,7 +5091,11 @@
         else if (selectRun && typeof inst.selectRun === 'function') inst.selectRun(selectRun);
         if (!inst.state?.historyLoaded && typeof inst.loadHistory === 'function') inst.loadHistory();
       }
-    } else if (appDef.slug === 'bigquery' || appDef.slug === 'sentry' || appDef.slug === 'browser') {
+    } else if (
+      (window.WorldMCPWorkbench && typeof window.WorldMCPWorkbench.isSupportedMCPApp === 'function' && window.WorldMCPWorkbench.isSupportedMCPApp(appDef.slug))
+      || appDef.slug === 'bigquery' || appDef.slug === 'sentry' || appDef.slug === 'browser'
+      || appDef.slug === 'email' || appDef.slug === 'gcs' || appDef.slug === 'docs' || appDef.slug === 'github'
+    ) {
       const inst = window.WorldMCPWorkbench?._instance;
       if (inst && typeof inst.activateApp === 'function') {
         inst.activateApp(appDef.slug);

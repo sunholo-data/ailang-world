@@ -25,6 +25,26 @@ func TestExternalMCPAppManifestsValid(t *testing.T) {
 			wantTitle: "Sentry Error Triage",
 			wantViews: []string{"card", "table", "list", "checklist", "output-link"},
 		},
+		{
+			slug:      "email",
+			wantTitle: "Email Archive",
+			wantViews: []string{"card", "list", "output-link"},
+		},
+		{
+			slug:      "gcs",
+			wantTitle: "Cloud Storage",
+			wantViews: []string{"card", "table", "list", "output-link"},
+		},
+		{
+			slug:      "docs",
+			wantTitle: "Gemini & Dev Docs",
+			wantViews: []string{"card", "list", "output-link"},
+		},
+		{
+			slug:      "github",
+			wantTitle: "GitHub Triage",
+			wantViews: []string{"card", "list", "output-link"},
+		},
 	}
 
 	for _, tc := range cases {
@@ -82,6 +102,34 @@ func TestExternalMCPConnectorConfigsValidAndReadOnly(t *testing.T) {
 			wantProvider:  connector.SecretProviderFile0600,
 			wantTools:     []string{"find_organizations", "find_projects", "list_issues", "search_issues", "get_issue_details"},
 		},
+		{
+			slug:          "email",
+			file:          "email.connector.json",
+			wantTransport: connector.TransportStdio,
+			wantTools:     []string{"email_query", "email_search", "email_search_attachments", "email_show", "email_thread", "email_new", "email_attachments", "email_github", "email_stats", "email_triage_summary"},
+		},
+		{
+			slug:          "gcs",
+			file:          "gcs.connector.json",
+			wantTransport: connector.TransportStdio,
+			wantSecretEnv: "GOOGLE_APPLICATION_CREDENTIALS",
+			wantProvider:  connector.SecretProviderFile0600Path,
+			wantTools:     []string{"list_buckets", "get_bucket_metadata", "list_objects", "get_object_metadata", "read_object"},
+		},
+		{
+			slug:          "docs",
+			file:          "docs.connector.json",
+			wantTransport: connector.TransportHTTP,
+			wantTools:     []string{"gemini_search_docs", "gemini_get_doc"},
+		},
+		{
+			slug:          "github",
+			file:          "github.connector.json",
+			wantTransport: connector.TransportHTTP,
+			wantSecretEnv: "GITHUB_TOKEN",
+			wantProvider:  connector.SecretProviderFile0600,
+			wantTools:     []string{"list_issues", "get_issue", "list_pull_requests", "get_pull_request", "search_issues", "search_code"},
+		},
 	}
 
 	for _, tc := range cases {
@@ -100,15 +148,17 @@ func TestExternalMCPConnectorConfigsValidAndReadOnly(t *testing.T) {
 			if cfg.Transport != tc.wantTransport {
 				t.Errorf("transport = %q, want %q", cfg.Transport, tc.wantTransport)
 			}
-			sec, ok := cfg.Secrets[tc.wantSecretEnv]
-			if !ok {
-				t.Fatalf("missing secret %q in %s", tc.wantSecretEnv, path)
-			}
-			if sec.Provider != tc.wantProvider {
-				t.Errorf("secret %q provider = %q, want %q", tc.wantSecretEnv, sec.Provider, tc.wantProvider)
-			}
-			if !filepath.IsAbs(sec.Path) {
-				t.Errorf("secret %q path = %q, want absolute path", tc.wantSecretEnv, sec.Path)
+			if tc.wantSecretEnv != "" {
+				sec, ok := cfg.Secrets[tc.wantSecretEnv]
+				if !ok {
+					t.Fatalf("missing secret %q in %s", tc.wantSecretEnv, path)
+				}
+				if sec.Provider != tc.wantProvider {
+					t.Errorf("secret %q provider = %q, want %q", tc.wantSecretEnv, sec.Provider, tc.wantProvider)
+				}
+				if !filepath.IsAbs(sec.Path) {
+					t.Errorf("secret %q path = %q, want absolute path", tc.wantSecretEnv, sec.Path)
+				}
 			}
 			if len(cfg.Tools) != len(tc.wantTools) {
 				t.Fatalf("tools count = %d, want %d (%v)", len(cfg.Tools), len(tc.wantTools), tc.wantTools)

@@ -1,0 +1,39 @@
+{
+  "schema": "world/connector/v1",
+  "name": "gcs",
+  "transport": "stdio",
+  "command": [
+    "/opt/homebrew/bin/node",
+    "/Users/operator/.gemini/config/plugins/data-agent-kit-plugin/mcp/bin/mcp_proxy_bundle.cjs",
+    "https://storage.googleapis.com/storage/mcp"
+  ],
+  "timeout_ms": 30000,
+  "secrets": {
+    "GOOGLE_APPLICATION_CREDENTIALS": {
+      "provider": "file0600_path",
+      "path": "/Users/operator/.config/gcloud/application_default_credentials.json"
+    }
+  },
+  "tools": {
+    "list_buckets": {
+      "mode": "read",
+      "description": "List Cloud Storage buckets in a GCP project."
+    },
+    "get_bucket_metadata": {
+      "mode": "read",
+      "description": "Inspect metadata for one Cloud Storage bucket."
+    },
+    "list_objects": {
+      "mode": "read",
+      "description": "List objects inside a Cloud Storage bucket by prefix."
+    },
+    "get_object_metadata": {
+      "mode": "read",
+      "description": "Inspect metadata, size, and content type for one object."
+    },
+    "read_object": {
+      "mode": "read",
+      "description": "Read a bounded object (up to 8 MiB) from Cloud Storage."
+    }
+  }
+}

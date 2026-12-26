@@ -1,0 +1,269 @@
+module email/app
+
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getArray, getObject)
+import std/string (length as strLength, trim, toLower, contains, substring)
+import std/list (length as listLength, map, take)
+import std/io (println)
+
+-- Email Archive (apps/email/app.ail) — Live-executed AILANG World App.
+-- Pure read-only email search/query planning and A2UI triage rendering backed
+-- by Mark's local AILANG eparse MCP server (sunholo/eparse) under --caps IO.
+
+export func emailActionAllowed(action: string) -> bool ! {}
+ensures {
+  result == (action == "describe" || action == "search_plan" || action == "format_results")
+}
+tests [
+  ("describe", true),
+  ("search_plan", true),
+  ("format_results", true),
+  ("delete_email", false),
+  ("send_email", false),
+  ("", false)
+]
+{
+  action == "describe" || action == "search_plan" || action == "format_results"
+}
+
+export func emailToolAllowed(tool: string) -> bool ! {}
+ensures {
+  result == (
+    tool == "email_query"
+    || tool == "email_search"
+    || tool == "email_search_attachments"
+    || tool == "email_show"
+    || tool == "email_thread"
+    || tool == "email_new"
+    || tool == "email_attachments"
+    || tool == "email_github"
+    || tool == "email_stats"
+    || tool == "email_triage_summary"
+  )
+}
+tests [
+  ("email_query", true),
+  ("email_search", true),
+  ("email_search_attachments", true),
+  ("email_show", true),
+  ("email_thread", true),
+  ("email_new", true),
+  ("email_attachments", true),
+  ("email_github", true),
+  ("email_stats", true),
+  ("email_triage_summary", true),
+  ("submit_feedback", false),
+  ("delete_message", false),
+  ("", false)
+]
+{
+  tool == "email_query"
+    || tool == "email_search"
+    || tool == "email_search_attachments"
+    || tool == "email_show"
+    || tool == "email_thread"
+    || tool == "email_new"
+    || tool == "email_attachments"
+    || tool == "email_github"
+    || tool == "email_stats"
+    || tool == "email_triage_summary"
+}
+
+export func emailQuerySafe(q: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(q) <= 512
+    && !(contains(q, "\n"))
+    && !(contains(q, "\r"))
+    && !(contains(q, ";"))
+  )
+}
+tests [
+  ("from:alice@example.com after:2026-08-01", true),
+  ("invoice PDF renewal terms", true),
+  ("", true),
+  ("bad\nnewline", false),
+  ("bad\rcarriage", false),
+  ("bad;semi", false)
+]
+{
+  strLength(q) <= 512
+    && !(contains(q, "\n"))
+    && !(contains(q, "\r"))
+    && !(contains(q, ";"))
+}
+
+export func emailTopClamp(n: int) -> int ! {}
+ensures {
+  result >= 1 && result <= 50
+  && (n <= 0 || n > 50 || result == n)
+  && (n > 0 || result == 15)
+  && (n <= 50 || result == 50)
+}
+tests [
+  (-5, 15),
+  (0, 15),
+  (1, 1),
+  (15, 15),
+  (50, 50),
+  (200, 50)
+]
+{
+  if n <= 0 then 15
+  else if n > 50 then 50
+  else n
+}
+
+func strOr(j: Json, key: string, fallback: string) -> string ! {} {
+  match getString(j, key) {
+    Some(s) => trim(s),
+    None => fallback
+  }
+}
+
+func intOr(j: Json, key: string, fallback: int) -> int ! {} {
+  match getInt(j, key) {
+    Some(n) => n,
+    None => fallback
+  }
+}
+
+func arrOr(j: Json, key: string) -> list[Json] ! {} {
+  match getArray(j, key) {
+    Some(xs) => xs,
+    None => []
+  }
+}
+
+func truncStr(s: string, maxLen: int) -> string ! {} {
+  if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
+}
+
+func handleDescribe() -> Json ! {} {
+  let card = jo([
+    kv("title", js("Email Archive (AILANG)")),
+    kv("subtitle", js("Read-only MailMate archive search & attachment lookup powered by eparse MCP")),
+    kv("badge", js("email/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Mode")), kv("value", js("Read-only")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Result cap")), kv("value", js("1..50 (def 15)")), kv("tone", js("neutral"))]),
+      jo([kv("label", js("Chain")), kv("value", js("Document Studio")), kv("tone", js("ok"))])
+    ])),
+    kv("checklist", ja([
+      jo([kv("label", js("Read-only eparse MCP tool allowlist (Z3-verified)")), kv("status", js("done"))]),
+      jo([kv("label", js("Supports exact headers, semantic body search, and PDF attachment search")), kv("status", js("done"))]),
+      jo([kv("label", js("Outputs chain into Document Studio (app-run:) with full provenance")), kv("status", js("done"))])
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("email")),
+    kv("action", js("describe")),
+    kv("plan", jo([
+      kv("runtime", js("ailang")),
+      kv("module", js("email/app")),
+      kv("connector", js("email")),
+      kv("default_tool", js("email_search")),
+      kv("default_top", jint(15))
+    ])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("Email Archive validates read-only `eparse` MCP queries live in `apps/email/app.ail` and chains outputs into Document Studio."))
+  ])
+}
+
+func handleSearchPlan(params: Json) -> Json ! {} {
+  let rawTool = strOr(params, "tool", "email_search");
+  let query = strOr(params, "query", strOr(params, "expr", ""));
+  let since = strOr(params, "since", "7d");
+  let top = emailTopClamp(intOr(params, "top", intOr(params, "limit", 15)));
+  let needsQuery = rawTool == "email_query"
+    || rawTool == "email_search"
+    || rawTool == "email_search_attachments"
+    || rawTool == "email_show"
+    || rawTool == "email_thread"
+    || rawTool == "email_attachments";
+
+  if !(emailToolAllowed(rawTool)) then
+    jo([kv("ok", jb(false)), kv("error", js("disallowed email MCP tool: ${rawTool}"))])
+  else if !(emailQuerySafe(query)) then
+    jo([kv("ok", jb(false)), kv("error", js("email query rejected by safety guard (max 512 chars, no control chars or semicolons)"))])
+  else if needsQuery && query == "" then
+    jo([kv("ok", jb(false)), kv("error", js("query or message reference is required for ${rawTool}"))])
+  else {
+    let preview = if query != "" then truncStr(query, 80) else "window ${since}";
+    let card = jo([
+      kv("title", js("Email Archive Plan")),
+      kv("subtitle", js("${rawTool} · ${preview} · cap ${show(top)}")),
+      kv("badge", js("email/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Tool")), kv("value", js(rawTool)), kv("tone", js("ok"))]),
+        jo([kv("label", js("Max items")), kv("value", js("${show(top)}")), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Access")), kv("value", js("Read-only")), kv("tone", js("ok"))])
+      ])),
+      kv("checklist", ja([
+        jo([kv("label", js("Tool allowlisted as read-only in email/app.ail")), kv("status", js("done"))]),
+        jo([kv("label", js("Query bounded & sanitized (<= 512 chars)")), kv("status", js("done"))]),
+        jo([kv("label", js("Chain target: email/${rawTool}")), kv("status", js("done")), kv("detail", js("Open results directly in Document Studio via app-run:"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("email")),
+      kv("action", js("search_plan")),
+      kv("plan", jo([
+        kv("connector", js("email")),
+        kv("tool", js(rawTool)),
+        kv("query", js(query)),
+        kv("since", js(since)),
+        kv("top", jint(top)),
+        kv("read_only_verified", jb(true))
+      ])),
+      kv("chain", jo([
+        kv("next_app", js("email/${rawTool}")),
+        kv("mode", js("read"))
+      ])),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Read-only email plan approved for `email/${rawTool}` (cap **${show(top)}**)."))
+    ])
+  }
+}
+
+func handleFormatResults(params: Json) -> Json ! {} {
+  let title = strOr(params, "title", "Email Archive Results");
+  let rows = take(25, arrOr(params, "items"));
+  let n = listLength(rows);
+  let card = jo([
+    kv("title", js(truncStr(title, 96))),
+    kv("subtitle", js("${show(n)} matched messages")),
+    kv("badge", js("email/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Matches")), kv("value", js("${show(n)}")), kv("tone", js("ok"))])
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("email")),
+    kv("action", js("format_results")),
+    kv("plan", jo([kv("items_shown", jint(n))])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("Prepared **${show(n)}** email matches for inspection or Document Studio export."))
+  ])
+}
+
+export func runApp(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(e) => encode(jo([kv("ok", jb(false)), kv("error", js(e))])),
+    Ok(req) => {
+      let action = strOr(req, "action", "describe");
+      let params = match getObject(req, "params") { Some(o) => o, None => jo([]) };
+      if !(emailActionAllowed(action)) then
+        encode(jo([kv("ok", jb(false)), kv("error", js("unsupported email app action: ${action}"))]))
+      else if action == "describe" then encode(handleDescribe())
+      else if action == "search_plan" then encode(handleSearchPlan(params))
+      else encode(handleFormatResults(params))
+    }
+  }
+}
+
+export func main(raw: string) -> () ! {IO} {
+  println(runApp(raw))
+}

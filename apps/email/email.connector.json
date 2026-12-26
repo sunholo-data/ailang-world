@@ -1,0 +1,51 @@
+{
+  "schema": "world/connector/v1",
+  "name": "email",
+  "transport": "stdio",
+  "command": [
+    "/Users/operator/dev/sunholo/email-parse/scripts/eparse_mcp_serve.sh"
+  ],
+  "timeout_ms": 45000,
+  "tools": {
+    "email_query": {
+      "mode": "read",
+      "description": "Filter emails by structured headers (from:, subject:, after:, has:attachment, is:human)."
+    },
+    "email_search": {
+      "mode": "read",
+      "description": "Hybrid semantic + keyword search over indexed email bodies."
+    },
+    "email_search_attachments": {
+      "mode": "read",
+      "description": "Search inside parsed PDF, DOCX, and spreadsheet email attachments."
+    },
+    "email_show": {
+      "mode": "read",
+      "description": "Read one message by message_id or search term."
+    },
+    "email_thread": {
+      "mode": "read",
+      "description": "Display a complete conversation thread in chronological order."
+    },
+    "email_new": {
+      "mode": "read",
+      "description": "List recent incoming mail over a time window (e.g. today, 24h, 7d)."
+    },
+    "email_attachments": {
+      "mode": "read",
+      "description": "List attachments and extracted text metadata for a message."
+    },
+    "email_github": {
+      "mode": "read",
+      "description": "Triage GitHub notification mail into needs-you, CI, and chatter."
+    },
+    "email_stats": {
+      "mode": "read",
+      "description": "Check local email archive counts and per-mailbox sync freshness."
+    },
+    "email_triage_summary": {
+      "mode": "read",
+      "description": "Summarize distribution across email triage categories."
+    }
+  }
+}

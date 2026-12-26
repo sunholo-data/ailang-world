@@ -169,6 +169,9 @@ func buildStdioConnectorEnv(cfg *Config, secrets []ResolvedSecret) []string {
 	if cfg != nil && len(cfg.Command) > 0 && filepath.IsAbs(cfg.Command[0]) {
 		extraDirs = append(extraDirs, filepath.Dir(cfg.Command[0]))
 	}
+	if home := strings.TrimSpace(os.Getenv("HOME")); home != "" {
+		extraDirs = append(extraDirs, filepath.Join(home, ".local", "bin"), filepath.Join(home, ".ailang", "bin"))
+	}
 	extraDirs = append(extraDirs, "/opt/homebrew/bin", "/usr/local/bin")
 	env = augmentEnvPath(env, extraDirs)
 	if cfg != nil && len(cfg.Env) > 0 {

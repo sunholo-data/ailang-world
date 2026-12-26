@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-//go:embed files/app.ail bigquery/app.ail sentry/app.ail browser/app.ail
+//go:embed files/app.ail bigquery/app.ail sentry/app.ail browser/app.ail email/app.ail gcs/app.ail docs/app.ail github/app.ail
 var builtinAppFS embed.FS
 
 // BuiltinAppAIL returns the embedded AILANG source for a built-in World App, if any.

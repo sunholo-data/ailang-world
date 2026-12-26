@@ -1,0 +1,17 @@
+{
+  "schema": "world/connector/v1",
+  "name": "docs",
+  "transport": "http",
+  "url": "https://gemini-api-docs-mcp.dev",
+  "timeout_ms": 20000,
+  "tools": {
+    "gemini_search_docs": {
+      "mode": "read",
+      "description": "Search current upstream Google Gemini API and SDK documentation."
+    },
+    "gemini_get_doc": {
+      "mode": "read",
+      "description": "Retrieve full content of a documentation chunk by chunk_id."
+    }
+  }
+}

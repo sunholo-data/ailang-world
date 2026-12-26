@@ -179,6 +179,10 @@ ROOTS=(
   "apps|bigquery"
   "apps|sentry"
   "apps|browser"
+  "apps|email"
+  "apps|gcs"
+  "apps|docs"
+  "apps|github"
 )
 
 # Exact Leg-1 module manifest (identity allowlist, NOT a count). An intentional module
@@ -187,7 +191,11 @@ ROOTS=(
 LEG1_MODULES=(
   apps/bigquery/app.ail
   apps/browser/app.ail
+  apps/docs/app.ail
+  apps/email/app.ail
   apps/files/app.ail
+  apps/gcs/app.ail
+  apps/github/app.ail
   apps/sentry/app.ail
   design_docs/sketches/appevolution.ail
   design_docs/sketches/appmanifest.ail
@@ -450,6 +458,18 @@ REQUIRED_VERIFIED = {
     "apps/browser/app.ail": {
         "browserActionAllowed", "browserToolAllowed", "browserUrlSchemeOk",
         "browserViewportWClamp", "browserViewportHClamp"},
+    "apps/email/app.ail": {
+        "emailActionAllowed", "emailToolAllowed", "emailQuerySafe",
+        "emailTopClamp"},
+    "apps/gcs/app.ail": {
+        "gcsActionAllowed", "gcsToolAllowed", "gcsBucketOk",
+        "gcsObjectPathOk", "gcsPageSizeClamp"},
+    "apps/docs/app.ail": {
+        "docsActionAllowed", "docsToolAllowed", "docsQueryOk",
+        "docsLanguageAllowed", "docsLimitClamp"},
+    "apps/github/app.ail": {
+        "ghActionAllowed", "ghToolAllowed", "ghSlugOk",
+        "ghStateAllowed", "ghLimitClamp"},
     "design_docs/sketches/filesstudio.ail": {
         "formatMode", "exportTargetOk", "exportNeedsDocparse", "defaultExportExt",
         "contentSizeOk", "runRefShapeOk", "chainDepthOk", "filesActionOk"},
@@ -1148,6 +1168,121 @@ if passed != required or unexpected or len(tests) != len(required) or result.get
              f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
              f"failed_tests={result.get('failed_tests')}")
 print(f"   ✓ all {len(required)} apps/browser/app named tests pass")
+PY
+
+# ── Leg 2t — Email Archive World App named inline tests ─
+echo "── Leg 2t: apps/email/app named inline tests"
+( cd apps && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json email/app.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on email/app.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"emailActionAllowed": 6, "emailToolAllowed": 13, "emailQuerySafe": 6, "emailTopClamp": 6}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ apps/email/app test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ apps/email/app test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} apps/email/app named tests pass")
+PY
+
+# ── Leg 2u — Cloud Storage World App named inline tests ─
+echo "── Leg 2u: apps/gcs/app named inline tests"
+( cd apps && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json gcs/app.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on gcs/app.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"gcsActionAllowed": 6, "gcsToolAllowed": 10, "gcsBucketOk": 9,
+        "gcsObjectPathOk": 8, "gcsPageSizeClamp": 6}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ apps/gcs/app test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ apps/gcs/app test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} apps/gcs/app named tests pass")
+PY
+
+# ── Leg 2v — Gemini & Dev Docs World App named inline tests ─
+echo "── Leg 2v: apps/docs/app named inline tests"
+( cd apps && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json docs/app.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on docs/app.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"docsActionAllowed": 5, "docsToolAllowed": 4, "docsQueryOk": 5,
+        "docsLanguageAllowed": 8, "docsLimitClamp": 6}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ apps/docs/app test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ apps/docs/app test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} apps/docs/app named tests pass")
+PY
+
+# ── Leg 2w — GitHub Triage World App named inline tests ─
+echo "── Leg 2w: apps/github/app named inline tests"
+( cd apps && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json github/app.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on github/app.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"ghActionAllowed": 6, "ghToolAllowed": 10, "ghSlugOk": 9,
+        "ghStateAllowed": 5, "ghLimitClamp": 6}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ apps/github/app test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ apps/github/app test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} apps/github/app named tests pass")
 PY
 
 # ── Leg 2 — named inline tests (directory mode, V18/V22) ──────────────────────

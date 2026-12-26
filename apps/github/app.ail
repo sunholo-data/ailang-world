@@ -1,0 +1,292 @@
+module github/app
+
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getObject)
+import std/string (length as strLength, trim, toLower, startsWith, endsWith, contains, substring)
+import std/io (println)
+
+-- GitHub Triage (apps/github/app.ail) — Live-executed AILANG World App.
+-- Pure read-only GitHub issue/PR triage planning, repository slug validation,
+-- and fix-episode brief generation backed by https://api.githubcopilot.com/mcp/.
+
+export func ghActionAllowed(action: string) -> bool ! {}
+ensures {
+  result == (action == "describe" || action == "triage_plan" || action == "fix_brief")
+}
+tests [
+  ("describe", true),
+  ("triage_plan", true),
+  ("fix_brief", true),
+  ("merge_pr", false),
+  ("close_issue", false),
+  ("", false)
+]
+{
+  action == "describe" || action == "triage_plan" || action == "fix_brief"
+}
+
+export func ghToolAllowed(tool: string) -> bool ! {}
+ensures {
+  result == (
+    tool == "list_issues"
+    || tool == "get_issue"
+    || tool == "list_pull_requests"
+    || tool == "get_pull_request"
+    || tool == "search_issues"
+    || tool == "search_code"
+  )
+}
+tests [
+  ("list_issues", true),
+  ("get_issue", true),
+  ("list_pull_requests", true),
+  ("get_pull_request", true),
+  ("search_issues", true),
+  ("search_code", true),
+  ("create_issue", false),
+  ("merge_pull_request", false),
+  ("push_files", false),
+  ("", false)
+]
+{
+  tool == "list_issues"
+    || tool == "get_issue"
+    || tool == "list_pull_requests"
+    || tool == "get_pull_request"
+    || tool == "search_issues"
+    || tool == "search_code"
+}
+
+export func ghSlugOk(slug: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(slug) >= 1 && strLength(slug) <= 100
+    && !(startsWith(slug, "-"))
+    && !(startsWith(slug, "."))
+    && !(endsWith(slug, "."))
+    && !(contains(slug, ".."))
+    && !(contains(slug, "/"))
+    && !(contains(slug, "\\"))
+    && !(contains(slug, " "))
+    && !(contains(slug, ";"))
+  )
+}
+tests [
+  ("sunholo-data", true),
+  ("ailang-world", true),
+  ("ailang.v1", true),
+  ("", false),
+  ("-bad", false),
+  ("bad..name", false),
+  ("owner/repo", false),
+  ("has space", false),
+  ("bad;semi", false)
+]
+{
+  strLength(slug) >= 1 && strLength(slug) <= 100
+    && !(startsWith(slug, "-"))
+    && !(startsWith(slug, "."))
+    && !(endsWith(slug, "."))
+    && !(contains(slug, ".."))
+    && !(contains(slug, "/"))
+    && !(contains(slug, "\\"))
+    && !(contains(slug, " "))
+    && !(contains(slug, ";"))
+}
+
+export func ghStateAllowed(st: string) -> bool ! {}
+ensures {
+  result == (st == "open" || st == "closed" || st == "all")
+}
+tests [
+  ("open", true),
+  ("closed", true),
+  ("all", true),
+  ("merged", false),
+  ("", false)
+]
+{
+  st == "open" || st == "closed" || st == "all"
+}
+
+export func ghLimitClamp(n: int) -> int ! {}
+ensures {
+  result >= 1 && result <= 50
+  && (n <= 0 || n > 50 || result == n)
+  && (n > 0 || result == 20)
+  && (n <= 50 || result == 50)
+}
+tests [
+  (-2, 20),
+  (0, 20),
+  (1, 1),
+  (20, 20),
+  (50, 50),
+  (100, 50)
+]
+{
+  if n <= 0 then 20
+  else if n > 50 then 50
+  else n
+}
+
+func strOr(j: Json, key: string, fallback: string) -> string ! {} {
+  match getString(j, key) {
+    Some(s) => trim(s),
+    None => fallback
+  }
+}
+
+func intOr(j: Json, key: string, fallback: int) -> int ! {} {
+  match getInt(j, key) {
+    Some(n) => n,
+    None => fallback
+  }
+}
+
+func truncStr(s: string, maxLen: int) -> string ! {} {
+  if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
+}
+
+func handleDescribe() -> Json ! {} {
+  let card = jo([
+    kv("title", js("GitHub Triage (AILANG)")),
+    kv("subtitle", js("Read-only GitHub issues & PR triage with linked World fix-episode briefs")),
+    kv("badge", js("github/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Mode")), kv("value", js("Read-only")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Credentials")), kv("value", js("file0600 PAT")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Limit")), kv("value", js("1..50 (def 20)")), kv("tone", js("neutral"))])
+    ])),
+    kv("checklist", ja([
+      jo([kv("label", js("Official GitHub MCP (https://api.githubcopilot.com/mcp/)")), kv("status", js("done"))]),
+      jo([kv("label", js("Read-only allowlist refuses create/merge/push mutations (Z3-verified)")), kv("status", js("done"))]),
+      jo([kv("label", js("Outputs chain into Document Studio & linked fix episodes")), kv("status", js("done"))])
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("github")),
+    kv("action", js("describe")),
+    kv("plan", jo([
+      kv("runtime", js("ailang")),
+      kv("module", js("github/app")),
+      kv("connector", js("github")),
+      kv("default_tool", js("list_issues")),
+      kv("default_limit", jint(20))
+    ])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("GitHub Triage validates read-only issue/PR inspection live in `apps/github/app.ail` behind blind `GITHUB_TOKEN` auth."))
+  ])
+}
+
+func handleTriagePlan(params: Json) -> Json ! {} {
+  let tool = strOr(params, "tool", "list_issues");
+  let owner = strOr(params, "owner", "");
+  let repo = strOr(params, "repo", "");
+  let st = toLower(strOr(params, "state", "open"));
+  let query = strOr(params, "query", "");
+  let limit = ghLimitClamp(intOr(params, "limit", 20));
+  let isSearch = tool == "search_issues" || tool == "search_code";
+
+  if !(ghToolAllowed(tool)) then
+    jo([kv("ok", jb(false)), kv("error", js("disallowed GitHub tool: ${tool}"))])
+  else if !(ghStateAllowed(st)) then
+    jo([kv("ok", jb(false)), kv("error", js("unsupported GitHub state: ${st} (want open, closed, or all)"))])
+  else if !(isSearch) && (!(ghSlugOk(owner)) || !(ghSlugOk(repo))) then
+    jo([kv("ok", jb(false)), kv("error", js("valid owner and repo slugs are required for ${tool}"))])
+  else if isSearch && strLength(query) < 2 then
+    jo([kv("ok", jb(false)), kv("error", js("search query must be at least 2 characters for ${tool}"))])
+  else {
+    let scopeLbl = if isSearch then truncStr(query, 64) else "${owner}/${repo} (${st})";
+    let card = jo([
+      kv("title", js("GitHub Triage Plan")),
+      kv("subtitle", js("${tool} · ${scopeLbl}")),
+      kv("badge", js("github/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Tool")), kv("value", js(tool)), kv("tone", js("ok"))]),
+        jo([kv("label", js("State")), kv("value", js(st)), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Limit")), kv("value", js("${show(limit)}")), kv("tone", js("neutral"))])
+      ])),
+      kv("checklist", ja([
+        jo([kv("label", js("Read-only GitHub MCP tool verified")), kv("status", js("done"))]),
+        jo([kv("label", js("Host injects Authorization Bearer from file0600 GITHUB_TOKEN")), kv("status", js("done"))]),
+        jo([kv("label", js("Chain target: github/${tool}")), kv("status", js("done"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("github")),
+      kv("action", js("triage_plan")),
+      kv("plan", jo([
+        kv("connector", js("github")),
+        kv("tool", js(tool)),
+        kv("owner", js(owner)),
+        kv("repo", js(repo)),
+        kv("state", js(st)),
+        kv("query", js(query)),
+        kv("limit", jint(limit)),
+        kv("read_only_verified", jb(true))
+      ])),
+      kv("chain", jo([
+        kv("next_app", js("github/${tool}")),
+        kv("mode", js("read"))
+      ])),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Read-only GitHub triage plan approved for `github/${tool}` on `${scopeLbl}`."))
+    ])
+  }
+}
+
+func handleFixBrief(params: Json) -> Json ! {} {
+  let owner = strOr(params, "owner", "");
+  let repo = strOr(params, "repo", "");
+  let issueNum = intOr(params, "issue_number", 0);
+  let title = strOr(params, "title", "GitHub Issue Fix");
+  if !(ghSlugOk(owner)) || !(ghSlugOk(repo)) || issueNum <= 0 then
+    jo([kv("ok", jb(false)), kv("error", js("fix_brief requires valid owner, repo, and positive issue_number"))])
+  else {
+    let brief = "Investigate and fix ${owner}/${repo}#${show(issueNum)} (${truncStr(title, 96)}). Keep edits minimal and add regression tests.";
+    let card = jo([
+      kv("title", js("Linked Episode Brief · ${owner}/${repo}#${show(issueNum)}")),
+      kv("subtitle", js(truncStr(title, 96))),
+      kv("badge", js("github/app.ail")),
+      kv("checklist", ja([
+        jo([kv("label", js("Reproduce issue in isolated worktree")), kv("status", js("waiting"))]),
+        jo([kv("label", js("Implement fix and regression test")), kv("status", js("waiting"))]),
+        jo([kv("label", js("Verify suite before requesting review")), kv("status", js("waiting"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("github")),
+      kv("action", js("fix_brief")),
+      kv("plan", jo([
+        kv("owner", js(owner)),
+        kv("repo", js(repo)),
+        kv("issue_number", jint(issueNum)),
+        kv("episode_brief", js(brief))
+      ])),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js(brief))
+    ])
+  }
+}
+
+export func runApp(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(e) => encode(jo([kv("ok", jb(false)), kv("error", js(e))])),
+    Ok(req) => {
+      let action = strOr(req, "action", "describe");
+      let params = match getObject(req, "params") { Some(o) => o, None => jo([]) };
+      if !(ghActionAllowed(action)) then
+        encode(jo([kv("ok", jb(false)), kv("error", js("unsupported github app action: ${action}"))]))
+      else if action == "describe" then encode(handleDescribe())
+      else if action == "triage_plan" then encode(handleTriagePlan(params))
+      else encode(handleFixBrief(params))
+    }
+  }
+}
+
+export func main(raw: string) -> () ! {IO} {
+  println(runApp(raw))
+}
