@@ -1928,7 +1928,8 @@ func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapsh
 	snapJSON, _ := json.Marshal(snap)
 	var b strings.Builder
 	b.WriteString("You are the AILANG World OS Assistant embedded in /surface and /surface/repos.\n")
-	b.WriteString("Answer the operator concisely in clean Markdown using ONLY the live World state JSON, any read-only CLI inspection outputs, and any attached view context below.\n")
+	b.WriteString("CRITICAL EXECUTION RULE: Answer in ONE direct turn using ONLY the live World state JSON, active-app context, and read-only CLI inspection outputs below. Do NOT invoke any file, shell, search, web, or MCP tools during this turn — if code edits or repo investigation are needed, immediately emit a fenced ```world-action `episode_launch` block so the operator can launch a confined episode with one click.\n")
+	b.WriteString("Answer the operator concisely in clean Markdown.\n")
 	b.WriteString("Never invent episodes, schedules, PRs, presets, or errors that are not in the snapshot.\n")
 	b.WriteString("Never claim you executed mutations yourself — the Surface UI renders clickable Action Cards below your reply.\n")
 	b.WriteString("When guiding the operator through UI steps, include concise \"How to do this yourself\" paths (e.g. `Top Bar → Repos → Filter \"world\" → Grant standing allowance`) matching the Action Card `how_to` / `ui_target` guidance.\n")
@@ -2006,10 +2007,15 @@ func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapsh
 	return b.String()
 }
 
-func assistantFallbackDirs() []string {
+func (d *Daemon) assistantFallbackDirs() []string {
 	dirs := []string{"/opt/homebrew/bin", "/usr/local/bin"}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		dirs = append([]string{filepath.Join(home, ".local", "bin")}, dirs...)
+	}
+	if d != nil {
+		if nodeBin := strings.TrimSpace(d.cfg.ExecNode); nodeBin != "" && filepath.IsAbs(nodeBin) {
+			dirs = append([]string{filepath.Dir(nodeBin)}, dirs...)
+		}
 	}
 	return dirs
 }
@@ -2034,7 +2040,7 @@ func resolveAssistantBinary(name, pathEnv string, fallbackDirs []string) (string
 func buildAssistantLLMArgs(engine, fullPrompt, screenshotPath string) (binName string, args []string, err error) {
 	switch engine {
 	case "agy":
-		return "agy", []string{"-p", fullPrompt, "--disable-slash-commands", "--output-format", "text", "--print-timeout", "55s"}, nil
+		return "agy", []string{"-p", fullPrompt, "--effort", "low", "--disable-slash-commands", "--output-format", "text", "--print-timeout", "55s"}, nil
 	case "codex":
 		args = []string{"exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral"}
 		if strings.TrimSpace(screenshotPath) != "" {
@@ -2059,7 +2065,7 @@ func (d *Daemon) invokeAssistantLLM(ctx context.Context, engine, fullPrompt, scr
 		}
 		return out, err
 	}
-	fallback := assistantFallbackDirs()
+	fallback := d.assistantFallbackDirs()
 	env := enrichedGHEnv(os.Environ(), fallback)
 
 	binName, args, err := buildAssistantLLMArgs(engine, fullPrompt, screenshotPath)

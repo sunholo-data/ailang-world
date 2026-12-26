@@ -585,6 +585,45 @@ func (d *Daemon) formatActiveAppPromptContext(ctx context.Context, viewCtx *assi
 	if len(viewCtx.AppRunRefs) > 0 {
 		fmt.Fprintf(&b, "- Attached app-run refs: %s\n", strings.Join(viewCtx.AppRunRefs, ", "))
 	}
+	if cfg, found, loadErr := d.loadInstalledSurfaceConnector(app); found {
+		if loadErr != nil {
+			fmt.Fprintf(&b, "- Connector `%s`: installed (config error: %s)\n", app, sanitizeConnectorLoadError(loadErr, ""))
+		} else if cfg != nil {
+			status := checkConnectorSecretsStatus(cfg)
+			fmt.Fprintf(&b, "- Connector `%s`: installed, transport=%s, secret_status=%s\n", app, cfg.Transport, status)
+			if len(cfg.Env) > 0 {
+				envKeys := make([]string, 0, len(cfg.Env))
+				for k := range cfg.Env {
+					envKeys = append(envKeys, k)
+				}
+				sort.Strings(envKeys)
+				pairs := make([]string, 0, len(envKeys))
+				for _, k := range envKeys {
+					pairs = append(pairs, fmt.Sprintf("%s=%s", k, cfg.Env[k]))
+				}
+				fmt.Fprintf(&b, "- Connector non-secret env: %s\n", strings.Join(pairs, ", "))
+			}
+		}
+	}
+	if runsRoot := d.appRunsRoot(); runsRoot != "" {
+		d.appRunsMu.Lock()
+		recentRuns, runsErr := listAppRunsLocked(runsRoot, app, 2)
+		d.appRunsMu.Unlock()
+		if runsErr == nil && len(recentRuns) > 0 {
+			b.WriteString("- Recent runs for active app:\n")
+			for _, r := range recentRuns {
+				snippet := strings.TrimSpace(r.Error)
+				if snippet == "" {
+					snippet = strings.TrimSpace(r.PreviewJSON)
+				}
+				snippet = strings.Join(strings.Fields(snippet), " ")
+				if len(snippet) > 360 {
+					snippet = snippet[:360] + "…"
+				}
+				fmt.Fprintf(&b, "  - `%s` (%s, status=%s): %s\n", r.ID, r.Action, r.Status, snippet)
+			}
+		}
+	}
 	if len(commits) > 0 {
 		b.WriteString("- Recent commits:\n")
 		for _, c := range commits {

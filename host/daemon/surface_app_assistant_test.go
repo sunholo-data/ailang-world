@@ -563,7 +563,7 @@ func TestSurfaceAssistantViewContextScreenshotAndInputPersistence(t *testing.T) 
 	if err != nil || agyBin != "agy" {
 		t.Fatalf("buildAssistantLLMArgs(agy) = %q, %v", agyBin, err)
 	}
-	wantAgyArgs := []string{"-p", "hello", "--disable-slash-commands", "--output-format", "text", "--print-timeout", "55s"}
+	wantAgyArgs := []string{"-p", "hello", "--effort", "low", "--disable-slash-commands", "--output-format", "text", "--print-timeout", "55s"}
 	if len(agyArgs) != len(wantAgyArgs) {
 		t.Fatalf("agy args = %v, want %v", agyArgs, wantAgyArgs)
 	}
@@ -571,6 +571,12 @@ func TestSurfaceAssistantViewContextScreenshotAndInputPersistence(t *testing.T) 
 		if agyArgs[i] != wantAgyArgs[i] {
 			t.Fatalf("agy args[%d] = %q, want %q (all: %v)", i, agyArgs[i], wantAgyArgs[i], agyArgs)
 		}
+	}
+	// Verify ExecNode bin dir is included in assistantFallbackDirs so nvm-installed codex/claude are found under launchd.
+	dNode := &Daemon{cfg: Config{ExecNode: "/Users/operator/.nvm/versions/node/v25.5.0/bin/node"}}
+	fbDirs := dNode.assistantFallbackDirs()
+	if len(fbDirs) == 0 || fbDirs[0] != "/Users/operator/.nvm/versions/node/v25.5.0/bin" {
+		t.Fatalf("assistantFallbackDirs() = %v, want ExecNode dir first", fbDirs)
 	}
 	bin, codexArgs, err := buildAssistantLLMArgs("codex", "hello", "/tmp/shot.png")
 	if err != nil || bin != "codex" {
