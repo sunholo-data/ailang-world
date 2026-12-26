@@ -394,25 +394,57 @@
   gap: 4px;
 }
 
-.fsw-side-item {
-  width: 100%;
-  appearance: none;
-  text-align: left;
+.fsw-side-item-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   border: 1px solid transparent;
   border-radius: 8px;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.fsw-side-item-row:hover {
+  background: var(--card);
+  border-color: var(--line);
+}
+
+.fsw-side-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  appearance: none;
+  text-align: left;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
-  padding: 7px 9px;
+  padding: 7px 8px;
   display: flex;
   flex-direction: column;
   gap: 3px;
   cursor: pointer;
   color: var(--text);
-  transition: background 120ms ease, border-color 120ms ease;
 }
 
-.fsw-side-item:hover {
+.fsw-side-dl {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
   background: var(--card);
-  border-color: var(--line);
+  color: var(--app, #1d6e62);
+  font: 700 13px/1 var(--mono);
+  text-decoration: none;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.fsw-side-dl:hover {
+  background: var(--app, #1d6e62);
+  border-color: var(--app, #1d6e62);
+  color: #ffffff;
 }
 
 .fsw-side-item-title {

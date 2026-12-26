@@ -228,7 +228,14 @@ func (d *Daemon) chainDocparseParseBytes(
 		}
 		names = append(names, safeOut)
 	}
-	sort.Strings(names)
+	sort.Slice(names, func(i, j int) bool {
+		ei := strings.ToLower(filepath.Ext(names[i]))
+		ej := strings.ToLower(filepath.Ext(names[j]))
+		if (ei == ".md") != (ej == ".md") {
+			return ei == ".md"
+		}
+		return names[i] < names[j]
+	})
 	if len(names) == 0 && len(stdoutBytes) > 0 {
 		fallbackName := deriveConvertOutputName(safeInputName, ".md")
 		if err := os.WriteFile(filepath.Join(outStageDir, fallbackName), stdoutBytes, 0o600); err == nil {

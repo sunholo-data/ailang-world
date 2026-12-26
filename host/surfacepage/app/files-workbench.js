@@ -111,6 +111,35 @@ Welcome to **Document Studio** — a calm, multi-format workspace inside AILANG 
     return clean ? clean.slice(0, 8) : '';
   }
 
+  // Deduplicate Recent runs so internal chained docparse sub-runs owned by a
+  // files run (or redundant parse sidecars) don't flood the sidebar.
+  function filterRecentRunsForSidebar(runs) {
+    const list = Array.isArray(runs) ? runs.filter(r => r && (r.app === 'files' || r.app === 'docparse')) : [];
+    const ownedDocparseIds = new Set();
+    for (const r of list) {
+      if (r.app === 'files' && r.chained_run_id) {
+        ownedDocparseIds.add(r.chained_run_id);
+      }
+    }
+    return list.filter(r => {
+      if (r.app === 'docparse' && ownedDocparseIds.has(r.id)) return false;
+      // Hide internal parse runs created just by re-opening an existing app-run artifact.
+      if (r.app === 'docparse' && r.action === 'parse' && r.parent_run_ref) return false;
+      return Array.isArray(r.outputs) && r.outputs.length > 0;
+    });
+  }
+
+  // Pick the best artifact to display/download vs. the best artifact to edit in Studio.
+  function pickRunArtifacts(run) {
+    const outs = Array.isArray(run && run.outputs) ? run.outputs : [];
+    if (!outs.length) return { primary: null, editable: null };
+    const nonJson = outs.find(o => o && o.name && !o.name.toLowerCase().endsWith('.json'));
+    const primary = nonJson || outs[0];
+    const mdOut = outs.find(o => o && o.name && /\.(md|txt|qmd)$/i.test(o.name));
+    const editable = (run.app === 'files' && mdOut) ? mdOut : (mdOut || primary);
+    return { primary, editable };
+  }
+
   function formatRunTime(iso) {
     const s = String(iso || '').trim();
     const m = s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
@@ -952,6 +981,20 @@ Welcome to **Document Studio** — a calm, multi-format workspace inside AILANG 
         renderBanner();
         syncStatusAndFooter();
         loadHistory();
+
+        // When explicitly exporting, trigger the safe browser download immediately.
+        if (action === 'export') {
+          const dlHref = safeBlobHref(state.lastDownloadUrl);
+          if (dlHref && typeof doc.createElement === 'function' && doc.body) {
+            const a = doc.createElement('a');
+            a.setAttribute('href', dlHref);
+            a.setAttribute('download', state.lastDownloadName || 'output');
+            a.hidden = true;
+            doc.body.appendChild(a);
+            if (typeof a.click === 'function') a.click();
+            a.remove();
+          }
+        }
       } catch (err) {
         state.bannerKind = 'error';
         state.bannerText = (err && err.message) ? err.message : 'Network error saving document';
@@ -973,7 +1016,7 @@ Welcome to **Document Studio** — a calm, multi-format workspace inside AILANG 
         if (!resp.ok) return;
         const data = await resp.json().catch(() => null);
         if (data && Array.isArray(data.runs)) {
-          state.recentRuns = data.runs.filter(r => r && (r.app === 'files' || r.app === 'docparse'));
+          state.recentRuns = filterRecentRunsForSidebar(data.runs);
           state.historyLoaded = true;
           if (state.sidebarTab === 'recent') renderSidebarContent();
         }
@@ -1012,19 +1055,42 @@ Welcome to **Document Studio** — a calm, multi-format workspace inside AILANG 
         }
         const ul = el('ul', 'fsw-side-list');
         for (const run of state.recentRuns) {
-          const out = Array.isArray(run.outputs) && run.outputs[0] ? run.outputs[0] : null;
-          if (!out) continue;
-          const ref = formatAppRunRefJS(run.app, run.id, out.name);
-          const li = el('li');
+          const { primary, editable } = pickRunArtifacts(run);
+          if (!primary) continue;
+          const editTarget = editable || primary;
+          const ref = formatAppRunRefJS(run.app, run.id, editTarget.name);
+          const li = el('li', 'fsw-side-item-row');
           const btn = el('button', 'fsw-side-item');
           btn.type = 'button';
-          btn.appendChild(el('span', 'fsw-side-item-title', out.name));
+          btn.title = 'Open in Document Studio';
+          btn.appendChild(el('span', 'fsw-side-item-title', primary.name));
           const trail = Array.isArray(run.chain_trail) && run.chain_trail.length
             ? buildChainTrailLabel(run.chain_trail)
             : run.app;
           btn.appendChild(el('span', 'fsw-side-item-meta', `${trail} · ${formatRunTime(run.created_at)}`));
-          btn.addEventListener('click', () => openRunRef(ref));
+          btn.addEventListener('click', () => {
+            openRunRef(ref).then(() => {
+              // Keep the exported filename/target format handy when reopening a files export.
+              if (run.app === 'files' && primary.name && primary.name !== editTarget.name) {
+                state.filename = primary.name;
+                state.exportExt = defaultExportForFilename(primary.name);
+                filenameInput.value = state.filename;
+                exportSelect.value = state.exportExt;
+                syncStatusAndFooter();
+              }
+            });
+          });
           li.appendChild(btn);
+
+          const dlHref = safeBlobHref(primary.download_url);
+          if (dlHref) {
+            const dl = el('a', 'fsw-side-dl', '↓');
+            dl.setAttribute('href', dlHref);
+            dl.setAttribute('download', primary.name || 'output');
+            dl.setAttribute('aria-label', 'Download ' + primary.name);
+            dl.title = 'Download ' + primary.name;
+            li.appendChild(dl);
+          }
           ul.appendChild(li);
         }
         sideContent.appendChild(ul);
@@ -1213,9 +1279,10 @@ Welcome to **Document Studio** — a calm, multi-format workspace inside AILANG 
 
     const selectRun = (run) => {
       if (!run || typeof run !== 'object') return;
-      const out = Array.isArray(run.outputs) && run.outputs[0] ? run.outputs[0] : null;
-      if (out) {
-        const ref = formatAppRunRefJS(run.app || 'files', run.id, out.name);
+      const { primary, editable } = pickRunArtifacts(run);
+      const target = editable || primary;
+      if (target) {
+        const ref = formatAppRunRefJS(run.app || 'files', run.id, target.name);
         if (ref) openRunRef(ref);
       }
     };
@@ -1261,6 +1328,8 @@ Welcome to **Document Studio** — a calm, multi-format workspace inside AILANG 
     defaultExportForFilename,
     formatAppRunRefJS,
     buildChainTrailLabel,
+    filterRecentRunsForSidebar,
+    pickRunArtifacts,
     safeExternalHref,
     safeBlobHref,
     parseInlineTokens,

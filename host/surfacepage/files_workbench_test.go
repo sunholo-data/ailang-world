@@ -101,6 +101,20 @@ assert.equal(api.formatAppRunRefJS('files', 'run-1-abcdef', 'notes.md'), 'app-ru
 assert.equal(api.buildChainTrailLabel(['docparse', 'files', 'docparse']), 'docparse → files → docparse');
 assert.equal(api.buildChainTrailLabel([]), 'files');
 
+// Recent runs deduplication & artifact selection (no .json sidecars or owned child runs)
+const filtered = api.filterRecentRunsForSidebar([
+  { id: 'run-3-cccccc', app: 'docparse', action: 'parse', parent_run_ref: 'app-run:files/run-1-aaaaaa/deck.pptx', outputs: [{ name: 'deck.pptx.json' }, { name: 'deck.pptx.md' }] },
+  { id: 'run-2-bbbbbb', app: 'docparse', action: 'convert', outputs: [{ name: 'deck.pptx' }] },
+  { id: 'run-1-aaaaaa', app: 'files', action: 'export', chained_run_id: 'run-2-bbbbbb', outputs: [{ name: 'deck.pptx' }, { name: 'deck.md' }] },
+]);
+assert.deepEqual(filtered.map(r => r.id), ['run-1-aaaaaa']);
+const picked = api.pickRunArtifacts(filtered[0]);
+assert.equal(picked.primary.name, 'deck.pptx');
+assert.equal(picked.editable.name, 'deck.md');
+const pickedDocparse = api.pickRunArtifacts({ app: 'docparse', outputs: [{ name: 'a.json' }, { name: 'a.md' }] });
+assert.equal(pickedDocparse.primary.name, 'a.md');
+assert.equal(pickedDocparse.editable.name, 'a.md');
+
 // Safe URL checks
 assert.equal(api.safeExternalHref('https://example.com/a'), 'https://example.com/a');
 assert.equal(api.safeExternalHref('javascript:alert(1)'), '');
