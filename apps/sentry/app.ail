@@ -1,29 +1,30 @@
 module sentry/app
 
-import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getObject)
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getObject, getArray)
+import std/list (length as listLength, map, take)
 import std/string (length as strLength, trim, toLower, endsWith, startsWith, contains, substring)
 import std/io (println)
 
 -- Sentry Error Triage (apps/sentry/app.ail) — Live-executed AILANG World App.
 -- Pure slug validation, issue-limit clamping, query-length bounds, severity
--- allowlists, triage planning, and confined-episode fix brief generation
--- executed directly by ailang-worldd via host/worldappail under --caps IO
--- (zero FS/Net/Env capabilities).
+-- allowlists, triage planning, result table formatting, and confined-episode
+-- fix brief generation executed directly by ailang-worldd via host/worldappail.
 
 export func sentryActionAllowed(action: string) -> bool ! {}
 ensures {
-  result == (action == "describe" || action == "triage_plan" || action == "fix_brief")
+  result == (action == "describe" || action == "triage_plan" || action == "fix_brief" || action == "format_results")
 }
 tests [
   ("describe", true),
   ("triage_plan", true),
   ("fix_brief", true),
+  ("format_results", true),
   ("resolve_issue", false),
   ("delete_issue", false),
   ("", false)
 ]
 {
-  action == "describe" || action == "triage_plan" || action == "fix_brief"
+  action == "describe" || action == "triage_plan" || action == "fix_brief" || action == "format_results"
 }
 
 export func sentryToolAllowed(tool: string) -> bool ! {}
@@ -339,6 +340,54 @@ func handleFixBrief(params: Json) -> Json ! {} {
   }
 }
 
+func arrOr(j: Json, k: string) -> [Json] ! {} {
+  match getArray(j, k) { Some(xs) => xs, None => [] }
+}
+
+func formatSentryRow(r: Json) -> Json ! {} {
+  let id = strOr(r, "shortId", strOr(r, "id", "—"));
+  let lvl = strOr(r, "level", "error");
+  let title = strOr(r, "title", strOr(r, "culprit", ""));
+  let cnt = strOr(r, "count", "${show(intOr(r, "count", 0))}");
+  let seen = strOr(r, "lastSeen", strOr(r, "last_seen", ""));
+  ja([
+    js(truncStr(id, 24)),
+    js(truncStr(lvl, 16)),
+    js(truncStr(title, 120)),
+    js(truncStr(cnt, 16)),
+    js(truncStr(seen, 24))
+  ])
+}
+
+func handleFormatResults(params: Json) -> Json ! {} {
+  let title = strOr(params, "title", "Sentry Issues");
+  let rawItems = arrOr(params, "items");
+  let rawList = if listLength(rawItems) > 0 then rawItems else arrOr(params, "issues");
+  let rows = take(30, rawList);
+  let n = listLength(rows);
+  let tableRows = map(\r. formatSentryRow(r), rows);
+  let card = jo([
+    kv("title", js(truncStr(title, 96))),
+    kv("subtitle", js("${show(n)} issues")),
+    kv("badge", js("sentry/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Issues")), kv("value", js("${show(n)}")), kv("tone", js("warn"))])
+    ])),
+    kv("table", jo([
+      kv("columns", ja([js("ID"), js("Level"), js("Title"), js("Events"), js("Last Seen")])),
+      kv("rows", ja(tableRows))
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("sentry")),
+    kv("action", js("format_results")),
+    kv("plan", jo([kv("items_shown", jint(n))])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("Rendered **${show(n)}** Sentry issues via `apps/sentry/app.ail`."))
+  ])
+}
+
 export func runApp(raw: string) -> string ! {} {
   match decode(raw) {
     Err(e) => encode(jo([kv("ok", jb(false)), kv("error", js(e))])),
@@ -349,6 +398,7 @@ export func runApp(raw: string) -> string ! {} {
         encode(jo([kv("ok", jb(false)), kv("error", js("unsupported sentry app action: ${action}"))]))
       else if action == "describe" then encode(handleDescribe())
       else if action == "triage_plan" then encode(handleTriagePlan(params))
+      else if action == "format_results" then encode(handleFormatResults(params))
       else encode(handleFixBrief(params))
     }
   }

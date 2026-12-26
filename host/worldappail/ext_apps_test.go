@@ -2,6 +2,7 @@ package worldappail
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -352,5 +353,46 @@ func TestRunEmailGcsDocsGitHubAppsLiveAILANG(t *testing.T) {
 	})
 	if err != nil || ghBad.OK {
 		t.Fatalf("expected github mutation refusal, got err=%v resp=%+v", err, ghBad)
+	}
+	ghFmt, err := Run(ctx, bin, appsDir, Request{
+		App:    "github",
+		Action: "format_results",
+		Params: map[string]any{
+			"title": "Open Issues",
+			"items": []map[string]any{
+				{"number": 7, "state": "open", "title": "Hot reload AILANG apps", "author": "mark", "updated_at": "2026-12-26"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("github format_results failed: %v", err)
+	}
+	if !ghFmt.OK || ghFmt.Source != "disk" || ghFmt.SourceSHA256 == "" || len(ghFmt.A2UICards) != 1 || !strings.Contains(string(ghFmt.A2UICards[0]), "Hot reload AILANG apps") {
+		t.Fatalf("unexpected github format_results response: %+v", ghFmt)
+	}
+
+	// Verify RunInDirs hot-reloads from first matching disk dir without daemon restart.
+	overrideDir := t.TempDir()
+	origBytes, err := os.ReadFile(filepath.Join(appsDir, "github", "app.ail"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(origBytes), "GitHub Issues & Pull Requests", "Custom Hot-Reloaded GitHub Title", 1)
+	if err := os.MkdirAll(filepath.Join(overrideDir, "github"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(overrideDir, "github", "app.ail"), []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hotResp, err := RunInDirs(ctx, bin, []string{overrideDir, appsDir}, Request{
+		App:    "github",
+		Action: "format_results",
+		Params: map[string]any{"items": []map[string]any{{"number": 1, "state": "open", "title": "Live edit"}}},
+	})
+	if err != nil {
+		t.Fatalf("hot-reload RunInDirs failed: %v", err)
+	}
+	if !hotResp.OK || hotResp.Source != "disk" || hotResp.SourceSHA256 == ghFmt.SourceSHA256 || !strings.Contains(string(hotResp.A2UICards[0]), "Custom Hot-Reloaded GitHub Title") {
+		t.Fatalf("hot-reload did not pick up modified app.ail: %+v", hotResp)
 	}
 }

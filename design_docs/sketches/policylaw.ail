@@ -157,6 +157,32 @@ tests [
   && timeoutS * 1000 <= cmdLongTimeoutMs
 }
 
+-- In-UI Passkey-gated World daemon upgrade admission: refuses if another upgrade is already in
+-- progress, no local World repo is configured, the running build is already up to date, active
+-- episodes are running without explicit pause, or no Passkey is enrolled for this origin.
+export func upgradeAdmitRefusal(repoReady: bool, hasNewerCommit: bool, activeEpisodes: int,
+                                pauseRequested: bool, passkeyReady: bool,
+                                busy: bool) -> string ! {}
+ensures { (result == "") == (repoReady && hasNewerCommit && (activeEpisodes <= 0 || pauseRequested)
+                             && passkeyReady && !busy) }
+tests [
+  ((true, true, 0, false, true, false), ""),
+  ((true, true, 2, true, true, false), ""),
+  ((true, true, 0, false, true, true), "busy"),
+  ((false, true, 0, false, true, false), "no-repo"),
+  ((true, false, 0, false, true, false), "up-to-date"),
+  ((true, true, 2, false, true, false), "active-episodes"),
+  ((true, true, 0, false, false, false), "no-passkey")
+]
+{
+  if busy then "busy"
+  else if !repoReady then "no-repo"
+  else if !hasNewerCommit then "up-to-date"
+  else if activeEpisodes > 0 && !pauseRequested then "active-episodes"
+  else if !passkeyReady then "no-passkey"
+  else ""
+}
+
 -- ── Finish checks (validateFinishChecks, the lexical half) ────────────────────────────────────
 
 -- The first refusal for one check at finish: a non-empty unique name, 1..32 argv items, every

@@ -7,10 +7,35 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/sunholo-data/ailang-world/host/worldappail"
 )
+
+// appAILSearchDirs returns the ordered directories where live app.ail modules
+// are resolved before falling back to apps/embed.go:
+//  1. d.appsDir (~/.ailang-world/apps — operator overrides)
+//  2. <preset.Repo>/apps for each valid installed preset whose checkout contains
+//     an apps/ directory (enables zero-restart hot-reload when editing or landing
+//     apps/<slug>/app.ail in the workspace repo).
+func (d *Daemon) appAILSearchDirs() []string {
+	dirs := make([]string, 0, 4)
+	if trimmed := strings.TrimSpace(d.appsDir); trimmed != "" {
+		dirs = append(dirs, trimmed)
+	}
+	for _, p := range d.readSurfacePresets() {
+		if p.Error != "" || strings.TrimSpace(p.Repo) == "" {
+			continue
+		}
+		cand := filepath.Join(p.Repo, "apps")
+		if st, err := os.Stat(cand); err == nil && st.IsDir() {
+			dirs = append(dirs, cand)
+		}
+	}
+	return dirs
+}
 
 const (
 	// SurfaceAppAILRunSchema is the response schema for POST /surface/apps/run-ail.
@@ -104,7 +129,7 @@ func (d *Daemon) handleSurfaceAppAILRun(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	res, err := worldappail.Run(r.Context(), bin, d.appsDir, worldappail.Request{
+	res, err := worldappail.RunInDirs(r.Context(), bin, d.appAILSearchDirs(), worldappail.Request{
 		App:    slug,
 		Action: action,
 		Params: req.Params,

@@ -2112,15 +2112,28 @@
       }
       const emailData = isEmailApp ? extractEmailSearchResults(rawText, { tool: out.tool }) : null;
       const images = extractMCPImages(rawText);
-      const tab = emailData ? null : extractTabularRows(rawText);
+      let a2uiCards = Array.isArray(out.a2uiCards) ? out.a2uiCards : [];
+      let a2uiSummary = typeof out.summaryMarkdown === 'string' ? out.summaryMarkdown : '';
+      if (a2uiCards.length === 0 && out.previewJSON) {
+        try {
+          const envDoc = JSON.parse(out.previewJSON);
+          if (envDoc && Array.isArray(envDoc.a2ui_cards) && envDoc.a2ui_cards.length > 0) {
+            a2uiCards = envDoc.a2ui_cards;
+            if (!a2uiSummary && typeof envDoc.summary_markdown === 'string') {
+              a2uiSummary = envDoc.summary_markdown;
+            }
+          }
+        } catch (_) {}
+      }
+      const tab = emailData || a2uiCards.length > 0 ? null : extractTabularRows(rawText);
       const prettyText = formatPrettyOutput(rawText) || '';
-      const isRichMarkdown = !emailData && !tab && images.length === 0 && prettyText !== '' && prettyText[0] !== '{' && prettyText[0] !== '[';
-      const hasRichView = Boolean(emailData || tab || images.length > 0 || isRichMarkdown);
+      const isRichMarkdown = !emailData && a2uiCards.length === 0 && !tab && images.length === 0 && prettyText !== '' && prettyText[0] !== '{' && prettyText[0] !== '[';
+      const hasRichView = Boolean(emailData || a2uiCards.length > 0 || tab || images.length > 0 || isRichMarkdown);
       if (hasRichView) {
         viewToggleBtn.hidden = false;
         viewToggleBtn.textContent = state.outputMode === 'table'
           ? 'Raw JSON'
-          : (emailData || tab ? 'Table view' : 'Formatted view');
+          : (emailData || tab || a2uiCards.length > 0 ? 'Table view' : 'Formatted view');
       } else {
         viewToggleBtn.hidden = true;
       }
@@ -2140,9 +2153,13 @@
           gallery.appendChild(fig);
         }
         outputSlot.appendChild(gallery);
-        if (prettyText && prettyText[0] !== '{' && prettyText[0] !== '[') {
+        if (a2uiCards.length > 0) {
+          renderA2UICardsToDOM(outputSlot, a2uiCards, null, a2uiSummary, doc);
+        } else if (prettyText && prettyText[0] !== '{' && prettyText[0] !== '[') {
           renderMarkdownOutputToDOM(outputSlot, prettyText, doc);
         }
+      } else if (state.outputMode === 'table' && a2uiCards.length > 0) {
+        renderA2UICardsToDOM(outputSlot, a2uiCards, null, a2uiSummary, doc);
       } else if (tab && state.outputMode === 'table') {
         const wrap = el('div', 'mcpw-table-wrap');
         const table = el('table', 'mcpw-table');
@@ -2408,6 +2425,10 @@
           outputSHA256: outArt ? (outArt.sha256 || '') : '',
           previewJSON: data.run ? data.run.preview_json : '',
           response: data.response || (data.run ? data.run.preview_json : ''),
+          a2uiCards: Array.isArray(data.a2ui_cards) ? data.a2ui_cards : [],
+          summaryMarkdown: typeof data.summary_markdown === 'string' ? data.summary_markdown : '',
+          ailSource: typeof data.ail_source === 'string' ? data.ail_source : '',
+          ailSourceSHA256: typeof data.ail_source_sha256 === 'string' ? data.ail_source_sha256 : '',
         };
         state.outputMode = 'table';
         renderOutput();

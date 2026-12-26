@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/connector"
+	"github.com/sunholo-data/ailang-world/host/worldappail"
 )
 
 const (
@@ -78,29 +79,37 @@ type surfaceAppConnectorCallRequest struct {
 }
 
 type surfaceAppConnectorCallReply struct {
-	Schema    string       `json:"schema"`
-	Connector string       `json:"connector"`
-	Tool      string       `json:"tool"`
-	Mode      string       `json:"mode"`
-	Truth     string       `json:"truth"`
-	RunRef    string       `json:"run_ref,omitempty"`
-	Run       AppRunRecord `json:"run"`
-	Response  string       `json:"response,omitempty"`
-	Error     string       `json:"error,omitempty"`
+	Schema          string            `json:"schema"`
+	Connector       string            `json:"connector"`
+	Tool            string            `json:"tool"`
+	Mode            string            `json:"mode"`
+	Truth           string            `json:"truth"`
+	RunRef          string            `json:"run_ref,omitempty"`
+	Run             AppRunRecord      `json:"run"`
+	Response        string            `json:"response,omitempty"`
+	A2UICards       []json.RawMessage `json:"a2ui_cards,omitempty"`
+	SummaryMarkdown string            `json:"summary_markdown,omitempty"`
+	AILSource       string            `json:"ail_source,omitempty"`
+	AILSourceSHA256 string            `json:"ail_source_sha256,omitempty"`
+	Error           string            `json:"error,omitempty"`
 }
 
 type surfaceConnectorOutputEnvelope struct {
-	Schema          string          `json:"schema"`
-	Connector       string          `json:"connector"`
-	ConnectorSHA256 string          `json:"connector_sha256,omitempty"`
-	Tool            string          `json:"tool"`
-	Mode            string          `json:"mode"`
-	Truth           string          `json:"truth"`
-	RequestSHA256   string          `json:"request_sha256,omitempty"`
-	ResponseSHA256  string          `json:"response_sha256,omitempty"`
-	DurationMS      int64           `json:"duration_ms"`
-	Result          json.RawMessage `json:"result,omitempty"`
-	ResultText      string          `json:"result_text,omitempty"`
+	Schema          string            `json:"schema"`
+	Connector       string            `json:"connector"`
+	ConnectorSHA256 string            `json:"connector_sha256,omitempty"`
+	Tool            string            `json:"tool"`
+	Mode            string            `json:"mode"`
+	Truth           string            `json:"truth"`
+	RequestSHA256   string            `json:"request_sha256,omitempty"`
+	ResponseSHA256  string            `json:"response_sha256,omitempty"`
+	DurationMS      int64             `json:"duration_ms"`
+	Result          json.RawMessage   `json:"result,omitempty"`
+	ResultText      string            `json:"result_text,omitempty"`
+	A2UICards       []json.RawMessage `json:"a2ui_cards,omitempty"`
+	SummaryMarkdown string            `json:"summary_markdown,omitempty"`
+	AILSource       string            `json:"ail_source,omitempty"`
+	AILSourceSHA256 string            `json:"ail_source_sha256,omitempty"`
 }
 
 type builtinConnectorTemplate struct {
@@ -182,7 +191,7 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		Name:         "github",
 		Transport:    connector.TransportHTTP,
 		SecretStatus: secretStatusMissingSecret,
-		SetupHint:    "mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\nsed \"s|/Users/operator|$HOME|g\" apps/github/github.connector.json > ~/.ailang-world/connectors/github.connector.json\nprintf '%s\\n' '<GITHUB_TOKEN>' > ~/.ailang-world/secrets/github.token && chmod 600 ~/.ailang-world/secrets/github.token ~/.ailang-world/connectors/github.connector.json",
+		SetupHint:    "mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\nsed \"s|/Users/operator|$HOME|g\" apps/github/github.connector.json > ~/.ailang-world/connectors/github.connector.json\ngh auth token > ~/.ailang-world/secrets/github.token && chmod 600 ~/.ailang-world/secrets/github.token ~/.ailang-world/connectors/github.connector.json",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "get_issue", Mode: connector.ModeRead, Description: "Fetch full details and comments for one GitHub issue"},
 			{Name: "get_pull_request", Mode: connector.ModeRead, Description: "Inspect metadata and status for one GitHub pull request"},
@@ -702,6 +711,8 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 
 	var redactedResp string
 	var runRef string
+	var a2uiCards []json.RawMessage
+	var summaryMD, ailSource, ailSourceSHA string
 	truth := connector.TruthClaimed
 
 	if callErr != nil {
@@ -742,6 +753,17 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 			env.ResultText = redactedResp
 		}
 
+		if fmtResp, ok := d.formatConnectorOutputWithAIL(r.Context(), cfg.Name, toolName, env.Result, env.ResultText); ok {
+			a2uiCards = fmtResp.A2UICards
+			summaryMD = fmtResp.SummaryMarkdown
+			ailSource = fmtResp.Source
+			ailSourceSHA = fmtResp.SourceSHA256
+			env.A2UICards = a2uiCards
+			env.SummaryMarkdown = summaryMD
+			env.AILSource = ailSource
+			env.AILSourceSHA256 = ailSourceSHA
+		}
+
 		outBytes, err := json.MarshalIndent(env, "", "  ")
 		if err != nil {
 			d.approvalInternal(w, r, err)
@@ -777,15 +799,110 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 	}
 
 	reply := surfaceAppConnectorCallReply{
-		Schema:    SurfaceAppConnectorCallSchema,
-		Connector: cfg.Name,
-		Tool:      toolName,
-		Mode:      connector.ModeRead,
-		Truth:     truth,
-		RunRef:    runRef,
-		Run:       rec,
-		Response:  redactedResp,
-		Error:     rec.Error,
+		Schema:          SurfaceAppConnectorCallSchema,
+		Connector:       cfg.Name,
+		Tool:            toolName,
+		Mode:            connector.ModeRead,
+		Truth:           truth,
+		RunRef:          runRef,
+		Run:             rec,
+		Response:        redactedResp,
+		A2UICards:       a2uiCards,
+		SummaryMarkdown: summaryMD,
+		AILSource:       ailSource,
+		AILSourceSHA256: ailSourceSHA,
+		Error:           rec.Error,
 	}
 	writeApprovalJSON(w, http.StatusOK, reply)
+}
+
+// extractConnectorItems unwraps common MCP result shapes (content[0].text JSON,
+// structuredContent, arrays, or keyed lists) into a bounded item slice for
+// live AILANG `format_results` rendering.
+func extractConnectorItems(raw json.RawMessage, fallbackText string) []any {
+	var parsed any
+	if len(raw) > 0 && json.Unmarshal(raw, &parsed) == nil {
+		if m, ok := parsed.(map[string]any); ok {
+			if sc, ok := m["structuredContent"]; ok && sc != nil {
+				parsed = sc
+			} else if content, ok := m["content"].([]any); ok && len(content) > 0 {
+				var texts []string
+				for _, block := range content {
+					bm, ok := block.(map[string]any)
+					if !ok || bm["type"] != "text" {
+						continue
+					}
+					if t, ok := bm["text"].(string); ok && strings.TrimSpace(t) != "" {
+						texts = append(texts, strings.TrimSpace(t))
+					}
+				}
+				if len(texts) > 0 {
+					var inner any
+					if json.Unmarshal([]byte(texts[0]), &inner) == nil {
+						parsed = inner
+					} else if len(texts) > 1 {
+						items := make([]any, 0, len(texts))
+						for _, t := range texts {
+							var one any
+							if json.Unmarshal([]byte(t), &one) == nil {
+								items = append(items, one)
+							}
+						}
+						if len(items) > 0 {
+							parsed = items
+						}
+					}
+				}
+			}
+		}
+	} else if trimmed := strings.TrimSpace(fallbackText); trimmed != "" {
+		_ = json.Unmarshal([]byte(trimmed), &parsed)
+	}
+	switch v := parsed.(type) {
+	case []any:
+		if len(v) > 30 {
+			return v[:30]
+		}
+		return v
+	case map[string]any:
+		for _, key := range []string{"items", "issues", "pull_requests", "results", "messages", "rows", "buckets", "objects"} {
+			if arr, ok := v[key].([]any); ok && len(arr) > 0 {
+				if len(arr) > 30 {
+					return arr[:30]
+				}
+				return arr
+			}
+		}
+		return []any{v}
+	}
+	return nil
+}
+
+// formatConnectorOutputWithAIL runs the app's live AILANG `format_results`
+// entrypoint (resolved from disk first for zero-restart hot-reload) to turn
+// raw MCP connector payloads into A2UI cards and summary markdown.
+func (d *Daemon) formatConnectorOutputWithAIL(ctx context.Context, appSlug, toolName string, raw json.RawMessage, fallbackText string) (worldappail.Response, bool) {
+	bin := d.resolveAssistantAilangBin()
+	if bin == "" {
+		return worldappail.Response{}, false
+	}
+	items := extractConnectorItems(raw, fallbackText)
+	if len(items) == 0 {
+		return worldappail.Response{}, false
+	}
+	fmtCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	resp, err := worldappail.RunInDirs(fmtCtx, bin, d.appAILSearchDirs(), worldappail.Request{
+		App:    appSlug,
+		Action: "format_results",
+		Params: map[string]any{
+			"title": appSlug + " · " + toolName,
+			"tool":  toolName,
+			"items": items,
+		},
+	})
+	if err != nil || !resp.OK || len(resp.A2UICards) == 0 {
+		return worldappail.Response{}, false
+	}
+	return resp, true
 }

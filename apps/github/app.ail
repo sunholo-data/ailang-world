@@ -1,27 +1,30 @@
 module github/app
 
-import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getObject)
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getObject, getArray)
+import std/list (length as listLength, map, take)
 import std/string (length as strLength, trim, toLower, startsWith, endsWith, contains, substring)
 import std/io (println)
 
 -- GitHub Triage (apps/github/app.ail) — Live-executed AILANG World App.
 -- Pure read-only GitHub issue/PR triage planning, repository slug validation,
--- and fix-episode brief generation backed by https://api.githubcopilot.com/mcp/.
+-- result table formatting, and fix-episode brief generation backed by
+-- https://api.githubcopilot.com/mcp/.
 
 export func ghActionAllowed(action: string) -> bool ! {}
 ensures {
-  result == (action == "describe" || action == "triage_plan" || action == "fix_brief")
+  result == (action == "describe" || action == "triage_plan" || action == "fix_brief" || action == "format_results")
 }
 tests [
   ("describe", true),
   ("triage_plan", true),
   ("fix_brief", true),
+  ("format_results", true),
   ("merge_pr", false),
   ("close_issue", false),
   ("", false)
 ]
 {
-  action == "describe" || action == "triage_plan" || action == "fix_brief"
+  action == "describe" || action == "triage_plan" || action == "fix_brief" || action == "format_results"
 }
 
 export func ghToolAllowed(tool: string) -> bool ! {}
@@ -272,6 +275,56 @@ func handleFixBrief(params: Json) -> Json ! {} {
   }
 }
 
+func arrOr(j: Json, k: string) -> [Json] ! {} {
+  match getArray(j, k) { Some(xs) => xs, None => [] }
+}
+
+func formatGitHubRow(r: Json) -> Json ! {} {
+  let num = intOr(r, "number", 0);
+  let numStr = if num > 0 then "#${show(num)}" else strOr(r, "id", "—");
+  let st = strOr(r, "state", "");
+  let title = strOr(r, "title", strOr(r, "name", ""));
+  let userObj = match getObject(r, "user") { Some(o) => o, None => jo([]) };
+  let author = strOr(userObj, "login", strOr(r, "author", ""));
+  let updated = strOr(r, "updated_at", strOr(r, "created_at", ""));
+  ja([
+    js(truncStr(numStr, 16)),
+    js(truncStr(st, 16)),
+    js(truncStr(title, 120)),
+    js(truncStr(author, 40)),
+    js(truncStr(updated, 24))
+  ])
+}
+
+func handleFormatResults(params: Json) -> Json ! {} {
+  let title = strOr(params, "title", "GitHub Issues & Pull Requests");
+  let rawItems = arrOr(params, "items");
+  let rawList = if listLength(rawItems) > 0 then rawItems else arrOr(params, "issues");
+  let rows = take(30, rawList);
+  let n = listLength(rows);
+  let tableRows = map(\r. formatGitHubRow(r), rows);
+  let card = jo([
+    kv("title", js(truncStr(title, 96))),
+    kv("subtitle", js("${show(n)} items")),
+    kv("badge", js("github/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Items")), kv("value", js("${show(n)}")), kv("tone", js("ok"))])
+    ])),
+    kv("table", jo([
+      kv("columns", ja([js("#"), js("State"), js("Title"), js("Author"), js("Updated")])),
+      kv("rows", ja(tableRows))
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("github")),
+    kv("action", js("format_results")),
+    kv("plan", jo([kv("items_shown", jint(n))])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("Rendered **${show(n)}** GitHub items via `apps/github/app.ail`."))
+  ])
+}
+
 export func runApp(raw: string) -> string ! {} {
   match decode(raw) {
     Err(e) => encode(jo([kv("ok", jb(false)), kv("error", js(e))])),
@@ -282,6 +335,7 @@ export func runApp(raw: string) -> string ! {} {
         encode(jo([kv("ok", jb(false)), kv("error", js("unsupported github app action: ${action}"))]))
       else if action == "describe" then encode(handleDescribe())
       else if action == "triage_plan" then encode(handleTriagePlan(params))
+      else if action == "format_results" then encode(handleFormatResults(params))
       else encode(handleFixBrief(params))
     }
   }

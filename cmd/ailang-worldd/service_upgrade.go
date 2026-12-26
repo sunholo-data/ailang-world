@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,9 +13,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/daemon"
+	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/toolprobe"
 )
 
@@ -169,7 +174,75 @@ func (e serviceEnv) saveUpgrade(r serviceRecord, from, to, outcome string) error
 	return e.atomic(e.paths.Record, b, 0600)
 }
 
-func (e serviceEnv) upgrade(candidate string, pause bool, out, errOut io.Writer) int {
+func (e serviceEnv) verifyUpgradeApproval(receiptPath, credsPath, from, to string, pause bool) (string, error) {
+	if !filepath.IsAbs(receiptPath) {
+		return "", errors.New("confirm-approval path must be absolute")
+	}
+	st, err := os.Lstat(receiptPath)
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 {
+		return "", errors.New("confirm-approval must be a mode-0600 regular file")
+	}
+	if stat, ok := st.Sys().(*syscall.Stat_t); ok && int(stat.Uid) != os.Getuid() {
+		return "", errors.New("confirm-approval is not owned by the current user")
+	}
+	raw, err := os.ReadFile(receiptPath)
+	if err != nil {
+		return "", fmt.Errorf("read confirm-approval: %w", err)
+	}
+	var receipt daemon.UpgradeApprovalReceipt
+	if err := json.Unmarshal(raw, &receipt); err != nil {
+		return "", fmt.Errorf("decode confirm-approval: %w", err)
+	}
+	if receipt.Schema != daemon.UpgradeApprovalReceiptSchema || len(receipt.Payload) == 0 || len(receipt.WebAuthn) == 0 {
+		return "", errors.New("invalid confirm-approval schema or missing signature")
+	}
+	sum := sha256.Sum256(receipt.Payload)
+	if hex.EncodeToString(sum[:]) != receipt.Digest {
+		return "", errors.New("confirm-approval payload digest mismatch")
+	}
+	now := e.terminal.now()
+	if receipt.ExpiresAt <= now || receipt.CreatedAt > now+60 {
+		return "", errors.New("confirm-approval receipt is expired")
+	}
+	var payload daemon.UpgradeApprovalPayload
+	if err := json.Unmarshal(receipt.Payload, &payload); err != nil {
+		return "", fmt.Errorf("decode confirm-approval payload: %w", err)
+	}
+	if payload.Schema != daemon.UpgradeApprovalPayloadSchema {
+		return "", errors.New("invalid confirm-approval payload schema")
+	}
+	if payload.FromSHA256 != from || payload.ToSHA256 != to {
+		return "", fmt.Errorf("confirm-approval binds %s -> %s, not %s -> %s",
+			serviceShort(payload.FromSHA256), serviceShort(payload.ToSHA256), serviceShort(from), serviceShort(to))
+	}
+	if pause && !payload.Pause {
+		return "", errors.New("confirm-approval did not authorize --pause")
+	}
+	ctx, cancel := budgetContext(5 * time.Second)
+	defer cancel()
+	ro, err := store.OpenCredentialsReadOnly(credsPath)
+	if err != nil {
+		return "", fmt.Errorf("open credentials store: %w", err)
+	}
+	defer ro.Close()
+	syntheticRow := store.MintRequestRow{
+		RequestID: "mr-0000000000000000",
+		Request:   receipt.Payload,
+		Digest:    receipt.Digest,
+		Challenge: receipt.Challenge,
+		EpisodeID: "service-upgrade",
+		CreatedAt: receipt.CreatedAt,
+		ExpiresAt: receipt.ExpiresAt,
+	}
+	signed, err := authority.JudgeAssertion(ctx, ro, syntheticRow, receipt.WebAuthn, now)
+	if err != nil {
+		return "", fmt.Errorf("passkey assertion rejected: %w", err)
+	}
+	_ = os.Remove(receiptPath)
+	return signed.ApprovedBy(), nil
+}
+
+func (e serviceEnv) upgrade(candidate string, pause bool, confirmApproval string, out, errOut io.Writer) int {
 	refuse := func(what, next string) int {
 		return serviceMessage(errOut, what, "nothing was swapped", next, 1)
 	}
@@ -246,7 +319,13 @@ func (e serviceEnv) upgrade(candidate string, pause bool, out, errOut io.Writer)
 	if active {
 		change += "\n--pause will interrupt: " + episodes
 	}
-	if !e.confirm(errOut, change) {
+	if confirmApproval != "" {
+		approvedBy, err := e.verifyUpgradeApproval(confirmApproval, r.Credentials, from, to, pause)
+		if err != nil {
+			return refuse("passkey upgrade approval refused: "+err.Error(), "start a fresh upgrade from Settings or run service upgrade at a terminal")
+		}
+		fmt.Fprintf(out, "passkey upgrade approved by %s (%s -> %s)\n", approvedBy, serviceShort(from), serviceShort(to))
+	} else if !e.confirm(errOut, change) {
 		return 1
 	}
 	pairLock, err := runnerLifecycleLock(filepath.Dir(e.paths.Record))

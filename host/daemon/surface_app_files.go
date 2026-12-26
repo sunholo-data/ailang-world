@@ -697,7 +697,7 @@ func (d *Daemon) handleSurfaceFilesRun(w http.ResponseWriter, r *http.Request, o
 	needsDocparse := FilesExportNeedsDocparse(targetExt)
 	if action == "export" {
 		if bin := d.resolveAssistantAilangBin(); bin != "" {
-			if planResp, planErr := worldappail.Run(r.Context(), bin, d.appsDir, worldappail.Request{
+			if planResp, planErr := worldappail.RunInDirs(r.Context(), bin, d.appAILSearchDirs(), worldappail.Request{
 				App:    "files",
 				Action: "export_plan",
 				Params: map[string]any{

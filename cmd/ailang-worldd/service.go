@@ -352,6 +352,7 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 	asJSON := fs.Bool("json", false, "JSON status")
 	verbose := fs.Bool("verbose", false, "full supervisor status")
 	pause := fs.Bool("pause", false, "interrupt active episodes during upgrade or install --replace")
+	confirmApproval := fs.String("confirm-approval", "", "upgrade: path to a 0600 Passkey-signed upgrade receipt (replaces terminal y)")
 	def := defaultWorldPaths()
 	bind := fs.String("bind", daemon.DefaultBind, "loopback address")
 	db := fs.String("db", def.db, "store")
@@ -392,7 +393,7 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 	fs.Visit(func(f *flag.Flag) {
 		allowed := verb == "install" && f.Name != "json" && f.Name != "verbose" ||
 			verb == "status" && (f.Name == "json" || f.Name == "verbose") ||
-			verb == "upgrade" && (f.Name == "binary" || f.Name == "pause")
+			verb == "upgrade" && (f.Name == "binary" || f.Name == "pause" || f.Name == "confirm-approval")
 		if !allowed {
 			badFlag = true
 		}
@@ -411,7 +412,7 @@ func runServiceWith(args []string, out, errOut io.Writer, e serviceEnv) int {
 		}
 	}
 	if verb == "upgrade" {
-		return e.upgrade(*binary, *pause, out, errOut)
+		return e.upgrade(*binary, *pause, *confirmApproval, out, errOut)
 	}
 	if verb == "install" {
 		if *extra["surface-index"] != "" && *extra["surface-follow"] != "" {

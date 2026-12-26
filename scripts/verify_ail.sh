@@ -480,9 +480,9 @@ REQUIRED_VERIFIED = {
         "contentSizeOk", "runRefShapeOk", "chainDepthOk", "filesActionOk"},
     "design_docs/sketches/policylaw.ail": {
         "graderCheckRefusal", "graderCwd", "graderTimeout", "graderClass", "presetPinFits",
-        "presetPinUsesLong", "finishCheckRefusal", "launchModeOf", "launchWallSeconds",
-        "outcomeClass", "outcomeCategory", "entriesFrom", "entriesTo", "intentRefusal",
-        "effectIntentRefusal"},
+        "presetPinUsesLong", "upgradeAdmitRefusal", "finishCheckRefusal", "launchModeOf",
+        "launchWallSeconds", "outcomeClass", "outcomeCategory", "entriesFrom", "entriesTo",
+        "intentRefusal", "effectIntentRefusal"},
     "design_docs/sketches/decisionpacket.ail": {
         "policyCode", "scheduleWellFormed", "mintable", "mintedScheduleWellFormed",
         "producerFieldsOk", "sameRef", "packetRefusal", "samePair", "lifecycleOk"},
@@ -825,7 +825,7 @@ python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 POLICYLAW_TESTS = {  # function -> number of named inline tests
     "graderCheckRefusal": 9, "graderName": 5, "graderCwd": 3, "graderTimeout": 3, "graderClass": 2,
-    "presetPinFits": 12, "presetPinUsesLong": 7, "finishCheckRefusal": 12, "launchModeOf": 6, "launchWallSeconds": 5,
+    "presetPinFits": 12, "presetPinUsesLong": 7, "upgradeAdmitRefusal": 7, "finishCheckRefusal": 12, "launchModeOf": 6, "launchWallSeconds": 5,
     "sessionGrantsText": 7, "outcomeClass": 2, "outcomeCategory": 2, "entriesFrom": 3,
     "entriesTo": 4, "outcomeRule": 3, "intentRefusal": 10, "effectIntentRefusal": 8,
     "effectInvocationShape": 12,
@@ -1129,7 +1129,7 @@ fi
 python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
-rows = {"sentryActionAllowed": 6, "sentryIssueLimitClamp": 6, "sentryLevelAllowed": 9,
+rows = {"sentryActionAllowed": 7, "sentryIssueLimitClamp": 6, "sentryLevelAllowed": 9,
         "sentryQueryLenOk": 5, "sentrySlugOk": 14, "sentryToolAllowed": 8}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
@@ -1273,7 +1273,7 @@ fi
 python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
-rows = {"ghActionAllowed": 6, "ghToolAllowed": 10, "ghSlugOk": 9,
+rows = {"ghActionAllowed": 7, "ghToolAllowed": 10, "ghSlugOk": 9,
         "ghStateAllowed": 5, "ghLimitClamp": 6}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()

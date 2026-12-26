@@ -1363,6 +1363,8 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /surface/apps/assistant/cli", d.approvalRoute(d.handleSurfaceAssistantCLI))
 	mux.HandleFunc("POST /surface/apps/assistant/screenshot", d.approvalRoute(d.handleSurfaceAssistantScreenshot))
 	mux.HandleFunc("GET /surface/setup-status.json", d.approvalRoute(d.handleSurfaceSetupStatus))
+	mux.HandleFunc("GET /surface/upgrade-status.json", d.approvalRoute(d.handleSurfaceUpgradeStatus))
+	mux.HandleFunc("POST /surface/upgrade", d.approvalRoute(d.handleSurfaceUpgradePost))
 	mux.HandleFunc("GET /surface/app-runs.json", d.approvalRoute(d.handleSurfaceAppRuns))
 	mux.HandleFunc("GET /surface/app-runs/blob", d.approvalRoute(d.handleSurfaceAppRunsBlob))
 	mux.HandleFunc("GET /surface/app-evolution.json", d.approvalRoute(d.handleSurfaceAppEvolutionGet))

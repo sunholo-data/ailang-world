@@ -8955,10 +8955,239 @@
       <div class="look-div" role="separator"></div>
       <a class="look-setup" href="/surface#setup"><span>Setup checklist</span><span aria-hidden="true">→</span></a>`;
   }
+  let upgradeUIState = {
+    status: null,
+    prepared: null,
+    busy: false,
+    pause: false,
+    message: '',
+    tone: '',
+  };
+
+  function upgradeB64u(buf) {
+    let s = '';
+    for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function upgradeUnb64u(s) {
+    return Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  }
+  function upgradeUnhex(s) {
+    return Uint8Array.from(s.match(/../g), x => parseInt(x, 16));
+  }
+
+  function renderUpgradeBox(container) {
+    if (!container) return;
+    container.textContent = '';
+    const st = upgradeUIState.status;
+    const prep = upgradeUIState.prepared;
+    const mk = (tag, cls, txt) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (txt !== undefined && txt !== null) n.textContent = String(txt);
+      return n;
+    };
+    const head = mk('div', 'look-row look-upgrade-head');
+    head.append(mk('span', 'look-label', 'World build'));
+    const badge = mk('span', 'look-upgrade-badge mono');
+    if (!st) {
+      badge.textContent = 'Checking…';
+    } else if (st.update_available) {
+      const n = Number(st.commits_ahead || 0);
+      badge.textContent = n > 0 ? `${n} ahead` : 'Update ready';
+      badge.classList.add('is-update');
+    } else {
+      const cur = (st.running_commit || '').slice(0, 8) || 'live';
+      badge.textContent = `${cur} · Up to date`;
+    }
+    head.append(badge);
+    container.append(head);
+
+    if (st && st.update_available) {
+      const sub = mk('div', 'look-upgrade-sub');
+      const cur = (st.running_commit || '').slice(0, 8);
+      const next = (st.repo_commit || '').slice(0, 8);
+      sub.textContent = next && cur ? `${cur} → ${next}${st.latest_subject ? ' · ' + st.latest_subject.slice(0, 48) : ''}` : (st.latest_subject || 'Newer commit available');
+      container.append(sub);
+
+      const isIP = ['127.0.0.1', '[::1]', '::1'].includes(location.hostname);
+      if (isIP) {
+        const link = mk('a', 'look-setup look-upgrade-link', 'Open on localhost to upgrade with Touch ID →');
+        link.href = 'http://localhost' + (location.port ? ':' + location.port : '') + location.pathname + (location.search || '') + (location.hash || '');
+        container.append(link);
+      } else {
+        if (Number(st.active_episodes || 0) > 0 && !prep) {
+          const lbl = mk('label', 'look-upgrade-pause');
+          const chk = document.createElement('input');
+          chk.type = 'checkbox';
+          chk.checked = Boolean(upgradeUIState.pause);
+          chk.addEventListener('change', () => { upgradeUIState.pause = chk.checked; renderUpgradeBox(container); });
+          lbl.append(chk, document.createTextNode(` Pause ${st.active_episodes} active episode(s)`));
+          container.append(lbl);
+        }
+        const actions = mk('div', 'look-upgrade-actions');
+        if (prep) {
+          const btn = mk('button', 'look-upgrade-btn is-primary', upgradeUIState.busy ? 'Upgrading…' : 'Approve with Touch ID');
+          btn.type = 'button';
+          btn.disabled = upgradeUIState.busy;
+          btn.addEventListener('click', () => confirmWorldUpgrade(container));
+          actions.append(btn);
+        } else {
+          const btn = mk('button', 'look-upgrade-btn', upgradeUIState.busy ? 'Building…' : 'Build update');
+          btn.type = 'button';
+          btn.disabled = upgradeUIState.busy || (Number(st.active_episodes || 0) > 0 && !upgradeUIState.pause) || !st.passkey_ready;
+          btn.addEventListener('click', () => prepareWorldUpgrade(container));
+          actions.append(btn);
+        }
+        container.append(actions);
+      }
+    }
+    if (upgradeUIState.message) {
+      const msg = mk('div', 'look-upgrade-msg' + (upgradeUIState.tone ? ' is-' + upgradeUIState.tone : ''), upgradeUIState.message);
+      container.append(msg);
+    }
+  }
+
+  async function refreshUpgradeStatus(container) {
+    try {
+      const res = await fetch('/surface/upgrade-status.json', { credentials: 'omit', cache: 'no-store' });
+      if (!res.ok) return;
+      upgradeUIState.status = await res.json();
+      renderUpgradeBox(container);
+    } catch (_) {}
+  }
+
+  async function prepareWorldUpgrade(container) {
+    upgradeUIState.busy = true;
+    upgradeUIState.message = 'Building candidate binary…';
+    upgradeUIState.tone = '';
+    renderUpgradeBox(container);
+    try {
+      const res = await fetch('/surface/upgrade', {
+        method: 'POST',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ v: 1, action: 'prepare', pause: Boolean(upgradeUIState.pause) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        upgradeUIState.prepared = null;
+        upgradeUIState.message = data.reason || `Build failed (HTTP ${res.status})`;
+        upgradeUIState.tone = 'err';
+      } else {
+        upgradeUIState.prepared = data;
+        upgradeUIState.message = `Ready: ${(data.from_sha256 || '').replace('sha256:', '').slice(0, 8)} → ${(data.to_sha256 || '').replace('sha256:', '').slice(0, 8)}`;
+        upgradeUIState.tone = 'ok';
+      }
+    } catch (err) {
+      upgradeUIState.message = (err && err.message) ? err.message : 'Network error';
+      upgradeUIState.tone = 'err';
+    } finally {
+      upgradeUIState.busy = false;
+      renderUpgradeBox(container);
+    }
+  }
+
+  async function confirmWorldUpgrade(container) {
+    const prep = upgradeUIState.prepared;
+    if (!prep) return;
+    const groups = Array.isArray(prep.passkeys) ? prep.passkeys : [];
+    const group = groups.find(g => g && g.origin === location.origin) || groups[0];
+    if (!group || !Array.isArray(group.allow) || group.allow.length === 0) {
+      upgradeUIState.message = 'No Passkey enrolled for ' + location.origin;
+      upgradeUIState.tone = 'err';
+      renderUpgradeBox(container);
+      return;
+    }
+    upgradeUIState.busy = true;
+    upgradeUIState.message = 'Waiting for Touch ID…';
+    upgradeUIState.tone = '';
+    renderUpgradeBox(container);
+    try {
+      const msg = new Uint8Array(90);
+      msg.set(new TextEncoder().encode('world-approval/v1'), 0);
+      msg.set(upgradeUnhex(prep.digest), 18);
+      msg.set(upgradeUnhex(prep.challenge), 50);
+      new DataView(msg.buffer).setBigUint64(82, BigInt(prep.expires_at));
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', msg));
+      const cred = await navigator.credentials.get({
+        publicKey: {
+          challenge: hash,
+          rpId: location.hostname,
+          allowCredentials: group.allow.map(a => ({ type: 'public-key', id: upgradeUnb64u(a) })),
+          userVerification: 'required',
+          timeout: 120000,
+        },
+      });
+      if (!cred) throw new Error('Touch ID cancelled');
+      const webauthn = {
+        id: cred.id,
+        rawId: upgradeB64u(cred.rawId),
+        type: cred.type,
+        response: {
+          clientDataJSON: upgradeB64u(cred.response.clientDataJSON),
+          authenticatorData: upgradeB64u(cred.response.authenticatorData),
+          signature: upgradeB64u(cred.response.signature),
+          userHandle: cred.response.userHandle ? upgradeB64u(cred.response.userHandle) : null,
+        },
+      };
+      upgradeUIState.message = 'Swapping binary & restarting…';
+      renderUpgradeBox(container);
+      const res = await fetch('/surface/upgrade', {
+        method: 'POST',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ v: 1, action: 'confirm', challenge: prep.challenge, webauthn }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.reason || `Confirm failed (HTTP ${res.status})`);
+
+      const wantSHA = prep.to_sha256;
+      const deadline = Date.now() + 45000;
+      const poll = async () => {
+        if (Date.now() > deadline) {
+          upgradeUIState.busy = false;
+          upgradeUIState.prepared = null;
+          upgradeUIState.message = 'Restart timed out — reload to check status';
+          upgradeUIState.tone = 'err';
+          renderUpgradeBox(container);
+          return;
+        }
+        try {
+          const hRes = await fetch('/v1/health', { credentials: 'omit', cache: 'no-store' });
+          if (hRes.ok) {
+            const h = await hRes.json();
+            if (h && h.build && h.build.executable_sha256 === wantSHA) {
+              upgradeUIState.message = 'Upgraded ✓ — reloading…';
+              upgradeUIState.tone = 'ok';
+              renderUpgradeBox(container);
+              setTimeout(() => location.reload(), 400);
+              return;
+            }
+          }
+        } catch (_) {}
+        setTimeout(poll, 1000);
+      };
+      setTimeout(poll, 1500);
+    } catch (err) {
+      upgradeUIState.busy = false;
+      upgradeUIState.message = (err && err.message) ? err.message : 'Upgrade failed';
+      upgradeUIState.tone = 'err';
+      renderUpgradeBox(container);
+    }
+  }
+
   function renderLook() {
     const opt = (key, v, label) => `<button type="button" data-look="${key}:${v}" aria-pressed="${look[key] === v}">${label}</button>`;
     $('look').innerHTML = `<div class="look-row"><span class="look-label">Motion</span><div class="look-seg" role="group" aria-label="Motion">${opt('motion', 'full', 'Full')}${opt('motion', 'reduced', 'Reduced')}</div></div>
-      ${startViewHTML()}`;
+      ${startViewHTML()}
+      <div class="look-div" role="separator"></div>
+      <div class="look-upgrade" id="look-upgrade"></div>`;
+    const box = document.getElementById('look-upgrade');
+    renderUpgradeBox(box);
+    refreshUpgradeStatus(box);
   }
   function toggle(which) {
     const other = which === 'keys' ? 'look' : 'keys';

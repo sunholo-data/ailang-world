@@ -108,18 +108,38 @@ type Response struct {
 	Chain           *ChainDirective   `json:"chain,omitempty"`
 	A2UICards       []json.RawMessage `json:"a2ui_cards,omitempty"`
 	SummaryMarkdown string            `json:"summary_markdown,omitempty"`
+	Source          string            `json:"source,omitempty"`
+	SourceSHA256    string            `json:"source_sha256,omitempty"`
 }
 
 // ResolveAppSource resolves `app.ail` for `slug`: first checking the operator's
 // local apps directory (`<appsDir>/<slug>/app.ail`), then falling back to the
 // built-in embedded `apps/<slug>/app.ail`.
 func ResolveAppSource(appsDir, slug string) ([]byte, string, error) {
+	return ResolveAppSourceInDirs([]string{appsDir}, slug)
+}
+
+// ResolveAppSourceInDirs resolves `app.ail` for `slug` across an ordered list of
+// directories (first match wins), falling back to the built-in embedded source.
+// Because warm workers key off the SHA-256 of the resolved bytes, edits to a
+// disk `app.ail` take effect immediately on the next call without restarting.
+func ResolveAppSourceInDirs(dirs []string, slug string) ([]byte, string, error) {
 	clean := strings.ToLower(strings.TrimSpace(slug))
 	if !safeAppSlugRe.MatchString(clean) {
 		return nil, "", fmt.Errorf("worldappail: invalid app slug %q", slug)
 	}
-	if dir := strings.TrimSpace(appsDir); dir != "" {
-		cand := filepath.Join(filepath.Clean(dir), clean, "app.ail")
+	seen := make(map[string]bool, len(dirs))
+	for _, rawDir := range dirs {
+		dir := strings.TrimSpace(rawDir)
+		if dir == "" {
+			continue
+		}
+		dir = filepath.Clean(dir)
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		cand := filepath.Join(dir, clean, "app.ail")
 		if raw, err := os.ReadFile(cand); err == nil && len(raw) > 0 {
 			return raw, cand, nil
 		}
@@ -134,12 +154,18 @@ func ResolveAppSource(appsDir, slug string) ([]byte, string, error) {
 // zero-capability `ailang serve-api --mcp --verify-contracts` worker (~1ms per
 // warm call) and decodes its JSON output.
 func Run(ctx context.Context, ailangBin, appsDir string, req Request) (Response, error) {
+	return RunInDirs(ctx, ailangBin, []string{appsDir}, req)
+}
+
+// RunInDirs executes `<slug>/app.ail` resolved across ordered search directories
+// (hot-reloading from disk on SHA-256 change with zero daemon restart).
+func RunInDirs(ctx context.Context, ailangBin string, dirs []string, req Request) (Response, error) {
 	bin := strings.TrimSpace(ailangBin)
 	if bin == "" {
 		return Response{}, errors.New("worldappail: ailang binary path is empty")
 	}
 	slug := strings.ToLower(strings.TrimSpace(req.App))
-	src, _, err := ResolveAppSource(appsDir, slug)
+	src, origin, err := ResolveAppSourceInDirs(dirs, slug)
 	if err != nil {
 		return Response{}, err
 	}
@@ -161,6 +187,13 @@ func Run(ctx context.Context, ailangBin, appsDir string, req Request) (Response,
 		"raw": string(rawReq),
 	}, &resp); err != nil {
 		return Response{}, fmt.Errorf("worldappail: runApp %s/app.ail failed: %w", slug, err)
+	}
+	sum := sha256.Sum256(src)
+	resp.SourceSHA256 = fmt.Sprintf("%x", sum[:6])
+	if strings.HasPrefix(origin, "embedded:") {
+		resp.Source = "embedded"
+	} else {
+		resp.Source = "disk"
 	}
 	return resp, nil
 }
