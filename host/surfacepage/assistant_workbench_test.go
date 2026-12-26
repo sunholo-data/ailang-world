@@ -1832,3 +1832,200 @@ const api = globalThis.WorldAssistantWorkbench;
 		t.Fatalf("node assistant v2 slice B test failed: %v\n%s", err, out)
 	}
 }
+
+func TestAssistantEpisodeLaunchLifecycleNode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node unavailable locally")
+	}
+	assistantPath, err := filepath.Abs(filepath.Join("app", "assistant-workbench.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	harness := `
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+function makeNode(tag) {
+  let _text = '';
+  const n = {
+    tagName: String(tag || 'DIV').toUpperCase(),
+    id: '',
+    className: '',
+    get textContent() { return _text; },
+    set textContent(v) { _text = String(v == null ? '' : v); this.children = []; },
+    value: '',
+    href: '',
+    hidden: false,
+    disabled: false,
+    dataset: {},
+    style: {},
+    children: [],
+    attrs: {},
+    listeners: {},
+    classList: {
+      add() {},
+      remove() {},
+      toggle() {},
+      contains() { return false; },
+    },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] || null; },
+    append(...items) {
+      for (const it of items) {
+        if (it && typeof it === 'object') { it.parentNode = this; this.children.push(it); }
+      }
+    },
+    appendChild(it) {
+      if (it && typeof it === 'object') { it.parentNode = this; this.children.push(it); }
+      return it;
+    },
+    removeChild(it) {
+      this.children = this.children.filter(c => c !== it);
+      return it;
+    },
+    addEventListener(ev, fn) {
+      if (!this.listeners[ev]) this.listeners[ev] = [];
+      this.listeners[ev].push(fn);
+    },
+    click() {
+      for (const fn of (this.listeners.click || [])) fn({ preventDefault() {}, stopPropagation() {} });
+    },
+    findAll(pred) {
+      const out = [];
+      if (pred(this)) out.push(this);
+      for (const c of this.children) {
+        if (c && typeof c.findAll === 'function') out.push(...c.findAll(pred));
+      }
+      return out;
+    },
+    querySelector(sel) {
+      if (sel.startsWith('#')) return this.findAll(x => x.id === sel.slice(1))[0] || null;
+      if (sel.startsWith('.')) return this.findAll(x => String(x.className || '').split(/\s+/).includes(sel.slice(1)))[0] || null;
+      return null;
+    },
+    querySelectorAll() { return []; },
+  };
+  return n;
+}
+
+const body = makeNode('BODY');
+const space = makeNode('SECTION');
+space.id = 'apps-space';
+body.append(space);
+
+const doc = {
+  title: 'World',
+  readyState: 'loading',
+  body,
+  addEventListener() {},
+  createElement: (tag) => makeNode(tag),
+  createTextNode: (t) => ({ nodeType: 3, textContent: String(t || '') }),
+  getElementById: (id) => body.findAll(n => n.id === id)[0] || null,
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: () => [],
+};
+
+const storageMap = new Map();
+let activeEpisodes = [];
+
+const win = {
+  location: { href: 'http://127.0.0.1:7644/surface#apps', pathname: '/surface', search: '', hash: '#apps' },
+  innerWidth: 1440,
+  innerHeight: 900,
+  localStorage: {
+    getItem: (k) => storageMap.has(k) ? storageMap.get(k) : null,
+    setItem: (k, v) => storageMap.set(k, String(v)),
+    removeItem: (k) => storageMap.delete(k),
+  },
+  addEventListener() {},
+  setInterval() { return 1; },
+  clearInterval() {},
+  setTimeout() { return 1; },
+  requestAnimationFrame(fn) { fn(); },
+  fetch: async (url) => {
+    if (url === '/surface/episode-launch') {
+      // Real daemon returns preset without episode ID (spawned asynchronously).
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ schema: 'world/surface-episode-launch/v1', status: 'launching', preset: 'ailang-world' }),
+      };
+    }
+    if (url === '/v1/health') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: 'ok',
+          active: { in_flight: 0, sessions: activeEpisodes.map(ep => ({ episode: ep, last_call_unix: 1 })) },
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  },
+};
+
+const ctxObj = { window: win, document: doc, URLSearchParams, console, setTimeout, clearTimeout, setImmediate };
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), ctxObj);
+const api = ctxObj.WorldAssistantWorkbench;
+
+(async () => {
+  // Seed one assistant turn with an episode_launch Action Card.
+  storageMap.set('world.assistant.messages.v1', JSON.stringify([
+    { role: 'user', text: 'Make Recent App Runs scale', content: 'Make Recent App Runs scale' },
+    {
+      role: 'assistant',
+      text: 'Launch a confined episode.',
+      content: 'Launch a confined episode.',
+      engine: 'agy',
+      actions: [{ kind: 'episode_launch', label: 'Make Recent App Runs scale', preset: 'ailang-world', task: 'Add pagination' }],
+    },
+  ]));
+
+  const inst = api.initAssistantWorkbench(doc, win);
+  inst.openDrawer();
+  await new Promise(r => setImmediate(r));
+
+  // Click Launch -> async launch returns {status:"launching", preset:"ailang-world"} (no episode id yet).
+  const launchBtn = body.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Launch')[0];
+  assert.ok(launchBtn, 'Launch button rendered initially');
+  launchBtn.click();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  // Now daemon health reports the spawned episode ID.
+  activeEpisodes = ['ailang-world-2612262306'];
+  // Backdate launchedAt > 15s to reproduce the regression where preset-name mismatch falsely marked it finished!
+  inst.state.turns[1].actions[0].launchedAt = Date.now() - 20000;
+  await inst.loadHealth();
+
+  const action = inst.state.turns[1].actions[0];
+  assert.equal(action.launchedEpisode, 'ailang-world-2612262306', 'bound real episode ID from /v1/health');
+  assert.equal(action.launchState, 'working', 'stays working past 15s while active');
+  assert.equal(body.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Launch').length, 0, 'Launch button stays hidden while working');
+  const epLink = body.findAll(n => n.tagName === 'A' && n.href === '#review/ailang-world-2612262306')[0];
+  assert.ok(epLink, 'direct #review/<episode> link rendered while working');
+
+  // Once episode exits from /v1/health active sessions, transitions cleanly to Finished + Review & finish PR link.
+  activeEpisodes = [];
+  await inst.loadHealth();
+  assert.equal(action.launchState, 'finished', 'transitions to finished when episode leaves active sessions');
+  const runAgainBtn = body.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Run again')[0];
+  assert.ok(runAgainBtn, 'Run again button rendered when finished');
+  const finishLink = body.findAll(n => n.tagName === 'A' && n.textContent.includes('Review & finish PR'))[0];
+  assert.ok(finishLink && finishLink.href === '#review/ailang-world-2612262306', 'Review & finish PR link points to #review/<episode>');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+`
+	out, err := exec.CommandContext(ctx, node, "-e", harness, assistantPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node episode launch lifecycle test failed: %v\n%s", err, out)
+	}
+}

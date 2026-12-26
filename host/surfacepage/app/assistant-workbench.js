@@ -1362,9 +1362,7 @@
         drawerView.root.classList.add('is-open');
       }
       syncFabVisibility();
-      if (!state.healthLoaded) {
-        loadHealth();
-      }
+      loadHealth();
       if (state.threadScope === 'world' && !state.historyHydrated && state.turns.length === 0) {
         hydrateHistoryFromRuns();
       }
@@ -1795,15 +1793,27 @@
         || '';
     };
 
-    const matchingActiveEpisode = (preset) => {
+    const isRealEpisodeId = (ep, preset) => {
+      const id = String(ep || '').trim();
+      const p = String(preset || '').trim();
+      if (!id) return false;
+      if (p && id.toLowerCase() === p.toLowerCase()) return false;
+      return true;
+    };
+
+    const matchingActiveEpisode = (preset, excludeSet) => {
       const p = String(preset || '').trim().toLowerCase();
       if (!p || !state.activeSessions || state.activeSessions.size === 0) return '';
       const prefix = p + '-';
+      let fallback = '';
       for (const ep of state.activeSessions) {
         const low = String(ep || '').toLowerCase();
-        if (low === p || low.startsWith(prefix)) return ep;
+        if (low === p || low.startsWith(prefix)) {
+          if (!excludeSet || !excludeSet.has(ep)) return ep;
+          if (!fallback) fallback = ep;
+        }
       }
-      return '';
+      return fallback;
     };
 
     let episodePollTimer = null;
@@ -1840,17 +1850,43 @@
     const reconcileEpisodeActionStates = () => {
       let changed = false;
       const now = Date.now();
+      const claimed = new Set();
       for (const t of state.turns) {
         if (!t || !Array.isArray(t.actions)) continue;
         for (const a of t.actions) {
           if (!a || a.kind !== 'episode_launch') continue;
           const ep = String(a.launchedEpisode || '').trim();
-          if (ep && state.activeSessions.has(ep)) {
+          if (isRealEpisodeId(ep, a.preset) && state.activeSessions.has(ep)) {
+            claimed.add(ep);
+          }
+        }
+      }
+      for (const t of state.turns) {
+        if (!t || !Array.isArray(t.actions)) continue;
+        for (const a of t.actions) {
+          if (!a || a.kind !== 'episode_launch') continue;
+          const ep = String(a.launchedEpisode || '').trim();
+          const realEp = isRealEpisodeId(ep, a.preset) ? ep : '';
+          if (realEp && state.activeSessions.has(realEp)) {
             if (a.launchState !== 'working') {
               a.launchState = 'working';
               changed = true;
             }
-          } else if (a.launchState === 'working' && ep) {
+          } else if (!realEp && (a.launchState === 'working' || (a.launchState === 'finished' && ep !== '' && (now - Number(a.launchedAt || 0)) < 3600000))) {
+            const liveEp = matchingActiveEpisode(a.preset, claimed);
+            if (liveEp) {
+              a.launchedEpisode = liveEp;
+              a.launchState = 'working';
+              claimed.add(liveEp);
+              changed = true;
+            } else if (a.launchState === 'working') {
+              const age = now - Number(a.launchedAt || 0);
+              if (age > 45000) {
+                a.launchState = 'finished';
+                changed = true;
+              }
+            }
+          } else if (realEp && a.launchState === 'working') {
             const age = now - Number(a.launchedAt || 0);
             if (age > 15000) {
               a.launchState = 'finished';
@@ -1860,7 +1896,7 @@
         }
       }
       if (changed) {
-        writeStoredMessages(state.turns);
+        writeStoredMessages(state.turns, state.threadScope);
       }
       if (hasTrackedWorkingEpisodes()) {
         ensureEpisodePoll();
@@ -1891,14 +1927,17 @@
         if (res.ok) {
           const epId = String(data.episode || '').trim();
           action.launchState = 'working';
-          action.launchedEpisode = epId || String(data.preset || action.preset || '');
+          action.launchedEpisode = isRealEpisodeId(epId, action.preset) ? epId : '';
           action.launchedAt = Date.now();
           if (agent) action.agent = agent;
-          if (epId) state.activeSessions.add(epId);
-          writeStoredMessages(state.turns);
+          if (action.launchedEpisode) state.activeSessions.add(action.launchedEpisode);
+          writeStoredMessages(state.turns, state.threadScope);
           renderThread();
           ensureEpisodePoll();
           loadHealth();
+          if (!action.launchedEpisode && typeof win.setTimeout === 'function') {
+            win.setTimeout(() => loadHealth(), 2500);
+          }
           return;
         }
         action.launchState = '';
@@ -2007,17 +2046,19 @@
         btn.addEventListener('click', () => executeScheduleAction(action, btn, statusEl));
         controls.append(btn, statusEl);
       } else if (action.kind === 'episode_launch') {
-        const liveMatch = matchingActiveEpisode(action.preset);
-        const isWorking = action.launchState === 'working' || (action.launchState !== 'finished' && Boolean(liveMatch));
-        const isFinished = action.launchState === 'finished' && !liveMatch;
-        const epLabel = action.launchedEpisode || liveMatch || '';
+        const realEp = isRealEpisodeId(action.launchedEpisode, action.preset) ? String(action.launchedEpisode).trim() : '';
+        const ownActive = Boolean(realEp && state.activeSessions.has(realEp));
+        const liveMatch = ownActive ? realEp : (action.launchState === 'working' ? matchingActiveEpisode(action.preset) : '');
+        const isWorking = action.launchState === 'working' || ownActive;
+        const isFinished = action.launchState === 'finished' && !ownActive;
+        const epLabel = realEp || liveMatch || '';
 
         if (isWorking) {
-          statusEl.textContent = '● Working · ' + (epLabel || action.preset);
+          statusEl.textContent = epLabel ? ('● Working · ' + epLabel) : ('● Launching · ' + (action.preset || 'episode'));
           statusEl.className = 'asw-action-status is-ok';
-          const headsLink = el('a', 'asw-inline-link', 'Watch in #heads');
-          headsLink.href = '#heads';
-          extraHost.append(headsLink);
+          const targetLink = el('a', 'asw-inline-link', epLabel ? 'Open episode →' : 'Watch in #heads');
+          targetLink.href = epLabel ? ('#review/' + encodeURIComponent(epLabel)) : '#heads';
+          extraHost.append(targetLink);
           controls.append(statusEl, extraHost);
         } else {
           const agentSel = el('select', 'asw-launch-agent-select');
@@ -2037,9 +2078,9 @@
           } else if (isFinished) {
             statusEl.textContent = '✓ Finished · ' + (epLabel || action.preset);
             statusEl.className = 'asw-action-status is-ok';
-            const headsLink = el('a', 'asw-inline-link', 'Review in #heads');
-            headsLink.href = '#heads';
-            extraHost.append(headsLink);
+            const reviewLink = el('a', 'asw-inline-link', epLabel ? 'Review & finish PR →' : 'Review in #heads');
+            reviewLink.href = epLabel ? ('#review/' + encodeURIComponent(epLabel)) : '#heads';
+            extraHost.append(reviewLink);
           }
           btn.addEventListener('click', () => executeEpisodeLaunch(action, btn, statusEl, extraHost, agentSel.value));
           controls.append(agentSel, btn, statusEl, extraHost);
