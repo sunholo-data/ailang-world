@@ -8818,7 +8818,7 @@
   let stored = readLook();
   const look = lookOf(stored, !!(darkQ && darkQ.matches), !!(reducedQ && reducedQ.matches));
   function applyLook() {
-    document.documentElement.dataset.theme = look.theme;
+    document.documentElement.dataset.theme = 'paper';
     $('root').classList.toggle('reduced', look.motion === 'reduced');
   }
   function saveLook() {
@@ -8838,8 +8838,7 @@
   }
   function renderLook() {
     const opt = (key, v, label) => `<button type="button" data-look="${key}:${v}" aria-pressed="${look[key] === v}">${label}</button>`;
-    $('look').innerHTML = `<div class="look-row"><span class="look-label">Theme</span><div class="look-seg" role="group" aria-label="Theme">${opt('theme', 'paper', 'Light')}${opt('theme', 'night', 'Night')}</div></div>
-      <div class="look-row"><span class="look-label">Motion</span><div class="look-seg" role="group" aria-label="Motion">${opt('motion', 'full', 'Full')}${opt('motion', 'reduced', 'Reduced')}</div></div>
+    $('look').innerHTML = `<div class="look-row"><span class="look-label">Motion</span><div class="look-seg" role="group" aria-label="Motion">${opt('motion', 'full', 'Full')}${opt('motion', 'reduced', 'Reduced')}</div></div>
       ${startViewHTML()}`;
   }
   function toggle(which) {
