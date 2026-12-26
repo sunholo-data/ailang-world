@@ -34,6 +34,7 @@ const SCRIPT_PARTS = [
   'docparse-workbench.js',
   'files-workbench.js',
   'agentq-workbench.js',
+  'mcp-workbench.js',
   'assistant-workbench.js',
 ];
 
@@ -53,6 +54,7 @@ const STYLE_PARTS = [
   'docparse-workbench.css',
   'files-workbench.css',
   'agentq-workbench.css',
+  'mcp-workbench.css',
   'assistant-workbench.css',
   'setup-wizard.css',
 ];
@@ -70,6 +72,7 @@ const READ_ONLY_GET_PATHS = new Set([
   '/surface/file.json',
   '/surface/blob',
   '/surface/apps.json',
+  '/surface/apps/connectors.json',
   '/surface/trajectory.json',
   '/surface/episode-files.json',
   '/surface/episode-live.json',

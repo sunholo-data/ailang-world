@@ -59,7 +59,7 @@ func buildIsolatedGateRoot(root string) error {
 	if err := copyGateFileErr(root, "scripts/testdata/ailang_release_observed.txt", 0o644); err != nil {
 		return err
 	}
-	for _, pattern := range []string{"world/*.ail", "design_docs/sketches/*.ail", "packages/se-tools/se_tools/*.ail", "host/assistantail/*.ail", "apps/files/*.ail"} {
+	for _, pattern := range []string{"world/*.ail", "design_docs/sketches/*.ail", "packages/se-tools/se_tools/*.ail", "host/assistantail/*.ail", "apps/files/*.ail", "apps/bigquery/*.ail", "apps/sentry/*.ail", "apps/browser/*.ail"} {
 		matches, err := filepath.Glob(filepath.Join(repoRoot, filepath.FromSlash(pattern)))
 		if err != nil {
 			return err
@@ -93,8 +93,8 @@ func buildIsolatedGateRoot(root string) error {
 	if err != nil {
 		return err
 	}
-	if files != 52 || ailFiles != 50 {
-		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 52 / 50", files, ailFiles)
+	if files != 55 || ailFiles != 53 {
+		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 55 / 53", files, ailFiles)
 	}
 	return nil
 }

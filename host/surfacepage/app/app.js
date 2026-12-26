@@ -578,6 +578,36 @@
       hash: '#apps/agentq',
       runAppKey: 'agentq',
     }),
+    Object.freeze({
+      slug: 'bigquery',
+      icon: '▦',
+      title: 'BigQuery',
+      summary: 'Read-only BigQuery SQL explorer with Z3-verified AILANG guardrails & blind credentials',
+      badge: 'MCP App',
+      badgeTone: 'workbench',
+      hash: '#apps/bigquery',
+      runAppKey: 'bigquery',
+    }),
+    Object.freeze({
+      slug: 'sentry',
+      icon: '△',
+      title: 'Sentry',
+      summary: 'Read-only Sentry issue triage with AILANG policy & confined fix-episode briefs',
+      badge: 'MCP App',
+      badgeTone: 'workbench',
+      hash: '#apps/sentry',
+      runAppKey: 'sentry',
+    }),
+    Object.freeze({
+      slug: 'browser',
+      icon: '◎',
+      title: 'Confined Browser',
+      summary: 'Domain-allowlisted headless browser sessions for inspection, snapshots & screenshots',
+      badge: 'Browser MCP',
+      badgeTone: 'workbench',
+      hash: '#apps/browser',
+      runAppKey: 'browser',
+    }),
   ]);
 
   function builtinAppBySlug(slug) {
@@ -593,6 +623,9 @@
     if (raw === '#files') return 'files';
     if (raw === '#docparse') return 'docparse';
     if (raw === '#agentq') return 'agentq';
+    if (raw === '#bigquery') return 'bigquery';
+    if (raw === '#sentry') return 'sentry';
+    if (raw === '#browser') return 'browser';
     return '';
   }
 
@@ -5013,6 +5046,12 @@
         if (openRunRef && typeof inst.openRunRef === 'function') inst.openRunRef(openRunRef);
         else if (selectRun && typeof inst.selectRun === 'function') inst.selectRun(selectRun);
         if (!inst.state?.historyLoaded && typeof inst.loadHistory === 'function') inst.loadHistory();
+      }
+    } else if (appDef.slug === 'bigquery' || appDef.slug === 'sentry' || appDef.slug === 'browser') {
+      const inst = window.WorldMCPWorkbench?._instance;
+      if (inst && typeof inst.activateApp === 'function') {
+        inst.activateApp(appDef.slug);
+        if (selectRun && typeof inst.selectRun === 'function') inst.selectRun(selectRun);
       }
     } else if (appDef.slug === 'docparse') {
       const inst = window.WorldDocparseWorkbench?._instance;

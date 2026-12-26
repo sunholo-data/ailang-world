@@ -64,6 +64,9 @@ var filesWorkbenchScript []byte
 //go:embed app/agentq-workbench.js
 var agentqWorkbenchScript []byte
 
+//go:embed app/mcp-workbench.js
+var mcpWorkbenchScript []byte
+
 //go:embed app/assistant-workbench.js
 var assistantWorkbenchScript []byte
 
@@ -72,7 +75,7 @@ var assistantWorkbenchScript []byte
 //go:embed app/setup-wizard.js
 var setupWizardScript []byte
 
-var AppScript = bytes.Join([][]byte{headDrafts, headCamera, headTravelInput, headGroundInput, headLanes, headNodePreview, headLineage, headScene, cameraController, nodeTrajectoryScript, a2uiScript, setupWizardScript, timelineScript, composerScript, uiFeedbackScript, docparseWorkbenchScript, filesWorkbenchScript, agentqWorkbenchScript, assistantWorkbenchScript}, []byte("\n"))
+var AppScript = bytes.Join([][]byte{headDrafts, headCamera, headTravelInput, headGroundInput, headLanes, headNodePreview, headLineage, headScene, cameraController, nodeTrajectoryScript, a2uiScript, setupWizardScript, timelineScript, composerScript, uiFeedbackScript, docparseWorkbenchScript, filesWorkbenchScript, agentqWorkbenchScript, mcpWorkbenchScript, assistantWorkbenchScript}, []byte("\n"))
 
 // AppStyle is /surface/app.css: the working copy's stylesheet, its fonts
 // self-hosted under /surface/fonts/.
@@ -122,13 +125,16 @@ var filesWorkbenchStyle []byte
 //go:embed app/agentq-workbench.css
 var agentqWorkbenchStyle []byte
 
+//go:embed app/mcp-workbench.css
+var mcpWorkbenchStyle []byte
+
 //go:embed app/assistant-workbench.css
 var assistantWorkbenchStyle []byte
 
 //go:embed app/setup-wizard.css
 var setupWizardStyle []byte
 
-var AppStyle = bytes.Join([][]byte{timelineStyle, headStyle, headInspectStyle, headDraftStyle, headTravelStyle, headLineageStyle, headLaneStyle, headStatusStyle, timeRibbonStyle, nodeTrajectoryStyle, a2uiStyle, uiFeedbackStyle, docparseWorkbenchStyle, filesWorkbenchStyle, agentqWorkbenchStyle, assistantWorkbenchStyle, setupWizardStyle}, []byte("\n"))
+var AppStyle = bytes.Join([][]byte{timelineStyle, headStyle, headInspectStyle, headDraftStyle, headTravelStyle, headLineageStyle, headLaneStyle, headStatusStyle, timeRibbonStyle, nodeTrajectoryStyle, a2uiStyle, uiFeedbackStyle, docparseWorkbenchStyle, filesWorkbenchStyle, agentqWorkbenchStyle, mcpWorkbenchStyle, assistantWorkbenchStyle, setupWizardStyle}, []byte("\n"))
 
 // AppLogo is /surface/ailang-logo.svg, the AILANG mark the shell inlines.
 //

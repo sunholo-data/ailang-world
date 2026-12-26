@@ -110,9 +110,37 @@ func appEvolutionSourceFiles(app string) []string {
 	case "assistant":
 		return []string{
 			"apps/world-assistant/app.json",
+			"host/assistantail/policy.ail",
 			"host/daemon/surface_app_assistant.go",
 			"host/surfacepage/app/assistant-workbench.js",
 			"host/surfacepage/app/assistant-workbench.css",
+		}
+	case "bigquery":
+		return []string{
+			"apps/bigquery/app.json",
+			"apps/bigquery/bigquery.connector.json",
+			"apps/bigquery/app.ail",
+			"host/daemon/surface_app_connectors.go",
+			"host/surfacepage/app/mcp-workbench.js",
+			"host/surfacepage/app/mcp-workbench.css",
+		}
+	case "sentry":
+		return []string{
+			"apps/sentry/app.json",
+			"apps/sentry/sentry.connector.json",
+			"apps/sentry/app.ail",
+			"host/daemon/surface_app_connectors.go",
+			"host/surfacepage/app/mcp-workbench.js",
+			"host/surfacepage/app/mcp-workbench.css",
+		}
+	case "browser":
+		return []string{
+			"apps/browser/app.json",
+			"apps/browser/browser.connector.json",
+			"apps/browser/app.ail",
+			"host/connector/stdio_session.go",
+			"host/surfacepage/app/mcp-workbench.js",
+			"host/surfacepage/app/mcp-workbench.css",
 		}
 	default:
 		return []string{"apps/" + app + "/app.json"}
@@ -483,6 +511,12 @@ func appEvolutionDisplayName(slug string) string {
 		return "Agent Session Search"
 	case "assistant":
 		return "World Assistant"
+	case "bigquery":
+		return "BigQuery"
+	case "sentry":
+		return "Sentry"
+	case "browser":
+		return "Confined Browser"
 	default:
 		return slug
 	}

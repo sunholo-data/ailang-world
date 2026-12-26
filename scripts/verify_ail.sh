@@ -176,13 +176,19 @@ ROOTS=(
   "packages/se-tools|se_tools"
   "host|assistantail"
   "apps|files"
+  "apps|bigquery"
+  "apps|sentry"
+  "apps|browser"
 )
 
 # Exact Leg-1 module manifest (identity allowlist, NOT a count). An intentional module
 # add/remove is a ONE-LINE edit here, in the SAME commit. Repo-relative paths, matching
 # the sweep's $mod key.
 LEG1_MODULES=(
+  apps/bigquery/app.ail
+  apps/browser/app.ail
   apps/files/app.ail
+  apps/sentry/app.ail
   design_docs/sketches/appevolution.ail
   design_docs/sketches/appmanifest.ail
   design_docs/sketches/appregistry.ail
@@ -435,6 +441,15 @@ REQUIRED_VERIFIED = {
     "apps/files/app.ail": {
         "filesExportExtAllowed", "filesExportChainsDocparse",
         "filesContentBytesOk", "filesChainDepthOk", "filesActionAllowed"},
+    "apps/bigquery/app.ail": {
+        "bqActionAllowed", "bqToolAllowed", "bqSqlReadOnlyOk",
+        "bqRowLimitClamp", "bqBytesCapOk", "bqIdentifierOk"},
+    "apps/sentry/app.ail": {
+        "sentryActionAllowed", "sentryToolAllowed", "sentrySlugOk",
+        "sentryIssueLimitClamp", "sentryQueryLenOk", "sentryLevelAllowed"},
+    "apps/browser/app.ail": {
+        "browserActionAllowed", "browserToolAllowed", "browserUrlSchemeOk",
+        "browserViewportWClamp", "browserViewportHClamp"},
     "design_docs/sketches/filesstudio.ail": {
         "formatMode", "exportTargetOk", "exportNeedsDocparse", "defaultExportExt",
         "contentSizeOk", "runRefShapeOk", "chainDepthOk", "filesActionOk"},
@@ -1046,6 +1061,93 @@ if passed != required or unexpected or len(tests) != len(required) or result.get
              f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
              f"failed_tests={result.get('failed_tests')}")
 print(f"   ✓ all {len(required)} apps/files/app named tests pass")
+PY
+
+# ── Leg 2q — BigQuery World App named inline tests ─
+echo "── Leg 2q: apps/bigquery/app named inline tests"
+( cd apps && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json bigquery/app.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on bigquery/app.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"bqActionAllowed": 6, "bqBytesCapOk": 7, "bqIdentifierOk": 15,
+        "bqRowLimitClamp": 7, "bqSqlReadOnlyOk": 16, "bqToolAllowed": 7}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ apps/bigquery/app test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ apps/bigquery/app test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} apps/bigquery/app named tests pass")
+PY
+
+# ── Leg 2r — Sentry World App named inline tests ─
+echo "── Leg 2r: apps/sentry/app named inline tests"
+( cd apps && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json sentry/app.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on sentry/app.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"sentryActionAllowed": 6, "sentryIssueLimitClamp": 6, "sentryLevelAllowed": 9,
+        "sentryQueryLenOk": 5, "sentrySlugOk": 14, "sentryToolAllowed": 7}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ apps/sentry/app test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ apps/sentry/app test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} apps/sentry/app named tests pass")
+PY
+
+# ── Leg 2s — Confined Browser World App named inline tests ─
+echo "── Leg 2s: apps/browser/app named inline tests"
+( cd apps && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json browser/app.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on browser/app.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"browserActionAllowed": 6, "browserToolAllowed": 7, "browserUrlSchemeOk": 17,
+        "browserViewportWClamp": 7, "browserViewportHClamp": 7}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ apps/browser/app test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ apps/browser/app test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} apps/browser/app named tests pass")
 PY
 
 # ── Leg 2 — named inline tests (directory mode, V18/V22) ──────────────────────

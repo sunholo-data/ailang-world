@@ -95,7 +95,7 @@ const L = app.osLauncher;
 assert.ok(L, 'osLauncher must be exported');
 
 // Built-in OS apps
-assert.deepEqual(L.BUILTIN_OS_APPS.map(a => a.slug), ['assistant', 'files', 'docparse', 'agentq']);
+assert.deepEqual(L.BUILTIN_OS_APPS.map(a => a.slug), ['assistant', 'files', 'docparse', 'agentq', 'bigquery', 'sentry', 'browser']);
 assert.equal(L.builtinAppBySlug('assistant').badge, 'OS Copilot');
 assert.equal(L.builtinAppBySlug('assistant').icon, 'λ');
 assert.equal(L.builtinAppBySlug('files').badge, 'Studio');
@@ -204,7 +204,7 @@ const slotA = new FakeNode('div');
 L.renderAppsLauncherDOM(slotA, model, fakeDoc);
 assert.equal(slotA.innerHTMLWrites, 0);
 const builtinTiles = slotA.findAll(n => Boolean(n.attrs['data-launcher-app']));
-assert.deepEqual(builtinTiles.map(n => n.attrs['data-launcher-app']), ['assistant', 'files', 'docparse', 'agentq']);
+assert.deepEqual(builtinTiles.map(n => n.attrs['data-launcher-app']), ['assistant', 'files', 'docparse', 'agentq', 'bigquery', 'sentry', 'browser']);
 const installedTiles = slotA.findAll(n => Boolean(n.attrs['data-app-card']));
 assert.deepEqual(installedTiles.map(n => n.attrs['data-app-card']), ['repo-health', 'local-tool']);
 const recentButtons = slotA.findAll(n => Boolean(n.attrs['data-recent-run-id']));
