@@ -28,7 +28,7 @@ func TestReposPageSharesSurfaceNavigation(t *testing.T) {
 		return link.FindAllStringSubmatch(nav, -1)
 	}
 	app, repos := views(readAppFile(t, "index.html")), views(string(ReposPage))
-	if len(app) != 5 || len(repos) != len(app) {
+	if len(app) != 4 || len(repos) != len(app) {
 		t.Fatalf("%d Surface views, %d Repos views", len(app), len(repos))
 	}
 	for i, want := range app {

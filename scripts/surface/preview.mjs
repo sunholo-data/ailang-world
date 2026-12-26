@@ -32,6 +32,7 @@ const SCRIPT_PARTS = [
   'composer.js',
   'ui-feedback.js',
   'docparse-workbench.js',
+  'files-workbench.js',
   'agentq-workbench.js',
   'assistant-workbench.js',
 ];
@@ -50,6 +51,7 @@ const STYLE_PARTS = [
   'a2ui.css',
   'ui-feedback.css',
   'docparse-workbench.css',
+  'files-workbench.css',
   'agentq-workbench.css',
   'assistant-workbench.css',
   'setup-wizard.css',

@@ -1345,6 +1345,8 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/directory.json", d.approvalRoute(d.handleSurfaceDirectory)) // W3-3: unified component & app directory
 	mux.HandleFunc("POST /surface/app-inputs", d.approvalRoute(d.handleSurfaceAppInputs))    // staged local input upload for World Apps
 	mux.HandleFunc("POST /surface/apps/docparse/run", d.approvalRoute(d.handleSurfaceDocparseRun))
+	mux.HandleFunc("POST /surface/apps/files/open", d.approvalRoute(d.handleSurfaceFilesOpen))
+	mux.HandleFunc("POST /surface/apps/files/run", d.approvalRoute(d.handleSurfaceFilesRun))
 	mux.HandleFunc("POST /surface/apps/agentq/run", d.approvalRoute(d.handleSurfaceAgentQRun))
 	mux.HandleFunc("POST /surface/apps/assistant/run", d.approvalRoute(d.handleSurfaceAssistantRun))
 	mux.HandleFunc("POST /surface/apps/assistant/stream", d.approvalRoute(d.handleSurfaceAssistantStream))
@@ -1352,6 +1354,8 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/setup-status.json", d.approvalRoute(d.handleSurfaceSetupStatus))
 	mux.HandleFunc("GET /surface/app-runs.json", d.approvalRoute(d.handleSurfaceAppRuns))
 	mux.HandleFunc("GET /surface/app-runs/blob", d.approvalRoute(d.handleSurfaceAppRunsBlob))
+	mux.HandleFunc("GET /surface/app-evolution.json", d.approvalRoute(d.handleSurfaceAppEvolutionGet))
+	mux.HandleFunc("POST /surface/app-evolution", d.approvalRoute(d.handleSurfaceAppEvolutionPost))
 	mux.HandleFunc("GET /surface/repo-files.json", d.approvalRoute(d.handleSurfaceRepoFiles)) // read-only repo HEAD file browser for World Apps
 	mux.HandleFunc("GET /surface/repos", d.approvalRoute(d.handleSurfaceReposPage))           // row 269 Phase 1: Repos & Presets UI
 	mux.HandleFunc("GET /surface/repos.js", d.approvalRoute(d.handleSurfaceReposScript))      // row 269 Phase 1: Repos & Presets script

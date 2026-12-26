@@ -14,14 +14,19 @@ func TestOSAppLauncherAssetsEmbedded(t *testing.T) {
 		`.os-launcher`,
 		`.os-apps-grid`,
 		`.os-app-tile`,
+		`.os-app-tooltip`,
 		`.os-active-bar`,
 		`.os-back-btn`,
 		`.os-recent-runs`,
 		`.os-recent-row`,
 		`#apps-space:not(.is-assistant-dedicated) > #assistant-workbench`,
+		`#apps-space:not([data-active-app="files"]) > #files-workbench`,
 		`#apps-space:not([data-active-app="docparse"]) > #docparse-workbench`,
 		`#apps-space:not([data-active-app="agentq"]) > #agentq-workbench`,
 		`#apps-space.is-app-active > #apps-catalog-slot`,
+		`body.is-app-fullscreen .hdr`,
+		`.os-fullscreen-btn`,
+		`.os-launcher-search`,
 	} {
 		if !bytes.Contains(AppShell, []byte(token)) {
 			t.Fatalf("AppShell missing OS App Launcher CSS rule %q", token)
@@ -38,6 +43,9 @@ func TestOSAppLauncherAssetsEmbedded(t *testing.T) {
 		`/surface/app-runs.json?limit=6`,
 		`data-launcher-app`,
 		`data-apps-back`,
+		`data-apps-fullscreen`,
+		`setAppFullScreen`,
+		`WorldOpenInFilesStudio`,
 		`data-recent-run-id`,
 	} {
 		if !bytes.Contains(AppScript, []byte(token)) {
@@ -87,14 +95,18 @@ const L = app.osLauncher;
 assert.ok(L, 'osLauncher must be exported');
 
 // Built-in OS apps
-assert.deepEqual(L.BUILTIN_OS_APPS.map(a => a.slug), ['assistant', 'docparse', 'agentq']);
+assert.deepEqual(L.BUILTIN_OS_APPS.map(a => a.slug), ['assistant', 'files', 'docparse', 'agentq']);
 assert.equal(L.builtinAppBySlug('assistant').badge, 'OS Copilot');
 assert.equal(L.builtinAppBySlug('assistant').icon, 'λ');
+assert.equal(L.builtinAppBySlug('files').badge, 'Studio');
+assert.equal(L.builtinAppBySlug('files').defaultFullScreen, true);
 assert.equal(L.builtinAppBySlug('docparse').badge, 'Workbench');
 assert.equal(L.builtinAppBySlug('agentq').badge, 'Workbench');
 assert.equal(L.builtinAppBySlug('unknown'), null);
 
 // Hash parsing including direct aliases
+assert.equal(L.parseDirectAppHash('#apps/files'), 'files');
+assert.equal(L.parseDirectAppHash('#files'), 'files');
 assert.equal(L.parseDirectAppHash('#apps/docparse'), 'docparse');
 assert.equal(L.parseDirectAppHash('#apps/agentq'), 'agentq');
 assert.equal(L.parseDirectAppHash('#docparse'), 'docparse');
@@ -192,7 +204,7 @@ const slotA = new FakeNode('div');
 L.renderAppsLauncherDOM(slotA, model, fakeDoc);
 assert.equal(slotA.innerHTMLWrites, 0);
 const builtinTiles = slotA.findAll(n => Boolean(n.attrs['data-launcher-app']));
-assert.deepEqual(builtinTiles.map(n => n.attrs['data-launcher-app']), ['assistant', 'docparse', 'agentq']);
+assert.deepEqual(builtinTiles.map(n => n.attrs['data-launcher-app']), ['assistant', 'files', 'docparse', 'agentq']);
 const installedTiles = slotA.findAll(n => Boolean(n.attrs['data-app-card']));
 assert.deepEqual(installedTiles.map(n => n.attrs['data-app-card']), ['repo-health', 'local-tool']);
 const recentButtons = slotA.findAll(n => Boolean(n.attrs['data-recent-run-id']));

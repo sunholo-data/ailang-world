@@ -111,20 +111,42 @@
     letter-spacing: -0.02em;
     color: var(--text);
   }
-  /* The same view links as the Surface header (app.css). */
-  .camera-angles { display: inline-flex; align-items: stretch; flex: none; }
-  .camera-angles a {
-    display: grid;
+  /* The same segmented view-angle bar as the Surface header (app.css). */
+  .camera-angles {
+    display: inline-flex;
     align-items: center;
-    min-height: 44px;
-    padding: 0 8px;
-    border-bottom: 2px solid transparent;
-    color: var(--text);
-    text-decoration: none;
-    font-weight: 600;
+    gap: 2px;
+    padding: 3px;
+    flex: none;
+    border-radius: 8px;
+    background: #efece5;
+    border: 1px solid var(--border-strong);
   }
-  .camera-angles a:hover { text-decoration: none; }
-  .camera-angles a[aria-current] { border-color: currentColor; }
+  .camera-angles a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    font-family: var(--font);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--muted);
+    text-decoration: none;
+    transition: background 140ms, color 140ms;
+  }
+  .camera-angles a:hover {
+    color: var(--text);
+    background: #f1eee7;
+    text-decoration: none;
+  }
+  .camera-angles a[aria-current] {
+    background: var(--panel);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.10);
+  }
   .camera-angles a:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
   .page-title {
     position: absolute;
@@ -454,7 +476,6 @@
       <a href="/surface" id="timeline-angle">Timeline</a>
       <a href="/surface#heads" id="head-angle">Heads</a>
       <a href="/surface#apps" id="apps-angle">Apps</a>
-      <a href="/surface#assistant" id="assistant-angle">Assistant</a>
       <a href="/surface/repos" id="repos-angle" aria-current="page">Repos</a>
     </nav>
     <h1 class="page-title">Repositories</h1>

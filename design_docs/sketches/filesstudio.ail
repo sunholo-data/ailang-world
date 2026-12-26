@@ -1,0 +1,147 @@
+module sketches/filesstudio
+
+import std/string (length as strLength, startsWith, contains)
+
+-- Document Studio & App-Run Chaining laws (files <-> docparse).
+-- Pure decisions over decoded extensions, sizes, actions, and app-run: refs.
+-- Go host mirrors live in host/daemon/surface_app_files_law.go and are bound by
+-- host/daemon/surface_app_files_law_drift_test.go.
+
+-- Format pipeline mode for a lowercased file extension (including leading dot):
+--   0 = direct text/code (opens directly in studio editor)
+--   1 = docparse-editable (chains docparse parse on open; round-trips via docparse convert)
+--   2 = docparse-extract (chains docparse parse on open; exports to .md / office formats)
+--   3 = unsupported (refused)
+export func formatMode(ext: string) -> int ! {}
+ensures { result >= 0 && result <= 3 }
+tests [
+  (".md", 0), (".qmd", 0), (".txt", 0), (".json", 0), (".csv", 0), (".tsv", 0),
+  (".yaml", 0), (".yml", 0), (".toml", 0), (".ail", 0), (".go", 0), (".js", 0),
+  (".ts", 0), (".css", 0), (".html", 0), (".htm", 0), (".xml", 0), (".sql", 0),
+  (".sh", 0), (".py", 0), (".rs", 0),
+  (".docx", 1), (".pptx", 1), (".xlsx", 1), (".odt", 1), (".odp", 1), (".ods", 1),
+  (".rtf", 1), (".epub", 1), (".eml", 1),
+  (".pdf", 2), (".xls", 2), (".dxf", 2), (".ifc", 2), (".ics", 2), (".mbox", 2),
+  (".step", 2), (".stp", 2), (".ply", 2),
+  (".exe", 3), (".zip", 3), ("", 3)
+]
+{
+  if ext == ".md" || ext == ".qmd" || ext == ".txt" || ext == ".json"
+    || ext == ".csv" || ext == ".tsv" || ext == ".yaml" || ext == ".yml"
+    || ext == ".toml" || ext == ".ail" || ext == ".go" || ext == ".js"
+    || ext == ".ts" || ext == ".css" || ext == ".html" || ext == ".htm"
+    || ext == ".xml" || ext == ".sql" || ext == ".sh" || ext == ".py"
+    || ext == ".rs" then 0
+  else if ext == ".docx" || ext == ".pptx" || ext == ".xlsx"
+    || ext == ".odt" || ext == ".odp" || ext == ".ods"
+    || ext == ".rtf" || ext == ".epub" || ext == ".eml" then 1
+  else if ext == ".pdf" || ext == ".xls" || ext == ".dxf" || ext == ".ifc"
+    || ext == ".ics" || ext == ".mbox" || ext == ".step" || ext == ".stp"
+    || ext == ".ply" then 2
+  else 3
+}
+
+-- Allowed export/save target extensions for Document Studio.
+export func exportTargetOk(ext: string) -> bool ! {}
+ensures { result == (ext == ".md" || ext == ".txt" || ext == ".json"
+  || ext == ".html" || ext == ".qmd"
+  || ext == ".docx" || ext == ".pptx" || ext == ".xlsx"
+  || ext == ".odt" || ext == ".odp" || ext == ".ods"
+  || ext == ".dxf" || ext == ".ifc") }
+tests [
+  (".md", true), (".txt", true), (".json", true), (".html", true), (".qmd", true),
+  (".docx", true), (".pptx", true), (".xlsx", true),
+  (".odt", true), (".odp", true), (".ods", true), (".dxf", true), (".ifc", true),
+  (".pdf", false), (".exe", false), ("", false)
+]
+{
+  ext == ".md" || ext == ".txt" || ext == ".json"
+    || ext == ".html" || ext == ".qmd"
+    || ext == ".docx" || ext == ".pptx" || ext == ".xlsx"
+    || ext == ".odt" || ext == ".odp" || ext == ".ods"
+    || ext == ".dxf" || ext == ".ifc"
+}
+
+-- Whether saving/exporting to ext must chain through docparse --convert.
+export func exportNeedsDocparse(ext: string) -> bool ! {}
+ensures { result == (ext == ".docx" || ext == ".pptx" || ext == ".xlsx"
+  || ext == ".odt" || ext == ".odp" || ext == ".ods"
+  || ext == ".html" || ext == ".qmd" || ext == ".dxf" || ext == ".ifc") }
+tests [
+  (".docx", true), (".pptx", true), (".xlsx", true),
+  (".odt", true), (".odp", true), (".ods", true),
+  (".html", true), (".qmd", true), (".dxf", true), (".ifc", true),
+  (".md", false), (".txt", false), (".json", false), (".pdf", false), ("", false)
+]
+{
+  ext == ".docx" || ext == ".pptx" || ext == ".xlsx"
+    || ext == ".odt" || ext == ".odp" || ext == ".ods"
+    || ext == ".html" || ext == ".qmd" || ext == ".dxf" || ext == ".ifc"
+}
+
+-- Smart default export extension given the source file's extension.
+export func defaultExportExt(sourceExt: string) -> string ! {}
+ensures { exportTargetOk(result) }
+tests [
+  (".docx", ".docx"), (".pptx", ".pptx"), (".xlsx", ".xlsx"),
+  (".odt", ".odt"), (".odp", ".odp"), (".ods", ".ods"),
+  (".html", ".html"), (".qmd", ".qmd"),
+  (".pdf", ".md"), (".md", ".md"), (".txt", ".md"), (".go", ".md"), ("", ".md")
+]
+{
+  if sourceExt == ".docx" || sourceExt == ".pptx" || sourceExt == ".xlsx"
+    || sourceExt == ".odt" || sourceExt == ".odp" || sourceExt == ".ods"
+    || sourceExt == ".html" || sourceExt == ".qmd" then sourceExt
+  else ".md"
+}
+
+-- Maximum editable document text size: 0..4 MiB (4,194,304 bytes).
+export func contentSizeOk(bytes: int) -> bool ! {}
+ensures { result == (bytes >= 0 && bytes <= 4194304) }
+tests [(0, true), (1, true), (4194304, true), (-1, false), (4194305, false)]
+{ bytes >= 0 && bytes <= 4194304 }
+
+-- Composable app-run artifact reference syntax guard: app-run:<app>/<run-id>/<file>
+export func runRefShapeOk(ref: string) -> bool ! {}
+ensures { result == (startsWith(ref, "app-run:")
+  && strLength(ref) >= 14 && strLength(ref) <= 256
+  && not contains(ref, "..") && not contains(ref, "\\")
+  && not contains(ref, " ") && not contains(ref, "\t")
+  && not contains(ref, "\n")) }
+tests [
+  ("app-run:docparse/run-1-abcdef/out.md", true),
+  ("app-run:files/run-1-abcdef/notes.md", true),
+  ("app-run:a/b/c", false),
+  ("docparse/run-1-abcdef/out.md", false),
+  ("app-run:docparse/../etc/passwd", false),
+  ("app-run:docparse/run-1-abcdef/a\\b.md", false),
+  ("app-run:docparse/run-1-abcdef/a b.md", false),
+  ("", false)
+]
+{
+  startsWith(ref, "app-run:")
+    && strLength(ref) >= 14 && strLength(ref) <= 256
+    && not contains(ref, "..") && not contains(ref, "\\")
+    && not contains(ref, " ") && not contains(ref, "\t")
+    && not contains(ref, "\n")
+}
+
+-- Bounded app-to-app chaining depth (0..8).
+export func chainDepthOk(depth: int) -> bool ! {}
+ensures { result == (depth >= 0 && depth <= 8) }
+tests [(0, true), (1, true), (8, true), (-1, false), (9, false)]
+{ depth >= 0 && depth <= 8 }
+
+-- Allowed Document Studio backend actions.
+export func filesActionOk(action: string) -> bool ! {}
+ensures { result == (action == "open-upload" || action == "open-repo"
+  || action == "open-run" || action == "save" || action == "export") }
+tests [
+  ("open-upload", true), ("open-repo", true), ("open-run", true),
+  ("save", true), ("export", true),
+  ("delete", false), ("exec", false), ("", false)
+]
+{
+  action == "open-upload" || action == "open-repo"
+    || action == "open-run" || action == "save" || action == "export"
+}

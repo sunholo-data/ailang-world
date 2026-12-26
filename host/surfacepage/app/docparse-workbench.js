@@ -383,6 +383,14 @@
             link.setAttribute('download', art.name || '');
             item.append(link);
           }
+          if (run.id && art.name && typeof win.WorldOpenInFilesStudio === 'function') {
+            const editBtn = el('button', 'dpw-copy-btn', 'Open in Studio →');
+            editBtn.type = 'button';
+            editBtn.addEventListener('click', () => {
+              win.WorldOpenInFilesStudio('app-run:docparse/' + run.id + '/' + art.name);
+            });
+            item.append(editBtn);
+          }
           outList.append(item);
         }
         resultPane.append(outList);

@@ -548,6 +548,17 @@
       runAppKey: 'assistant',
     }),
     Object.freeze({
+      slug: 'files',
+      icon: '✎',
+      title: 'Document Studio',
+      summary: 'Read, write & convert Markdown, Word, PDF, Excel, slides & repo files via AILANG Parse',
+      badge: 'Studio',
+      badgeTone: 'studio',
+      hash: '#apps/files',
+      runAppKey: 'files',
+      defaultFullScreen: true,
+    }),
+    Object.freeze({
       slug: 'docparse',
       icon: '📄',
       title: 'Docparse',
@@ -579,6 +590,7 @@
     const fromApps = parseAppHash(hash);
     if (fromApps) return fromApps;
     const raw = typeof hash === 'string' ? hash.trim() : '';
+    if (raw === '#files') return 'files';
     if (raw === '#docparse') return 'docparse';
     if (raw === '#agentq') return 'agentq';
     return '';
@@ -735,54 +747,60 @@
     const header = el('header', 'os-launcher-header');
     const heading = el('div', 'os-launcher-heading');
     heading.appendChild(el('h1', '', 'Applications'));
-    heading.appendChild(el('p', 'os-launcher-sub', 'Built-in tools & installed World apps'));
     header.appendChild(heading);
 
+    const controls = el('div', 'os-launcher-controls');
+    const searchInput = el('input', 'os-launcher-search');
+    searchInput.type = 'search';
+    searchInput.id = 'os-launcher-search';
+    searchInput.setAttribute('aria-label', 'Filter applications');
+    searchInput.setAttribute('placeholder', 'Search apps…');
+    searchInput.value = String(model.query || '');
+    controls.appendChild(searchInput);
     if (model.installed.length > 0) {
-      const controls = el('div', 'os-launcher-controls');
       const newBtn = el('button', 'apps-new-btn', '+ New app episode');
       newBtn.type = 'button';
       newBtn.setAttribute('data-apps-launch-new', '1');
       controls.appendChild(newBtn);
-      header.appendChild(controls);
     }
+    header.appendChild(controls);
     root.appendChild(header);
 
-    // OS App Launcher Grid
+    // Compact OS Icon Grid (details revealed cleanly on hover / keyboard focus)
     const grid = el('div', 'os-apps-grid');
     grid.setAttribute('role', 'list');
     grid.setAttribute('aria-label', 'Applications');
+
+    const appendTooltip = (tile, titleText, badgeText, badgeTone, summaryText, metaText) => {
+      const tip = el('div', 'os-app-tooltip');
+      tip.setAttribute('role', 'tooltip');
+      const tipHead = el('div', 'os-app-tip-head');
+      tipHead.appendChild(el('strong', 'os-app-tip-title', titleText));
+      tipHead.appendChild(el('span', `os-app-badge is-${badgeTone}`, badgeText));
+      tip.appendChild(tipHead);
+      if (summaryText) tip.appendChild(el('p', 'os-app-tip-summary', summaryText));
+      if (metaText) tip.appendChild(el('span', 'os-app-tip-meta', metaText));
+      tile.appendChild(tip);
+    };
 
     for (const appItem of model.builtins) {
       const tile = el('button', 'os-app-tile is-builtin');
       tile.type = 'button';
       tile.setAttribute('role', 'listitem');
       tile.setAttribute('data-launcher-app', appItem.slug);
-      tile.setAttribute('aria-label', `Open ${appItem.title}`);
+      tile.setAttribute('aria-label', `${appItem.title} — ${appItem.summary}`);
 
-      const top = el('div', 'os-app-tile-top');
       const icon = el('span', `os-app-icon is-${appItem.badgeTone}`, appItem.icon);
       icon.setAttribute('aria-hidden', 'true');
-      const badge = el('span', `os-app-badge is-${appItem.badgeTone}`, appItem.badge);
-      top.appendChild(icon);
-      top.appendChild(badge);
-
       const title = el('span', 'os-app-title', appItem.title);
-      const summary = el('span', 'os-app-summary', appItem.summary);
 
-      const foot = el('div', 'os-app-tile-foot');
       const metaText = appItem.recentRunCount > 0
         ? `${appItem.recentRunCount} recent run${appItem.recentRunCount === 1 ? '' : 's'}`
         : 'Ready';
-      foot.appendChild(el('span', 'os-app-meta', metaText));
-      const openHint = el('span', 'os-app-open', 'Open →');
-      openHint.setAttribute('aria-hidden', 'true');
-      foot.appendChild(openHint);
 
-      tile.appendChild(top);
+      tile.appendChild(icon);
       tile.appendChild(title);
-      tile.appendChild(summary);
-      tile.appendChild(foot);
+      appendTooltip(tile, appItem.title, appItem.badge, appItem.badgeTone, appItem.summary, metaText);
       grid.appendChild(tile);
     }
 
@@ -791,32 +809,25 @@
       tile.type = 'button';
       tile.setAttribute('role', 'listitem');
       tile.setAttribute('data-app-card', appItem.slug);
-      tile.setAttribute('aria-label', `Open ${appItem.title}`);
+      tile.setAttribute('aria-label', `${appItem.title} — ${appItem.summary || appItem.slug}`);
 
-      const top = el('div', 'os-app-tile-top');
       const icon = el('span', 'os-app-icon is-installed');
       icon.setAttribute('aria-hidden', 'true');
-      icon.appendChild(createLauncherAppGlyphSVG(doc, 20));
-      const badge = el('span', `os-app-badge is-${appItem.badgeTone}`, appItem.badge);
-      top.appendChild(icon);
-      top.appendChild(badge);
-
+      icon.appendChild(createLauncherAppGlyphSVG(doc, 26));
+      if (appItem.runningCount > 0) {
+        const dot = el('span', 'os-app-live-dot');
+        icon.appendChild(dot);
+      }
       const title = el('span', 'os-app-title', appItem.title);
-      const summary = el('span', 'os-app-summary', appItem.summary || `${appItem.slug} · v${appItem.version}`);
 
-      const foot = el('div', 'os-app-tile-foot');
+      const summaryText = appItem.summary || `${appItem.slug} · v${appItem.version}`;
       const runText = appItem.runCount > 0
         ? `${appItem.runCount} run${appItem.runCount === 1 ? '' : 's'}${appItem.lastRel ? ' · ' + appItem.lastRel : ''}`
         : `v${appItem.version}${appItem.agent ? ' · ' + appItem.agent : ''}`;
-      foot.appendChild(el('span', 'os-app-meta', runText));
-      const openHint = el('span', 'os-app-open', 'Open →');
-      openHint.setAttribute('aria-hidden', 'true');
-      foot.appendChild(openHint);
 
-      tile.appendChild(top);
+      tile.appendChild(icon);
       tile.appendChild(title);
-      tile.appendChild(summary);
-      tile.appendChild(foot);
+      appendTooltip(tile, appItem.title, appItem.badge, appItem.badgeTone, summaryText, runText);
       grid.appendChild(tile);
     }
 
@@ -4875,7 +4886,20 @@
     }
   }
   let RECENT_APP_RUNS = [], recentAppRunsLoadedAt = 0, recentAppRunsInFlight = false;
-  let activeBuiltinApp = '', activeBuiltinOpener = null;
+  let activeBuiltinApp = '', activeBuiltinOpener = null, appFullScreen = false, appsLauncherQuery = '';
+  function setAppFullScreen(on) {
+    appFullScreen = Boolean(on);
+    const space = $('apps-space');
+    if (space) space.classList.toggle('is-fullscreen', appFullScreen);
+    if (document.body) document.body.classList.toggle('is-app-fullscreen', appFullScreen);
+    const fsBtn = document.getElementById('apps-active-fullscreen');
+    if (fsBtn) {
+      fsBtn.setAttribute('aria-pressed', String(appFullScreen));
+      fsBtn.title = appFullScreen ? 'Exit full screen' : 'Full screen';
+      fsBtn.setAttribute('aria-label', appFullScreen ? 'Exit full screen' : 'Full screen');
+      fsBtn.textContent = appFullScreen ? '⤢' : '⛶';
+    }
+  }
   function currentAppsCatalog() { return appsCatalogOf(unfilteredModel || D, APPS); }
   function ensureActiveAppBar(space, appDef) {
     if (!space || !appDef) return null;
@@ -4904,21 +4928,35 @@
       idWrap.appendChild(iconEl);
       idWrap.appendChild(titleEl);
 
-      const badgeEl = document.createElement('span');
-      badgeEl.className = 'os-app-badge';
+      const actionsWrap = document.createElement('div');
+      actionsWrap.className = 'os-active-actions';
+
+      const fsBtn = document.createElement('button');
+      fsBtn.type = 'button';
+      fsBtn.id = 'apps-active-fullscreen';
+      fsBtn.className = 'os-fullscreen-btn';
+      fsBtn.setAttribute('data-apps-fullscreen', '1');
+      fsBtn.setAttribute('aria-pressed', String(appFullScreen));
+      fsBtn.title = appFullScreen ? 'Exit full screen' : 'Full screen';
+      fsBtn.setAttribute('aria-label', appFullScreen ? 'Exit full screen' : 'Full screen');
+      fsBtn.textContent = appFullScreen ? '⤢' : '⛶';
+
+      actionsWrap.appendChild(fsBtn);
 
       bar.appendChild(backBtn);
       bar.appendChild(idWrap);
-      bar.appendChild(badgeEl);
+      bar.appendChild(actionsWrap);
     }
     const iconEl = bar.querySelector('.os-active-icon');
     const titleEl = bar.querySelector('.os-active-title');
-    const badgeEl = bar.querySelector('.os-app-badge');
+    const fsBtn = bar.querySelector('#apps-active-fullscreen');
     if (iconEl) iconEl.textContent = appDef.icon || '';
     if (titleEl) titleEl.textContent = appDef.title || appDef.slug;
-    if (badgeEl) {
-      badgeEl.className = `os-app-badge is-${appDef.badgeTone || 'workbench'}`;
-      badgeEl.textContent = appDef.badge || 'Workbench';
+    if (fsBtn) {
+      fsBtn.setAttribute('aria-pressed', String(appFullScreen));
+      fsBtn.title = appFullScreen ? 'Exit full screen' : 'Full screen';
+      fsBtn.setAttribute('aria-label', appFullScreen ? 'Exit full screen' : 'Full screen');
+      fsBtn.textContent = appFullScreen ? '⤢' : '⛶';
     }
     const assistantEl = space.querySelector('#assistant-workbench');
     if (assistantEl && assistantEl.parentNode === space) {
@@ -4934,6 +4972,7 @@
     const opener = activeBuiltinOpener;
     activeBuiltinApp = '';
     activeBuiltinOpener = null;
+    setAppFullScreen(false);
     const space = $('apps-space');
     if (space) {
       space.classList.remove('is-app-active');
@@ -4943,7 +4982,7 @@
       opener.focus({ preventScroll: true });
     }
   }
-  function openBuiltinApp(slug, { navigate = true, openerEl = null, selectRun = null } = {}) {
+  function openBuiltinApp(slug, { navigate = true, openerEl = null, selectRun = null, openRunRef = '' } = {}) {
     const appDef = builtinAppBySlug(slug);
     if (!appDef) return false;
     if (appDef.slug === 'assistant') {
@@ -4965,9 +5004,17 @@
       space.inert = false;
       space.scrollTop = 0;
     }
+    setAppFullScreen(Boolean(appDef.defaultFullScreen));
     markAngle('apps');
     if (navigate) cameraURL(appHashURL(appDef.slug), true);
-    if (appDef.slug === 'docparse') {
+    if (appDef.slug === 'files') {
+      const inst = window.WorldFilesWorkbench?._instance;
+      if (inst) {
+        if (openRunRef && typeof inst.openRunRef === 'function') inst.openRunRef(openRunRef);
+        else if (selectRun && typeof inst.selectRun === 'function') inst.selectRun(selectRun);
+        if (!inst.state?.historyLoaded && typeof inst.loadHistory === 'function') inst.loadHistory();
+      }
+    } else if (appDef.slug === 'docparse') {
       const inst = window.WorldDocparseWorkbench?._instance;
       if (inst) {
         if (selectRun && typeof inst.selectRun === 'function') inst.selectRun(selectRun);
@@ -4982,6 +5029,10 @@
     }
     return true;
   }
+  window.WorldOpenInFilesStudio = (runRef) => {
+    if (!runRef) return false;
+    return openBuiltinApp('files', { navigate: true, openRunRef: String(runRef) });
+  };
   async function loadRecentAppRuns(force = false) {
     if (typeof fetch !== 'function' || recentAppRunsInFlight) return;
     const now = Date.now();
@@ -5017,15 +5068,35 @@
       slot.className = 'apps-catalog-slot';
       space.appendChild(slot);
     }
-    const model = osLauncherModel(currentAppsCatalog(), RECENT_APP_RUNS);
+    const rawModel = osLauncherModel(currentAppsCatalog(), RECENT_APP_RUNS);
+    const q = String(appsLauncherQuery || '').trim().toLowerCase();
+    const matchesQ = (x) => !q || String(x.title || '').toLowerCase().includes(q) || String(x.summary || '').toLowerCase().includes(q) || String(x.slug || '').toLowerCase().includes(q);
+    const model = {
+      query: appsLauncherQuery,
+      builtins: rawModel.builtins.filter(matchesQ),
+      installed: rawModel.installed.filter(matchesQ),
+      recentRuns: rawModel.recentRuns,
+    };
     const nextHTML = JSON.stringify({
+      q,
       b: model.builtins.map(x => [x.slug, x.recentRunCount]),
       i: model.installed.map(x => [x.slug, x.title, x.badge, x.runCount, x.lastRel, x.summary]),
       r: model.recentRuns.map(x => [x.id, x.status, x.app, x.summary, x.timestamp, x.downloadUrl]),
     });
     if (slot._lastHTML !== nextHTML) {
+      const activeSearch = document.activeElement && document.activeElement.id === 'os-launcher-search';
+      const selPos = activeSearch ? document.activeElement.selectionStart : null;
       slot._lastHTML = nextHTML;
       renderAppsLauncherDOM(slot, model, document);
+      if (activeSearch) {
+        const nextSearch = slot.querySelector('#os-launcher-search');
+        if (nextSearch) {
+          nextSearch.focus({ preventScroll: true });
+          if (selPos !== null && typeof nextSearch.setSelectionRange === 'function') {
+            nextSearch.setSelectionRange(selPos, selPos);
+          }
+        }
+      }
     }
   }
   function renderHeadAppsDock() {
@@ -5392,10 +5463,11 @@
   });
 
   function markAngle(which) {
-    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps'], ['assistant-angle','assistant'], ['setup-btn','setup']]) {
+    const active = which === 'assistant' ? 'apps' : which;
+    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps'], ['setup-btn','setup']]) {
       const el = $(id);
       if (!el) continue;
-      if (name === which) el.setAttribute('aria-current', 'page');
+      if (name === active) el.setAttribute('aria-current', 'page');
       else el.removeAttribute('aria-current');
     }
   }
@@ -5459,12 +5531,12 @@
       if (wasHidden) space.scrollTop = 0;
     }
     setView('apps');
-    markAngle(isAssistant ? 'assistant' : 'apps');
+    markAngle('apps');
     if (navigate) cameraURL(isAssistant ? '/surface#assistant' : '/surface#apps', true);
     if (!isAssistant && !keepActiveApp) loadRecentAppRuns();
     fromHeads = false;
     fromApps = false;
-    if (keyboard) $(isAssistant ? 'assistant-angle' : 'apps-angle')?.focus({preventScroll:true});
+    if (keyboard) $('apps-angle')?.focus({preventScroll:true});
   }
   // The setup checklist (setup-wizard.js) over the stage. It needs no model, so a new World with
   // nothing on its timeline can still open it.
@@ -8933,6 +9005,12 @@
     }
     const n = e.target.closest('#tl .node');
     if (n) return open(n.dataset.id);
+    const afs = e.target.closest('[data-apps-fullscreen]');
+    if (afs) {
+      e.stopPropagation();
+      setAppFullScreen(!appFullScreen);
+      return;
+    }
     const aback = e.target.closest('[data-apps-back]');
     if (aback) {
       e.stopPropagation();
@@ -9136,6 +9214,12 @@
     event.preventDefault();
     if (appModeHost) closeAppPreview({ navigate: false });
     openAppsView({keyboard:event.detail === 0, dedicatedAssistant:true});
+  });
+  $('apps-space')?.addEventListener('input', event => {
+    if (event.target && event.target.id === 'os-launcher-search') {
+      appsLauncherQuery = event.target.value || '';
+      renderAppsSpace();
+    }
   });
   $('apps-space')?.addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;

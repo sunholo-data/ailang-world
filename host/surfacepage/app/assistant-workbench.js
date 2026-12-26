@@ -13,6 +13,7 @@
   const SCHEDULES_JSON_URL = '/surface/schedules.json';
   const ALLOWANCES_JSON_URL = '/surface/allowances.json';
   const UI_FEEDBACK_JSON_URL = '/surface/ui-feedback.json?status=open';
+  const APP_EVOLUTION_JSON_URL = '/surface/app-evolution.json';
   const EPISODE_LAUNCH_URL = '/surface/episode-launch';
 
   const MAX_HISTORY_TURNS = 10;
@@ -414,7 +415,7 @@
       activeAngle = 'repos';
     } else if (hash === '#assistant') {
       activeAngle = 'assistant';
-    } else if (hash === '#apps' || hash === '#docparse' || hash === '#agentq') {
+    } else if (hash === '#apps' || hash === '#files' || hash === '#docparse' || hash === '#agentq' || hash.startsWith('#apps/')) {
       activeAngle = 'apps';
     } else if (hash === '#heads') {
       activeAngle = 'heads';
@@ -486,7 +487,58 @@
       } catch (_) {}
     }
 
-    return {
+    let activeApp = '';
+    if (doc && typeof doc.getElementById === 'function') {
+      const appsSpace = doc.getElementById('apps-space');
+      if (appsSpace && appsSpace.dataset && appsSpace.dataset.activeApp) {
+        activeApp = String(appsSpace.dataset.activeApp).trim().toLowerCase();
+      }
+    }
+    if (!activeApp) {
+      if (hash === '#files' || hash === '#apps/files') activeApp = 'files';
+      else if (hash === '#docparse' || hash === '#apps/docparse') activeApp = 'docparse';
+      else if (hash === '#agentq' || hash === '#apps/agentq') activeApp = 'agentq';
+      else if (hash.startsWith('#apps/')) activeApp = hash.slice('#apps/'.length).trim().toLowerCase();
+    }
+
+    let appState = null;
+    const appRunRefs = [];
+    if (activeApp === 'files' && win && win.WorldFilesWorkbench && win.WorldFilesWorkbench._instance) {
+      const st = win.WorldFilesWorkbench._instance.state || {};
+      appState = {
+        filename: st.filename || '',
+        format_label: st.formatLabel || '',
+        export_ext: st.exportExt || '',
+        view_mode: st.viewMode || '',
+        chain_trail: Array.isArray(st.chainTrail) ? st.chainTrail : [],
+      };
+      if (st.bannerText) appState.last_notice = String(st.bannerText).slice(0, 200);
+      if (st.lastSavedRef) appRunRefs.push(st.lastSavedRef);
+      if (st.parentRunRef && !appRunRefs.includes(st.parentRunRef)) appRunRefs.push(st.parentRunRef);
+    } else if (activeApp === 'docparse' && win && win.WorldDocparseWorkbench && win.WorldDocparseWorkbench._instance) {
+      const st = win.WorldDocparseWorkbench._instance.state || {};
+      appState = {
+        action: st.action || 'parse',
+        target_ext: st.targetExt || '',
+      };
+      if (st.error) appState.last_error = String(st.error).slice(0, 200);
+      if (st.activeRun && st.activeRun.id) {
+        appState.active_run_id = st.activeRun.id;
+        const out = Array.isArray(st.activeRun.outputs) && st.activeRun.outputs[0];
+        if (out && out.name) appRunRefs.push('app-run:docparse/' + st.activeRun.id + '/' + out.name);
+      }
+    } else if (activeApp === 'agentq' && win && win.WorldAgentQWorkbench && win.WorldAgentQWorkbench._instance) {
+      const st = win.WorldAgentQWorkbench._instance.state || {};
+      appState = { query: st.query || '' };
+      if (st.error) appState.last_error = String(st.error).slice(0, 200);
+      if (st.activeRun && st.activeRun.id) {
+        appState.active_run_id = st.activeRun.id;
+        const out = Array.isArray(st.activeRun.outputs) && st.activeRun.outputs[0];
+        if (out && out.name) appRunRefs.push('app-run:agentq/' + st.activeRun.id + '/' + out.name);
+      }
+    }
+
+    const vc = {
       url,
       pathname,
       hash,
@@ -501,6 +553,10 @@
         h: Number((win && win.innerHeight) || 0),
       },
     };
+    if (activeApp) vc.active_app = activeApp;
+    if (appState) vc.app_state = appState;
+    if (appRunRefs.length > 0) vc.app_run_refs = appRunRefs;
+    return vc;
   }
 
   function bytesToBase64(bytes) {
@@ -1173,9 +1229,103 @@
       if (!state.historyHydrated && state.turns.length === 0) {
         hydrateHistoryFromRuns();
       }
+      refreshDrawerAppEvolution();
       scrollThreadToBottom(drawerView, false);
       if (drawerView.input && typeof drawerView.input.focus === 'function') {
         drawerView.input.focus();
+      }
+    };
+
+    const appDisplayName = (slug) => {
+      if (slug === 'files') return 'Document Studio';
+      if (slug === 'docparse') return 'Docparse';
+      if (slug === 'agentq') return 'Agent Session Search';
+      return slug;
+    };
+
+    const refreshDrawerAppEvolution = async () => {
+      if (!drawerView || !drawerView.appEvoBar) return;
+      const bar = drawerView.appEvoBar;
+      const vc = captureViewContext(doc, win);
+      const slug = vc && vc.active_app ? String(vc.active_app).trim().toLowerCase() : '';
+      const setBar = (node) => {
+        bar.textContent = '';
+        if (node) bar.append(node);
+      };
+      if (!slug || slug === 'assistant') {
+        bar.hidden = true;
+        setBar(null);
+        if (drawerView.input) drawerView.input.placeholder = 'Ask World anything or capture this view…';
+        return;
+      }
+      const title = appDisplayName(slug);
+      if (drawerView.input) {
+        drawerView.input.placeholder = `Ask or personalise ${title}…`;
+      }
+      bar.hidden = false;
+      setBar(el('span', 'asw-app-evo-label', `${title} · loading history…`));
+
+      if (typeof win.fetch !== 'function') return;
+      try {
+        const resp = await win.fetch(`${APP_EVOLUTION_JSON_URL}?app=${encodeURIComponent(slug)}&limit=8`, {
+          credentials: 'omit',
+          cache: 'no-store',
+        });
+        if (!resp || !resp.ok) {
+          setBar(el('span', 'asw-app-evo-label', `Active app: ${title}`));
+          return;
+        }
+        const data = await resp.json().catch(() => null);
+        if (!data) return;
+        const commits = Array.isArray(data.commits) ? data.commits : [];
+        const notes = Array.isArray(data.notes) ? data.notes : [];
+
+        const details = el('details', 'asw-app-evo-details');
+        const summary = el('summary', 'asw-app-evo-summary');
+        summary.append(
+          el('span', 'asw-app-evo-title', title),
+          el('span', 'asw-app-evo-meta', `${commits.length} commit${commits.length === 1 ? '' : 's'}${notes.length ? ` · ${notes.length} note${notes.length === 1 ? '' : 's'}` : ''} · History`)
+        );
+        details.append(summary);
+
+        const list = el('div', 'asw-app-evo-list');
+        for (const n of notes.slice(0, 3)) {
+          const item = el('button', 'asw-app-evo-row');
+          item.type = 'button';
+          item.append(
+            el('span', 'asw-app-evo-tag is-note', n.status || 'note'),
+            el('span', 'asw-app-evo-text', String(n.note || '').slice(0, 90))
+          );
+          item.addEventListener('click', () => {
+            if (drawerView.input) {
+              drawerView.input.value = `Follow up on "${String(n.note || '').slice(0, 70)}": `;
+              drawerView.input.focus();
+            }
+          });
+          list.append(item);
+        }
+        for (const c of commits.slice(0, 6)) {
+          const item = el('button', 'asw-app-evo-row');
+          item.type = 'button';
+          item.append(
+            el('span', 'asw-app-evo-tag is-commit', c.short_sha || 'git'),
+            el('span', 'asw-app-evo-text', String(c.subject || ''))
+          );
+          item.addEventListener('click', () => {
+            if (drawerView.input) {
+              drawerView.input.value = `Personalise ${title} (following ${c.short_sha}): `;
+              drawerView.input.focus();
+            }
+          });
+          list.append(item);
+        }
+        if (!commits.length && !notes.length) {
+          list.append(el('span', 'asw-app-evo-empty', 'No recorded changes yet — ask below to evolve this app.'));
+        }
+        details.append(list);
+        setBar(details);
+      } catch (_) {
+        setBar(el('span', 'asw-app-evo-label', `Active app: ${title}`));
       }
     };
 
@@ -2096,6 +2246,15 @@
       healthStrip.setAttribute('aria-label', 'World live health');
       root.append(healthStrip);
 
+      // Quiet Active App Evolution Bar (drawer only; hidden outside apps)
+      let appEvoBar = null;
+      if (isDrawer) {
+        appEvoBar = el('div', 'asw-app-evo');
+        appEvoBar.id = 'asw-drawer-app-evo';
+        appEvoBar.hidden = true;
+        root.append(appEvoBar);
+      }
+
       // Quick-Prompt Chips
       const chipsRow = el('div', 'asw-chips');
       chipsRow.setAttribute('role', 'group');
@@ -2318,6 +2477,7 @@
         backAppsBtn,
         fullscreenBtn,
         healthStrip,
+        appEvoBar,
         threadWrap,
         thread,
         jumpLatestBtn,
