@@ -93,8 +93,8 @@ func buildIsolatedGateRoot(root string) error {
 	if err != nil {
 		return err
 	}
-	if files != 49 || ailFiles != 47 {
-		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 49 / 47", files, ailFiles)
+	if files != 50 || ailFiles != 48 {
+		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 50 / 48", files, ailFiles)
 	}
 	return nil
 }
@@ -589,6 +589,7 @@ func TestModuleManifestEmptyAllowlistFailsLoudly(t *testing.T) {
 	root := newIsolatedGateRoot(t)
 	requirePristineControl(t, root)
 	const old = `LEG1_MODULES=(
+  design_docs/sketches/appevolution.ail
   design_docs/sketches/appmanifest.ail
   design_docs/sketches/appregistry.ail
   design_docs/sketches/approvallaw.ail

@@ -4903,7 +4903,9 @@
     const fsBtn = document.getElementById('apps-active-fullscreen');
     if (fsBtn) {
       fsBtn.setAttribute('aria-pressed', String(appFullScreen));
-      fsBtn.textContent = appFullScreen ? '⤢ Exit Full Screen' : '⛶ Full Screen';
+      fsBtn.title = appFullScreen ? 'Exit full screen' : 'Full screen';
+      fsBtn.setAttribute('aria-label', appFullScreen ? 'Exit full screen' : 'Full screen');
+      fsBtn.textContent = appFullScreen ? '⤢' : '⛶';
     }
   }
   function currentAppsCatalog() { return appsCatalogOf(unfilteredModel || D, APPS); }
@@ -4937,19 +4939,27 @@
       const actionsWrap = document.createElement('div');
       actionsWrap.className = 'os-active-actions';
 
+      const evolveBtn = document.createElement('button');
+      evolveBtn.type = 'button';
+      evolveBtn.id = 'apps-active-evolve';
+      evolveBtn.className = 'os-icon-action';
+      evolveBtn.setAttribute('data-apps-evolve', '1');
+      evolveBtn.title = 'Personalise app & view evolution history';
+      evolveBtn.setAttribute('aria-label', 'Personalise app and view evolution history');
+      evolveBtn.textContent = '✦';
+
       const fsBtn = document.createElement('button');
       fsBtn.type = 'button';
       fsBtn.id = 'apps-active-fullscreen';
       fsBtn.className = 'os-fullscreen-btn';
       fsBtn.setAttribute('data-apps-fullscreen', '1');
       fsBtn.setAttribute('aria-pressed', String(appFullScreen));
-      fsBtn.textContent = appFullScreen ? '⤢ Exit Full Screen' : '⛶ Full Screen';
+      fsBtn.title = appFullScreen ? 'Exit full screen' : 'Full screen';
+      fsBtn.setAttribute('aria-label', appFullScreen ? 'Exit full screen' : 'Full screen');
+      fsBtn.textContent = appFullScreen ? '⤢' : '⛶';
 
-      const badgeEl = document.createElement('span');
-      badgeEl.className = 'os-app-badge';
-
+      actionsWrap.appendChild(evolveBtn);
       actionsWrap.appendChild(fsBtn);
-      actionsWrap.appendChild(badgeEl);
 
       bar.appendChild(backBtn);
       bar.appendChild(idWrap);
@@ -4957,17 +4967,14 @@
     }
     const iconEl = bar.querySelector('.os-active-icon');
     const titleEl = bar.querySelector('.os-active-title');
-    const badgeEl = bar.querySelector('.os-app-badge');
     const fsBtn = bar.querySelector('#apps-active-fullscreen');
     if (iconEl) iconEl.textContent = appDef.icon || '';
     if (titleEl) titleEl.textContent = appDef.title || appDef.slug;
-    if (badgeEl) {
-      badgeEl.className = `os-app-badge is-${appDef.badgeTone || 'workbench'}`;
-      badgeEl.textContent = appDef.badge || 'Workbench';
-    }
     if (fsBtn) {
       fsBtn.setAttribute('aria-pressed', String(appFullScreen));
-      fsBtn.textContent = appFullScreen ? '⤢ Exit Full Screen' : '⛶ Full Screen';
+      fsBtn.title = appFullScreen ? 'Exit full screen' : 'Full screen';
+      fsBtn.setAttribute('aria-label', appFullScreen ? 'Exit full screen' : 'Full screen');
+      fsBtn.textContent = appFullScreen ? '⤢' : '⛶';
     }
     const assistantEl = space.querySelector('#assistant-workbench');
     if (assistantEl && assistantEl.parentNode === space) {
@@ -8944,6 +8951,15 @@
     }
     const n = e.target.closest('#tl .node');
     if (n) return open(n.dataset.id);
+    const aev = e.target.closest('[data-apps-evolve]');
+    if (aev) {
+      e.stopPropagation();
+      const def = builtinAppBySlug(activeBuiltinApp);
+      if (def && window.WorldAppEvolution?._instance?.open) {
+        window.WorldAppEvolution._instance.open(def.slug, def.title);
+      }
+      return;
+    }
     const afs = e.target.closest('[data-apps-fullscreen]');
     if (afs) {
       e.stopPropagation();

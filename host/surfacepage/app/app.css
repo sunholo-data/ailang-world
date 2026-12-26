@@ -1463,16 +1463,18 @@ body.is-app-fullscreen #project-filter-bar { display: none !important; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .os-active-actions {
-  display: inline-flex; align-items: center; gap: 8px; flex: none;
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
 }
+.os-icon-action,
 .os-fullscreen-btn {
   appearance: none; flex: none;
-  display: inline-flex; align-items: center; gap: 5px;
-  height: 30px; padding: 0 10px; border-radius: 7px;
-  border: 1px solid var(--line); background: var(--panel); color: var(--sub);
-  font: 600 12px/1 var(--font); cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; padding: 0; border-radius: 7px;
+  border: 1px solid var(--line); background: var(--card); color: var(--sub);
+  font: 600 14px/1 var(--font); cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
 }
+.os-icon-action:hover,
 .os-fullscreen-btn:hover,
 .os-fullscreen-btn[aria-pressed="true"] {
   border-color: var(--app, #1d6e62); background: var(--appBand); color: var(--app, #1d6e62);

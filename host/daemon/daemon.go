@@ -1352,6 +1352,8 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /surface/apps/assistant/cli", d.approvalRoute(d.handleSurfaceAssistantCLI))
 	mux.HandleFunc("GET /surface/app-runs.json", d.approvalRoute(d.handleSurfaceAppRuns))
 	mux.HandleFunc("GET /surface/app-runs/blob", d.approvalRoute(d.handleSurfaceAppRunsBlob))
+	mux.HandleFunc("GET /surface/app-evolution.json", d.approvalRoute(d.handleSurfaceAppEvolutionGet))
+	mux.HandleFunc("POST /surface/app-evolution", d.approvalRoute(d.handleSurfaceAppEvolutionPost))
 	mux.HandleFunc("GET /surface/repo-files.json", d.approvalRoute(d.handleSurfaceRepoFiles)) // read-only repo HEAD file browser for World Apps
 	mux.HandleFunc("GET /surface/repos", d.approvalRoute(d.handleSurfaceReposPage))           // row 269 Phase 1: Repos & Presets UI
 	mux.HandleFunc("GET /surface/repos.js", d.approvalRoute(d.handleSurfaceReposScript))      // row 269 Phase 1: Repos & Presets script
