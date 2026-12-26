@@ -252,10 +252,12 @@ func TestProfileInitPythonUvRepo(t *testing.T) {
 
 func TestProfileInitPackageJSON(t *testing.T) {
 	for _, tc := range []struct {
-		name, devDeps, want string
+		name, devDeps string
+		want          []string
 	}{
-		{"vitest", `{"vitest": "^3.0.0"}`, "vitest-file"},
-		{"jest", `{"jest": "^29.0.0"}`, "jest-file"},
+		{"vitest", `{"vitest": "^3.0.0"}`, []string{"vitest", "vitest-file"}},
+		{"vitest-ts-eslint", `{"vitest": "^3.0.0", "typescript": "~5.8.0", "eslint": "^9.0.0"}`, []string{"lint", "typecheck", "vitest", "vitest-file"}},
+		{"jest", `{"jest": "^29.0.0"}`, []string{"jest-file"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
@@ -270,14 +272,16 @@ func TestProfileInitPackageJSON(t *testing.T) {
 				t.Fatalf("exit %d, stderr %q", code, errs)
 			}
 			_, p := readParsed(t, filepath.Join(dir, "node-fixture.proposed.json"))
-			if got := commandNames(p); !reflect.DeepEqual(got, []string{tc.want}) {
-				t.Errorf("commands %v, want [%s]", got, tc.want)
+			if got := commandNames(p); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("commands %v, want %v", got, tc.want)
 			}
-			if !reflect.DeepEqual(p.Commands[tc.want].Argv, initShapes[tc.want].cmd.Argv) || !strings.Contains(out, "node: run npm ci in each worktree before the episode.") {
-				t.Errorf("absent node_modules: %v, %s", p.Commands[tc.want].Argv, out)
-			}
-			if !strings.Contains(out, tc.want+"  ") || !strings.Contains(out, "package.json; the shape of") {
-				t.Errorf("stdout does not explain %s:\n%s", tc.want, out)
+			for _, w := range tc.want {
+				if !reflect.DeepEqual(p.Commands[w].Argv, initShapes[w].cmd.Argv) || !strings.Contains(out, "node: run npm ci in each worktree before the episode.") {
+					t.Errorf("absent node_modules (%s): %v, %s", w, p.Commands[w].Argv, out)
+				}
+				if !strings.Contains(out, w+" ") || !strings.Contains(out, "package.json; the shape of") {
+					t.Errorf("stdout does not explain %s:\n%s", w, out)
+				}
 			}
 		})
 	}
@@ -636,7 +640,7 @@ func TestProfileInitNodeLink(t *testing.T) {
 	}
 	p, notes := init(t, repo)
 	prefix := "[ -e node_modules ] || ln -s '" + home + `/O'\''Brien lab/node_modules' node_modules; exec node `
-	for name, tail := range map[string]string{"vitest": "node_modules/vitest/vitest.mjs run", "jest": "node_modules/jest/bin/jest.js"} {
+	for name, tail := range map[string]string{"vitest": "node_modules/vitest/vitest.mjs run --configLoader=runner", "jest": "node_modules/jest/bin/jest.js"} {
 		want := []string{"sh", "-c", prefix + tail + ` "$@"`, name}
 		if got := p.Commands[name+"-file"].Argv; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s argv %q, want %q", name, got, want)
@@ -678,7 +682,7 @@ func TestProfileInitNodeLink(t *testing.T) {
 				t.Errorf("pattern %q notes %s", pattern, notes)
 			}
 			cmd := written.Commands["vitest-file"]
-			if len(cmd.Argv) != 4 || !strings.HasSuffix(cmd.Argv[2], `exec node node_modules/vitest/vitest.mjs run "$@"`) {
+			if len(cmd.Argv) != 4 || !strings.HasSuffix(cmd.Argv[2], `exec node node_modules/vitest/vitest.mjs run --configLoader=runner "$@"`) {
 				t.Fatalf("safe argv %v", cmd.Argv)
 			}
 			cmd.Argv[2] = strings.Replace(cmd.Argv[2], safe, "/abs", 1)
@@ -739,7 +743,8 @@ func TestProfileInitWorktreeSafe(t *testing.T) {
 	for name, want := range map[string][]string{
 		"pytest-file": {"sh", "-c", "exec " + prefix + `.venv/bin/python' -m pytest -q -p no:cacheprovider "$@"`, "pytest"},
 		"ruff-file":   {"sh", "-c", "exec " + prefix + `.venv/bin/ruff' check "$@"`, "ruff"},
-		"vitest-file": {"sh", "-c", "[ -e node_modules ] || ln -s " + prefix + `node_modules' node_modules; exec node node_modules/vitest/vitest.mjs run "$@"`, "vitest"},
+		"vitest-file": {"sh", "-c", "[ -e node_modules ] || ln -s " + prefix + `node_modules' node_modules; exec node node_modules/vitest/vitest.mjs run --configLoader=runner "$@"`, "vitest"},
+		"vitest":      {"sh", "-c", "[ -e node_modules ] || ln -s " + prefix + `node_modules' node_modules; exec node node_modules/vitest/vitest.mjs run --configLoader=runner`, "vitest"},
 		"jest-file":   {"sh", "-c", "[ -e node_modules ] || ln -s " + prefix + `node_modules' node_modules; exec node node_modules/jest/bin/jest.js "$@"`, "jest"},
 	} {
 		if got := p.Commands[name].Argv; !reflect.DeepEqual(got, want) {
@@ -770,7 +775,7 @@ func TestProfileInitWorktreeSafe(t *testing.T) {
 			}
 		}
 		presets := t.TempDir()
-		data, err := json.Marshal(map[string]any{"name": "safe", "repo": fx.root, "base": "main", "profile": p.Project, "grants": []map[string]any{{"effect": "Workspace.Exec", "scope": "worktree", "budget": 50}}})
+		data, err := json.Marshal(map[string]any{"name": "safe", "repo": fx.root, "base": "main", "profile": p.Project, "grants": []map[string]any{{"effect": "Workspace.Exec", "scope": "worktree", "budget": 50}, {"effect": "Workspace.ExecLong", "scope": "worktree", "budget": 50}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -923,7 +928,7 @@ func TestProfileInitNonExecutableRuff(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, out := safeInitProposal(t, fx)
-	if got, want := commandNames(p), []string{"jest-file", "pytest-file", "vitest-file"}; !reflect.DeepEqual(got, want) || !strings.Contains(out, "skipped ruff-file: .venv/bin/ruff is missing or not executable.") {
+	if got, want := commandNames(p), []string{"jest-file", "pytest-file", "vitest", "vitest-file"}; !reflect.DeepEqual(got, want) || !strings.Contains(out, "skipped ruff-file: .venv/bin/ruff is missing or not executable.") {
 		t.Fatalf("non-executable ruff: %v %s", got, out)
 	}
 }

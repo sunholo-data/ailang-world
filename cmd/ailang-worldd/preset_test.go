@@ -571,3 +571,66 @@ func TestPresetRefusesExecLongWithoutProfile(t *testing.T) {
 		t.Fatalf("profile refusal crossed the mint fence: opened=%t out=%s", opened, &out)
 	}
 }
+
+func TestPresetInitAutoAddsExecLongForLongProfile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		ctx, cancel := budgetContext(5 * time.Second)
+		defer cancel()
+		if _, err := worktree.Output(ctx, "git", append([]string{"-C", repo}, args...)); err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+	}
+	runGit("init", "-b", "main")
+	runGit("config", "user.name", "Test")
+	runGit("config", "user.email", "test@example.com")
+	runGit("remote", "add", "origin", "https://github.com/example/repo.git")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("hi\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("-c", "user.name=Fixture", "-c", "user.email=fixture@invalid", "commit", "-m", "init")
+
+	profilesDir := filepath.Join(t.TempDir(), "profiles")
+	if err := os.MkdirAll(profilesDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	longProf := `{"profile":"world/exec-profile/v1","project":"with-long","root":".","path":["/bin"],"timeout_ms":9000,"probe":["/bin/sh","-c","exit 0"],"commands":{"check":{"argv":["sh","-c","exit 0"],"long_timeout_ms":120000}}}`
+	shortProf := `{"profile":"world/exec-profile/v1","project":"short-only","root":".","path":["/bin"],"timeout_ms":9000,"probe":["/bin/sh","-c","exit 0"],"commands":{"check":{"argv":["sh","-c","exit 0"]}}}`
+	for name, body := range map[string]string{"with-long.json": longProf, "short-only.json": shortProf} {
+		if err := os.WriteFile(filepath.Join(profilesDir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	presetsDir := filepath.Join(t.TempDir(), "presets")
+	for _, tc := range []struct {
+		name     string
+		profile  string
+		wantLong bool
+	}{
+		{"long-p", "with-long", true},
+		{"short-p", "short-only", false},
+	} {
+		var out, errOut bytes.Buffer
+		code := runPreset([]string{"init", tc.name, "--presets-dir", presetsDir, "--exec-profiles-dir", profilesDir, "--repo", repo, "--base", "main", "--profile", tc.profile, "--se-tools"}, &out, &errOut)
+		if code != exitOK {
+			t.Fatalf("%s: exit %d: %s %s", tc.name, code, out.String(), errOut.String())
+		}
+		b, err := os.ReadFile(filepath.Join(presetsDir, tc.name+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got launchPreset
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatal(err)
+		}
+		hasLong := presetGrantsExecLong(got.Grants)
+		if hasLong != tc.wantLong {
+			t.Errorf("%s: hasExecLong=%v, want %v (grants=%+v)", tc.name, hasLong, tc.wantLong, got.Grants)
+		}
+	}
+}

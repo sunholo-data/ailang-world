@@ -1,7 +1,7 @@
 {
- "source": "Reconstructed V2 link with init grammar.",
+ "source": "Measured on TwilightGame (2026-12-26): --configLoader=runner avoids Vite writing into the read-only symlinked node_modules/.",
  "commands": {"test-file": {
-  "argv": ["sh", "-c", "[ -e node_modules ] || ln -s /abs/node_modules node_modules; exec node node_modules/vitest/vitest.mjs run \"$@\"", "vitest"],
-  "positional": "testfile", "suffixes": [".test.ts", ".test.tsx"], "max_args": 4
+  "argv": ["sh", "-c", "[ -e node_modules ] || ln -s /abs/node_modules node_modules; exec node node_modules/vitest/vitest.mjs run --configLoader=runner \"$@\"", "vitest"],
+  "positional": "testfile", "suffixes": [".test.ts", ".test.tsx"], "max_args": 8, "long_timeout_ms": 120000
  }}
 }

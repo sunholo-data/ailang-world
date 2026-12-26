@@ -630,8 +630,17 @@ func runPreset(args []string, out, errOut io.Writer) int {
 			}
 		}
 		if *profile != "" {
-			if _, _, err := loadMintProfile(*profiles, *profile); err != nil {
+			prof, _, err := loadMintProfile(*profiles, *profile)
+			if err != nil {
 				return fail(err)
+			}
+			if *seTools {
+				for _, c := range prof.Commands {
+					if c.LongTimeoutMS > 0 {
+						p.Grants = append(p.Grants, presetGrant{Effect: broker.EffectWorkspaceExecLong, Scope: "worktree", Budget: 50})
+						break
+					}
+				}
 			}
 		}
 		absDir, err := expandPresetPath(*dir)

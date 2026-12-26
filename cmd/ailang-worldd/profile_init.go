@@ -159,9 +159,18 @@ var initShapes = map[string]initShape{
 		Positional: broker.ExecPositionalTestfile, Suffixes: []string{".py"}, MaxArgs: 6}, "platform-source.json's pytest-file"},
 	"ruff-file": {initCommand{Argv: []string{"sh", "-c", `exec .venv/bin/ruff check "$@"`, "ruff"},
 		Positional: broker.ExecPositionalRelpath, MaxArgs: 8}, "platform-source.json's ruff-file"},
-	"vitest-file": {initCommand{Argv: []string{"node", "node_modules/vitest/vitest.mjs", "run"},
-		Positional: broker.ExecPositionalTestfile, Suffixes: []string{".test.ts", ".test.tsx"}, MaxArgs: 4},
-		"QUICKSTART section 10's twilightgame test-file (row 140 M4)"},
+	"vitest-file": {initCommand{Argv: []string{"node", "node_modules/vitest/vitest.mjs", "run", "--configLoader=runner"},
+		Positional: broker.ExecPositionalTestfile, Suffixes: []string{".test.ts", ".test.tsx"}, MaxArgs: 8, LongTimeoutMS: 120000},
+		"QUICKSTART section 10's twilightgame test-file (with --configLoader=runner for read-only node_modules)"},
+	"vitest": {initCommand{Argv: []string{"node", "node_modules/vitest/vitest.mjs", "run", "--configLoader=runner"},
+		LongTimeoutMS: 300000},
+		"full vitest run (with --configLoader=runner for read-only node_modules)"},
+	"typecheck": {initCommand{Argv: []string{"node", "node_modules/typescript/bin/tsc", "--noEmit"},
+		LongTimeoutMS: 120000},
+		"TypeScript typecheck (tsc --noEmit)"},
+	"lint": {initCommand{Argv: []string{"node", "node_modules/eslint/bin/eslint.js"},
+		Positional: broker.ExecPositionalRelpath, MaxArgs: 8, LongTimeoutMS: 120000},
+		"ESLint over relative paths"},
 	"jest-file": {initCommand{Argv: []string{"node", "node_modules/jest/bin/jest.js"},
 		Positional: broker.ExecPositionalTestfile, Suffixes: []string{".test.js", ".test.jsx", ".test.ts", ".test.tsx"}, MaxArgs: 4},
 		"vitest-file's shape with jest's entry point (no jest profile is measured)"},
@@ -463,7 +472,11 @@ func assembleProposal(project, root string, found []initDetected, notes []string
 				s.cmd.Argv[2] = strings.Replace(s.cmd.Argv[2], ".venv/bin/"+tool, shellQuote(filepath.Join(r.deps, "bin", tool)), 1)
 			}
 			if d.kind == initKindNode && r.deps != "" {
-				s.cmd.Argv = []string{"sh", "-c", "[ -e node_modules ] || ln -s " + shellQuote(r.deps) + ` node_modules; exec ` + strings.Join(s.cmd.Argv, " ") + ` "$@"`, strings.TrimSuffix(name, "-file")}
+				suffix := ""
+				if s.cmd.Positional != "" || len(s.cmd.Flags) > 0 {
+					suffix = ` "$@"`
+				}
+				s.cmd.Argv = []string{"sh", "-c", "[ -e node_modules ] || ln -s " + shellQuote(r.deps) + ` node_modules; exec ` + strings.Join(s.cmd.Argv, " ") + suffix, strings.TrimSuffix(name, "-file")}
 			}
 			p.Commands[name] = s.cmd
 			lines = append(lines, fmt.Sprintf("%-12s %s; the shape of %s", name, strings.Join(d.markers, " + "), s.mirrors))
@@ -571,16 +584,33 @@ func detectInitIn(repoAbs, dir string) ([]initDetected, []string) {
 	}
 	if has("package.json") {
 		var pkg struct {
+			Dependencies    map[string]json.RawMessage `json:"dependencies"`
 			DevDependencies map[string]json.RawMessage `json:"devDependencies"`
 		}
 		raw, err := os.ReadFile(filepath.Join(repoAbs, dir, "package.json"))
 		if err == nil {
 			err = json.Unmarshal(raw, &pkg)
 		}
+		hasDep := func(name string) bool {
+			if _, ok := pkg.DevDependencies[name]; ok {
+				return true
+			}
+			_, ok := pkg.Dependencies[name]
+			return ok
+		}
 		var cmds []string
-		for _, t := range []string{"vitest", "jest"} {
-			if _, ok := pkg.DevDependencies[t]; ok {
-				cmds = append(cmds, t+"-file")
+		if _, ok := pkg.DevDependencies["vitest"]; ok {
+			cmds = append(cmds, "vitest-file", "vitest")
+		}
+		if _, ok := pkg.DevDependencies["jest"]; ok {
+			cmds = append(cmds, "jest-file")
+		}
+		if len(cmds) > 0 {
+			if hasDep("typescript") {
+				cmds = append(cmds, "typecheck")
+			}
+			if _, ok := pkg.DevDependencies["eslint"]; ok {
+				cmds = append(cmds, "lint")
 			}
 		}
 		switch {
