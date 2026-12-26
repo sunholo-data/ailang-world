@@ -512,7 +512,10 @@ func (d *Daemon) enrichAssistantAppEvolution(
 	)
 	wantsEvolve := promptMatchesAny(lower,
 		"evolve", "personalise", "personalize", "improve", "fix", "change", "tweak", "add ", "remove ",
-		"make this app", "make it ", "instead of", "keeps ", "broken", "bug", "export", "layout", "theme", "button",
+		"simplify", "lighten", "polish", "tighten", "redesign", "clean up", "cleaner", "compact",
+		"icon", "icons", "ui", "toolbar", "header", "sidebar", "drawer", "padding", "spacing",
+		"style", "clutter", "too busy", "instead", "rename", "hide ", "show ", "move ", "update ",
+		"make this app", "make it ", "keeps ", "broken", "bug", "export", "layout", "theme", "button",
 	)
 	if !wantsHistory && !wantsEvolve {
 		return
