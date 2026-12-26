@@ -87,6 +87,7 @@ func isExecutable(path string) bool {
 // Worker manages one warm, zero-capability `ailang serve-api --mcp` process
 // serving a single embedded `.ail` module.
 type Worker struct {
+	ailangBin     string
 	moduleRelPath string
 	source        []byte
 
@@ -101,12 +102,19 @@ type Worker struct {
 }
 
 // New creates a lazy warm worker for an embedded AILANG module (for example,
-// moduleRelPath = "connector/secretpolicy.ail"). The process starts on the
-// first Call and stays warm across calls.
+// moduleRelPath = "connector/secretpolicy.ail") using ResolveAilangBin.
+// The process starts on the first Call and stays warm across calls.
 func New(moduleRelPath string, source []byte) *Worker {
+	return NewWithBin("", moduleRelPath, source)
+}
+
+// NewWithBin creates a lazy warm worker pinned to an explicit `ailang` binary
+// path (falling back to ResolveAilangBin when ailangBin is empty).
+func NewWithBin(ailangBin, moduleRelPath string, source []byte) *Worker {
 	cp := make([]byte, len(source))
 	copy(cp, source)
 	return &Worker{
+		ailangBin:     strings.TrimSpace(ailangBin),
 		moduleRelPath: filepath.ToSlash(strings.TrimLeft(strings.TrimSpace(moduleRelPath), "/")),
 		source:        cp,
 	}
@@ -249,9 +257,17 @@ func (w *Worker) callLocked(ctx context.Context, fnName string, args map[string]
 }
 
 func (w *Worker) startLocked() error {
-	bin, err := ResolveAilangBin()
-	if err != nil {
-		return err
+	bin := w.ailangBin
+	if bin != "" {
+		if !isExecutable(bin) {
+			return fmt.Errorf("ailworker: ailang binary %q is not executable", bin)
+		}
+	} else {
+		var err error
+		bin, err = ResolveAilangBin()
+		if err != nil {
+			return err
+		}
 	}
 	tmpDir, err := os.MkdirTemp("", "ailang-policy-worker-*")
 	if err != nil {

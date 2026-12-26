@@ -2,9 +2,10 @@
 // Action Policy module (policy.ail) on the pinned released `ailang` binary.
 //
 // Go stays strictly the thin I/O boundary: it serializes the raw AI-proposed
-// actions + live World snapshot summary into JSON, invokes `ailang run` with
-// zero FS/Net/Env capabilities (`--caps IO` only), and decodes the validated
-// Action Cards and evolution intent returned by AILANG.
+// actions + live World snapshot summary into JSON, invokes `evaluateEnvelope`
+// on a warm zero-capability `ailang serve-api --mcp --verify-contracts` worker
+// (~1ms per call), and decodes the validated Action Cards and evolution intent
+// returned by AILANG.
 package assistantail
 
 import (
@@ -13,18 +14,33 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/sunholo-data/ailang-world/host/toolprobe"
+	"github.com/sunholo-data/ailang-world/host/ailworker"
 )
 
 //go:embed policy.ail
 var policySource []byte
 
 const evalTimeout = 10 * time.Second
+
+var (
+	policyWorkersMu sync.Mutex
+	policyWorkers   = map[string]*ailworker.Worker{}
+)
+
+func getPolicyWorker(bin string) *ailworker.Worker {
+	policyWorkersMu.Lock()
+	defer policyWorkersMu.Unlock()
+	if w, ok := policyWorkers[bin]; ok {
+		return w
+	}
+	w := ailworker.NewWithBin(bin, "assistantail/policy.ail", policySource)
+	policyWorkers[bin] = w
+	return w
+}
 
 // PresetSummary is the live preset projection passed to AILANG policy.
 type PresetSummary struct {
@@ -96,9 +112,9 @@ type Result struct {
 	Rejected        []RejectedProposal `json:"rejected"`
 }
 
-// EvaluateProposals runs assistantail/policy.ail via the pinned `ailang` binary
-// (`--caps IO` only, isolated temp module dir) and returns the validated actions
-// and A2UI cards.
+// EvaluateProposals runs assistantail/policy.ail via a warm zero-capability
+// `ailang serve-api --mcp --verify-contracts` worker (~1ms per warm call) and
+// returns the validated actions and A2UI cards.
 func EvaluateProposals(ctx context.Context, ailangBin string, env Envelope) (Result, error) {
 	bin := strings.TrimSpace(ailangBin)
 	if bin == "" {
@@ -112,68 +128,15 @@ func EvaluateProposals(ctx context.Context, ailangBin string, env Envelope) (Res
 	if err != nil {
 		return Result{}, fmt.Errorf("assistantail: marshal envelope: %w", err)
 	}
-	// policy.ail entrypoint is `main(raw: string)`, so --args-file carries a JSON string.
-	argJSON, err := json.Marshal(string(rawEnv))
-	if err != nil {
-		return Result{}, fmt.Errorf("assistantail: encode arg string: %w", err)
-	}
 
-	tmpDir, err := os.MkdirTemp("", "world-asst-ail-*")
-	if err != nil {
-		return Result{}, fmt.Errorf("assistantail: create temp dir: %w", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	callCtx, cancel := context.WithTimeout(ctx, evalTimeout)
+	defer cancel()
 
-	modDir := filepath.Join(tmpDir, "assistantail")
-	if err := os.MkdirAll(modDir, 0o700); err != nil {
-		return Result{}, fmt.Errorf("assistantail: create module dir: %w", err)
-	}
-	policyPath := filepath.Join(modDir, "policy.ail")
-	if err := os.WriteFile(policyPath, policySource, 0o600); err != nil {
-		return Result{}, fmt.Errorf("assistantail: write policy.ail: %w", err)
-	}
-	argsPath := filepath.Join(tmpDir, "args.json")
-	if err := os.WriteFile(argsPath, argJSON, 0o600); err != nil {
-		return Result{}, fmt.Errorf("assistantail: write args.json: %w", err)
-	}
-
-	runEnv := []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + tmpDir,
-		"TMPDIR=" + tmpDir,
-	}
-	stdout, stderr, err := toolprobe.OutputEnvBoundedTimeout(
-		ctx,
-		evalTimeout,
-		bin,
-		"",
-		runEnv,
-		128<<10,
-		32<<10,
-		"run",
-		"--chdir", tmpDir,
-		"--quiet",
-		"--caps", "IO",
-		"--entry", "main",
-		"--args-file", argsPath,
-		"assistantail/policy.ail",
-	)
-	if err != nil {
-		detail := strings.TrimSpace(string(stderr))
-		if detail != "" {
-			return Result{}, fmt.Errorf("assistantail: ailang run failed: %w (%s)", err, detail)
-		}
-		return Result{}, fmt.Errorf("assistantail: ailang run failed: %w", err)
-	}
-
-	out := strings.TrimSpace(string(stdout))
-	idx := strings.IndexByte(out, '{')
-	if idx < 0 {
-		return Result{}, fmt.Errorf("assistantail: no JSON output from policy.ail: %q", out)
-	}
 	var res Result
-	if err := json.Unmarshal([]byte(out[idx:]), &res); err != nil {
-		return Result{}, fmt.Errorf("assistantail: parse policy output: %w", err)
+	if err := getPolicyWorker(bin).CallJSONString(callCtx, "evaluateEnvelope", map[string]any{
+		"raw": string(rawEnv),
+	}, &res); err != nil {
+		return Result{}, fmt.Errorf("assistantail: evaluateEnvelope failed: %w", err)
 	}
 	if !res.OK {
 		return res, fmt.Errorf("assistantail: policy error: %s", res.Error)

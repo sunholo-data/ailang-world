@@ -2,13 +2,15 @@
 // (`apps/<slug>/app.ail`).
 //
 // Any World App — built-in (embedded via `apps/embed.go`) or operator-installed
-// (`~/.ailang-world/apps/<slug>/app.ail`) — can implement its pure planning,
-// validation, app-chaining, and A2UI card building directly in AILANG and run
-// through one thin Go boundary under `--caps IO` only (zero FS/Net/Env caps).
+// (`~/.ailang-world/apps/<slug>/app.ail`) — implements its pure planning,
+// validation, app-chaining, and A2UI card building directly in AILANG and runs
+// on a warm zero-capability `ailang serve-api --mcp --verify-contracts` worker
+// (~1ms per call, auto-reloading when source SHA-256 changes).
 package worldappail
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,13 +18,67 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sunholo-data/ailang-world/apps"
-	"github.com/sunholo-data/ailang-world/host/toolprobe"
+	"github.com/sunholo-data/ailang-world/host/ailworker"
 )
 
-const runTimeout = 10 * time.Second
+const (
+	runTimeout        = 10 * time.Second
+	maxWarmAppWorkers = 16
+)
+
+type warmAppWorkerEntry struct {
+	sourceSHA [32]byte
+	worker    *ailworker.Worker
+	lastUsed  time.Time
+}
+
+var (
+	appWorkersMu sync.Mutex
+	appWorkers   = map[string]*warmAppWorkerEntry{}
+)
+
+func getAppWorker(bin, slug string, src []byte) *ailworker.Worker {
+	sum := sha256.Sum256(src)
+	key := bin + "|" + slug
+
+	appWorkersMu.Lock()
+	defer appWorkersMu.Unlock()
+
+	if ent, ok := appWorkers[key]; ok {
+		if ent.sourceSHA == sum {
+			ent.lastUsed = time.Now()
+			return ent.worker
+		}
+		// Operator modified app.ail on disk: recycle old worker cleanly.
+		_ = ent.worker.Close()
+		delete(appWorkers, key)
+	}
+	if len(appWorkers) >= maxWarmAppWorkers {
+		var oldestKey string
+		var oldestTime time.Time
+		for k, ent := range appWorkers {
+			if oldestKey == "" || ent.lastUsed.Before(oldestTime) {
+				oldestKey = k
+				oldestTime = ent.lastUsed
+			}
+		}
+		if oldestKey != "" {
+			_ = appWorkers[oldestKey].worker.Close()
+			delete(appWorkers, oldestKey)
+		}
+	}
+	w := ailworker.NewWithBin(bin, slug+"/app.ail", src)
+	appWorkers[key] = &warmAppWorkerEntry{
+		sourceSHA: sum,
+		worker:    w,
+		lastUsed:  time.Now(),
+	}
+	return w
+}
 
 var safeAppSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
@@ -74,8 +130,9 @@ func ResolveAppSource(appsDir, slug string) ([]byte, string, error) {
 	return nil, "", fmt.Errorf("worldappail: no app.ail found for %q", clean)
 }
 
-// Run executes `<slug>/app.ail` via the pinned `ailang` binary with `--caps IO`
-// only (isolated temp dir, zero FS/Net/Env capabilities) and decodes its JSON output.
+// Run executes `<slug>/app.ail`'s pure `runApp(raw)` entrypoint via a warm
+// zero-capability `ailang serve-api --mcp --verify-contracts` worker (~1ms per
+// warm call) and decodes its JSON output.
 func Run(ctx context.Context, ailangBin, appsDir string, req Request) (Response, error) {
 	bin := strings.TrimSpace(ailangBin)
 	if bin == "" {
@@ -95,67 +152,15 @@ func Run(ctx context.Context, ailangBin, appsDir string, req Request) (Response,
 	if err != nil {
 		return Response{}, fmt.Errorf("worldappail: marshal request: %w", err)
 	}
-	argJSON, err := json.Marshal(string(rawReq))
-	if err != nil {
-		return Response{}, fmt.Errorf("worldappail: encode arg string: %w", err)
-	}
 
-	tmpDir, err := os.MkdirTemp("", "world-app-ail-*")
-	if err != nil {
-		return Response{}, fmt.Errorf("worldappail: create temp dir: %w", err)
-	}
-	defer os.RemoveAll(tmpDir)
+	callCtx, cancel := context.WithTimeout(ctx, runTimeout)
+	defer cancel()
 
-	modDir := filepath.Join(tmpDir, slug)
-	if err := os.MkdirAll(modDir, 0o700); err != nil {
-		return Response{}, fmt.Errorf("worldappail: create module dir: %w", err)
-	}
-	relMod := slug + "/app.ail"
-	if err := os.WriteFile(filepath.Join(tmpDir, filepath.FromSlash(relMod)), src, 0o600); err != nil {
-		return Response{}, fmt.Errorf("worldappail: write app.ail: %w", err)
-	}
-	argsPath := filepath.Join(tmpDir, "args.json")
-	if err := os.WriteFile(argsPath, argJSON, 0o600); err != nil {
-		return Response{}, fmt.Errorf("worldappail: write args.json: %w", err)
-	}
-
-	runEnv := []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + tmpDir,
-		"TMPDIR=" + tmpDir,
-	}
-	stdout, stderr, err := toolprobe.OutputEnvBoundedTimeout(
-		ctx,
-		runTimeout,
-		bin,
-		"",
-		runEnv,
-		128<<10,
-		32<<10,
-		"run",
-		"--chdir", tmpDir,
-		"--quiet",
-		"--caps", "IO",
-		"--entry", "main",
-		"--args-file", argsPath,
-		relMod,
-	)
-	if err != nil {
-		detail := strings.TrimSpace(string(stderr))
-		if detail != "" {
-			return Response{}, fmt.Errorf("worldappail: ailang run %s failed: %w (%s)", relMod, err, detail)
-		}
-		return Response{}, fmt.Errorf("worldappail: ailang run %s failed: %w", relMod, err)
-	}
-
-	out := strings.TrimSpace(string(stdout))
-	idx := strings.IndexByte(out, '{')
-	if idx < 0 {
-		return Response{}, fmt.Errorf("worldappail: no JSON output from %s: %q", relMod, out)
-	}
 	var resp Response
-	if err := json.Unmarshal([]byte(out[idx:]), &resp); err != nil {
-		return Response{}, fmt.Errorf("worldappail: parse %s output: %w", relMod, err)
+	if err := getAppWorker(bin, slug, src).CallJSONString(callCtx, "runApp", map[string]any{
+		"raw": string(rawReq),
+	}, &resp); err != nil {
+		return Response{}, fmt.Errorf("worldappail: runApp %s/app.ail failed: %w", slug, err)
 	}
 	return resp, nil
 }
