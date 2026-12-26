@@ -276,6 +276,28 @@ func TestRunEmailGcsDocsGitHubAppsLiveAILANG(t *testing.T) {
 	if err != nil || emailBad.OK {
 		t.Fatalf("expected email disallowed tool refusal, got err=%v resp=%+v", err, emailBad)
 	}
+	emailFmt, err := Run(ctx, bin, appsDir, Request{
+		App:    "email",
+		Action: "format_results",
+		Params: map[string]any{
+			"title": "Invoice Matches",
+			"results": []map[string]any{
+				{
+					"date":       "2026-12-20",
+					"from":       "Alice <alice@example.com>",
+					"subject":    "Invoice renewal",
+					"snippet":    "Attached renewal PDF.",
+					"message_id": "msg-42",
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("email format_results failed: %v", err)
+	}
+	if !emailFmt.OK || emailFmt.Plan["items_shown"] != float64(1) || len(emailFmt.A2UICards) != 1 || !strings.Contains(string(emailFmt.A2UICards[0]), `"Snippet"`) || !strings.Contains(string(emailFmt.A2UICards[0]), `"msg-42"`) {
+		t.Fatalf("unexpected email format_results response: %+v", emailFmt)
+	}
 
 	// Cloud Storage (GCS)
 	gcsPlan, err := Run(ctx, bin, appsDir, Request{

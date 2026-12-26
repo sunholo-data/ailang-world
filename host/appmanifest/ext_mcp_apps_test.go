@@ -28,7 +28,7 @@ func TestExternalMCPAppManifestsValid(t *testing.T) {
 		{
 			slug:      "email",
 			wantTitle: "Email Archive",
-			wantViews: []string{"card", "list", "output-link"},
+			wantViews: []string{"card", "table", "list", "output-link"},
 		},
 		{
 			slug:      "gcs",

@@ -227,23 +227,54 @@ func handleSearchPlan(params: Json) -> Json ! {} {
   }
 }
 
+func firstStr(j: Json, k1: string, k2: string, fallback: string) -> string ! {} {
+  let a = strOr(j, k1, "");
+  if a != "" then a else strOr(j, k2, fallback)
+}
+
+func formatEmailRow(r: Json) -> Json ! {} {
+  let d = firstStr(r, "date", "sent_at", firstStr(r, "received_at", "timestamp", ""));
+  let sender = firstStr(r, "sender", "from", firstStr(r, "from_address", "author", ""));
+  let subject = firstStr(r, "subject", "title", "");
+  let snippet = firstStr(r, "snippet", "excerpt", firstStr(r, "preview", "summary", ""));
+  let id = firstStr(r, "id", "message_id", strOr(r, "uid", ""));
+  ja([
+    js(truncStr(d, 32)),
+    js(truncStr(sender, 64)),
+    js(truncStr(subject, 120)),
+    js(truncStr(snippet, 180)),
+    js(truncStr(id, 64))
+  ])
+}
+
 func handleFormatResults(params: Json) -> Json ! {} {
   let title = strOr(params, "title", "Email Archive Results");
-  let rows = take(25, arrOr(params, "items"));
+  let rawItems = arrOr(params, "items");
+  let rawResults = if listLength(rawItems) > 0 then rawItems else arrOr(params, "results");
+  let rawRows = if listLength(rawResults) > 0 then rawResults else arrOr(params, "messages");
+  let rows = take(25, rawRows);
   let n = listLength(rows);
+  let tableRows = map(\r. formatEmailRow(r), rows);
   let card = jo([
     kv("title", js(truncStr(title, 96))),
     kv("subtitle", js("${show(n)} matched messages")),
     kv("badge", js("email/app.ail")),
     kv("kpis", ja([
       jo([kv("label", js("Matches")), kv("value", js("${show(n)}")), kv("tone", js("ok"))])
+    ])),
+    kv("table", jo([
+      kv("columns", ja([js("Date"), js("Sender"), js("Subject"), js("Snippet"), js("ID")])),
+      kv("rows", ja(tableRows))
     ]))
   ]);
   jo([
     kv("ok", jb(true)),
     kv("app", js("email")),
     kv("action", js("format_results")),
-    kv("plan", jo([kv("items_shown", jint(n))])),
+    kv("plan", jo([
+      kv("items_shown", jint(n)),
+      kv("columns_count", jint(5))
+    ])),
     kv("a2ui_cards", ja([card])),
     kv("summary_markdown", js("Prepared **${show(n)}** email matches for inspection or Document Studio export."))
   ])

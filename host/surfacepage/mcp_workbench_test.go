@@ -30,6 +30,12 @@ func TestMCPWorkbenchStaticRulesAndCSS(t *testing.T) {
 		`.mcpw-checklist`,
 		`.mcpw-ref-pill`,
 		`.mcpw-claimed-badge`,
+		`.mcpw-email-results`,
+		`.mcpw-email-table`,
+		`.mcpw-email-id-pill`,
+		`.mcpw-prov-footer`,
+		`.mcpw-prov-summary`,
+		`.mcpw-prov-grid`,
 	} {
 		if !bytes.Contains(cssRaw, []byte(token)) {
 			t.Fatalf("%s missing expected rule %q", cssPath, token)
@@ -59,6 +65,10 @@ func TestMCPWorkbenchStaticRulesAndCSS(t *testing.T) {
 		`/surface/apps/connectors/call`,
 		`/surface/app-runs.json`,
 		`renderA2UICardsToDOM`,
+		`extractConnectorProvenance`,
+		`extractEmailSearchResults`,
+		`renderEmailResultsToDOM`,
+		`renderProvenanceFooterToDOM`,
 		`initMCPWorkbench`,
 	} {
 		if !strings.Contains(jsSrc, required) {
@@ -68,9 +78,13 @@ func TestMCPWorkbenchStaticRulesAndCSS(t *testing.T) {
 }
 
 func TestMCPWorkbenchNodeMountAndFlows(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node unavailable locally")
+	node := os.Getenv("WORLD_EXEC_NODE")
+	if node == "" {
+		var err error
+		node, err = exec.LookPath("node")
+		if err != nil {
+			t.Skip("node unavailable locally")
+		}
 	}
 	scriptPath, err := filepath.Abs(filepath.Join("app", "mcp-workbench.js"))
 	if err != nil {
@@ -218,6 +232,14 @@ async function runFlowTests() {
       setup_hint: 'cp apps/browser/browser.connector.json ~/.ailang-world/connectors/\n# Confined to allowed_domains',
       tools: [{ name: 'browser_snapshot', mode: 'read' }],
     },
+    {
+      name: 'email',
+      installed: true,
+      transport: 'stdio',
+      secret_status: 'ready',
+      setup_hint: 'cp apps/email/email.connector.json ~/.ailang-world/connectors/',
+      tools: [{ name: 'email_search', mode: 'read' }, { name: 'email_stats', mode: 'read' }],
+    },
   ];
 
   const fetchLog = [];
@@ -281,6 +303,72 @@ async function runFlowTests() {
         };
       }
       if (url === '/surface/apps/connectors/call') {
+        if (body.connector === 'email') {
+          const emailPayload = {
+            query: 'ailang world',
+            total: 2,
+            results: [
+              {
+                id: 'msg-001@mail.example',
+                date: '2026-12-20T14:35:00Z',
+                from: 'Alice <alice@example.com>',
+                subject: 'AILANG World roadmap <script>alert(1)</script>',
+                snippet: 'Draft notes on the Email Archive renderer and provenance digests.',
+                mailbox: 'INBOX',
+                score: 0.94,
+              },
+              {
+                message_id: 'msg-002@mail.example',
+                sent_at: '2026-12-19T09:10:00Z',
+                sender: { name: 'Bob', email: 'bob@example.com' },
+                subject: 'Re: eparse MCP schema',
+                excerpt: 'Confirmed read-only mode with SHA-256 request and response digests.',
+              },
+            ],
+          };
+          const mcpResult = {
+            content: [{ type: 'text', text: JSON.stringify(emailPayload) }],
+          };
+          const envelope = {
+            schema: 'world/connector-output/v1',
+            connector: 'email',
+            connector_sha256: 'sha256:aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff66667777888899990000',
+            tool: body.tool || 'email_search',
+            mode: 'read',
+            truth: 'CLAIMED',
+            request_sha256: 'sha256:1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff',
+            response_sha256: 'sha256:9999888877776666555544443333222211110000ffffeeeeddddccccbbbbaaaa',
+            duration_ms: 142,
+            result: mcpResult,
+          };
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              schema: 'world/surface-app-connector-call/v1',
+              connector: 'email',
+              tool: body.tool || 'email_search',
+              mode: 'read',
+              truth: 'CLAIMED',
+              run_ref: 'app-run:email/run-1700000002-abcdef/output.json',
+              response: JSON.stringify(mcpResult),
+              run: {
+                schema: 'world/app-run/v1',
+                id: 'run-1700000002-abcdef',
+                app: 'email',
+                action: body.tool || 'email_search',
+                status: 'ok',
+                duration_ms: 142,
+                outputs: [{
+                  name: 'output.json',
+                  sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+                  download_url: '/surface/app-runs/blob?app=email&run=run-1700000002-abcdef&file=output.json&download=1',
+                }],
+                preview_json: JSON.stringify(envelope, null, 2),
+              },
+            }),
+          };
+        }
         return {
           ok: true,
           status: 200,
@@ -429,6 +517,134 @@ async function runFlowTests() {
   assert.ok(mdHost.findAll(n => n.tagName === 'H3').length === 1, 'Markdown heading rendered');
   assert.ok(mdHost.findAll(n => n.tagName === 'LI').length === 1, 'Markdown list rendered');
   assert.ok(mdHost.findAll(n => n.tagName === 'BLOCKQUOTE').length === 1, 'Markdown blockquote rendered');
+
+  // --- Flow F: Email Archive structured email_search renderer + collapsible provenance footer ---
+  appsSpace.dataset.activeApp = 'email';
+  inst.mountIntoAppsSpace();
+  await new Promise(r => setImmediate(r));
+  await inst.handleRunSubmit();
+
+  const emailSlot = inst.panel.findById('mcpw-output-slot');
+  const emailTables = emailSlot.findAll(n => n.tagName === 'TABLE' && n.className.includes('mcpw-email-table'));
+  assert.equal(emailTables.length, 1, 'email_search should render a structured Email Archive table');
+  const thLabels = emailTables[0].findAll(n => n.tagName === 'TH').map(n => n.textContent);
+  assert.deepEqual(thLabels, ['Date', 'Sender', 'Subject', 'Snippet', 'ID'], 'Email Archive table must display Date, Sender, Subject, Snippet, ID columns');
+  const emailRows = emailTables[0].findAll(n => n.tagName === 'TR' && n.className.includes('mcpw-email-row'));
+  assert.equal(emailRows.length, 2, 'Email Archive table should render both matched messages');
+  assert.equal(emailSlot.findAll(n => n.tagName === 'SCRIPT').length, 0, 'Email Archive table must never inject script tags');
+  const row0Text = emailRows[0].allText();
+  assert.ok(row0Text.includes('2026-12-20 14:35'), 'formatted ISO date should appear in row 0: ' + row0Text);
+  assert.ok(row0Text.includes('Alice <alice@example.com>'), 'sender should appear in row 0');
+  assert.ok(row0Text.includes('AILANG World roadmap'), 'subject should appear in row 0');
+  assert.ok(row0Text.includes('provenance digests'), 'snippet should appear in row 0');
+  assert.ok(row0Text.includes('msg-001@mail.example'), 'message id should appear in row 0');
+  const row1Text = emailRows[1].allText();
+  assert.ok(row1Text.includes('Bob <bob@example.com>'), 'object sender should format cleanly in row 1: ' + row1Text);
+  assert.ok(row1Text.includes('msg-002@mail.example'), 'message_id alias should appear in row 1');
+
+  const provDetails = emailSlot.findAll(n => n.tagName === 'DETAILS' && n.className.includes('mcpw-prov-footer'));
+  assert.equal(provDetails.length, 1, 'Email Archive output must include a collapsible provenance footer');
+  assert.equal(provDetails[0].getAttribute('open'), null, 'provenance footer must be collapsed by default');
+  const provText = provDetails[0].allText();
+  assert.ok(provText.includes('world/connector-output/v1'), 'provenance footer must show schema');
+  assert.ok(provText.includes('CLAIMED'), 'provenance footer must show truth badge');
+  assert.ok(provText.includes('sha256:aaaa1111bbbb2222'), 'provenance footer must include connector_sha256');
+  assert.ok(provText.includes('sha256:1111222233334444'), 'provenance footer must include request_sha256');
+  assert.ok(provText.includes('sha256:9999888877776666'), 'provenance footer must include response_sha256');
+  assert.ok(provText.includes('sha256:0123456789abcdef'), 'provenance footer must include normalized output_sha256');
+
+  // Toggle Raw JSON view and back to Table view
+  const toggleBtn = inst.panel.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Raw JSON')[0];
+  assert.ok(toggleBtn && !toggleBtn.hidden, 'Raw JSON toggle button must be visible for email_search');
+  await toggleBtn.dispatch('click');
+  assert.equal(emailSlot.findAll(n => n.tagName === 'PRE' && n.className.includes('mcpw-output-pre')).length, 1, 'Raw JSON mode must show preformatted output');
+  assert.equal(emailSlot.findAll(n => n.tagName === 'DETAILS' && n.className.includes('mcpw-prov-footer')).length, 1, 'Provenance footer should remain available in Raw JSON mode');
+  assert.equal(toggleBtn.textContent, 'Table view', 'toggle button should offer switching back to Table view');
+  await toggleBtn.dispatch('click');
+  assert.equal(emailSlot.findAll(n => n.tagName === 'TABLE' && n.className.includes('mcpw-email-table')).length, 1, 'switching back must restore Email Archive table');
+
+  // Select a recorded email run whose preview_json uses result_text plain-text format
+  const textEnv = {
+    schema: 'world/connector-output/v1',
+    connector: 'email',
+    connector_sha256: 'sha256:deadbeef0000111122223333444455556666777788889999aaaabbbbccccdddd',
+    tool: 'email_search',
+    mode: 'read',
+    truth: 'CLAIMED',
+    request_sha256: 'sha256:req1234567890abcdef',
+    response_sha256: 'sha256:resp1234567890abcdef',
+    duration_ms: 91,
+    result_text: [
+      'Found 2 matches for "invoice renewal":',
+      '',
+      '1. [2026-12-18] Carol <carol@vendor.io> — Q4 Invoice Renewal (id: eml-901)',
+      '   Attached is the updated renewal schedule for Q4.',
+      '',
+      '2. [2026-12-17] Dan <dan@vendor.io> — Re: Q4 Invoice Renewal (id: eml-902)',
+      '   Signed copy archived in MailMate.',
+    ].join('\n'),
+  };
+  inst.selectRun({
+    id: 'run-1700000003-fedcba',
+    app: 'email',
+    action: 'email_search',
+    status: 'ok',
+    created_at: '2026-12-26T16:10:00Z',
+    duration_ms: 91,
+    outputs: [{ name: 'output.json', sha256: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789', download_url: '/surface/app-runs/blob?app=email&run=run-1700000003-fedcba&file=output.json&download=1' }],
+    preview_json: JSON.stringify(textEnv, null, 2),
+  });
+  const textRows = emailSlot.findAll(n => n.tagName === 'TR' && n.className.includes('mcpw-email-row'));
+  assert.equal(textRows.length, 2, 'result_text email_search output must parse into structured rows');
+  assert.ok(textRows[0].allText().includes('Carol <carol@vendor.io>'), 'parsed text sender must render');
+  assert.ok(textRows[0].allText().includes('Q4 Invoice Renewal'), 'parsed text subject must render');
+  assert.ok(textRows[0].allText().includes('eml-901'), 'parsed text id must render');
+  assert.ok(emailSlot.allText().includes('sha256:resp1234567890abcdef'), 'selected run provenance digest must render');
+
+  // Pure unit checks for additional email_search text/JSON shapes & truncated provenance recovery
+  const emptyEmail = api.extractEmailSearchResults(JSON.stringify({
+    schema: 'world/connector-output/v1',
+    connector: 'email',
+    tool: 'email_search',
+    result: { content: [{ type: 'text', text: JSON.stringify({ query: 'nonexistent', results: [] }) }] },
+  }));
+  assert.ok(emptyEmail && Array.isArray(emptyEmail.items) && emptyEmail.items.length === 0, 'empty email_search payload should return structured empty result');
+  const emptyHost = new FakeNode('div');
+  api.renderEmailResultsToDOM(emptyHost, emptyEmail, fakeDoc);
+  assert.ok(emptyHost.allText().includes('No matching messages'), 'empty email_search should render calm empty message');
+
+  const kvTextParsed = api.extractEmailSearchResults({
+    schema: 'world/connector-output/v1',
+    connector: 'email',
+    tool: 'email_search',
+    result: {
+      content: [{
+        type: 'text',
+        text: 'Date: 2026-12-15 10:00\nFrom: Eve <eve@example.org>\nSubject: Audit Digest\nSnippet: All checks green.\nID: msg-777\n',
+      }],
+    },
+  });
+  assert.ok(kvTextParsed && kvTextParsed.items.length === 1, 'labeled key-value email block should parse');
+  assert.equal(kvTextParsed.items[0].id, 'msg-777');
+  assert.equal(kvTextParsed.items[0].sender, 'Eve <eve@example.org>');
+
+  const mdTableParsed = api.extractEmailSearchResults({
+    schema: 'world/connector-output/v1',
+    connector: 'email',
+    tool: 'email_query',
+    result_text: '| Date | From | Subject | Snippet | ID |\n| --- | --- | --- | --- | --- |\n| 2026-12-14 | Frank | Status | Ready to ship | m-42 |\n',
+  });
+  assert.ok(mdTableParsed && mdTableParsed.items.length === 1 && mdTableParsed.items[0].id === 'm-42', 'markdown table email output should parse');
+
+  const truncatedPreview = '{"schema":"world/connector-output/v1","connector":"email","connector_sha256":"sha256:c0ffee","tool":"email_search","mode":"read","truth":"CLAIMED","request_sha256":"sha256:req999","response_sha256":"sha256:resp888","duration_ms":210,"result":{"results":[{"id":"1"';
+  const recoveredProv = api.extractConnectorProvenance(truncatedPreview, {});
+  assert.ok(recoveredProv, 'truncated world/connector-output/v1 preview_json must still yield provenance');
+  assert.equal(recoveredProv.schema, 'world/connector-output/v1');
+  assert.equal(recoveredProv.truth, 'CLAIMED');
+  assert.equal(recoveredProv.connector_sha256, 'sha256:c0ffee');
+  assert.equal(recoveredProv.request_sha256, 'sha256:req999');
+  assert.equal(recoveredProv.response_sha256, 'sha256:resp888');
+  assert.equal(recoveredProv.duration_ms, 210);
 }
 
 runFlowTests().catch(err => {

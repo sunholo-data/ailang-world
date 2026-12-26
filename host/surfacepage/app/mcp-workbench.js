@@ -100,7 +100,7 @@
       fallbackHint:
         'mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\n' +
         'sed "s|/Users/operator|$HOME|g" apps/github/github.connector.json > ~/.ailang-world/connectors/github.connector.json\n' +
-        "printf '%s\\n' '<GITHUB_TOKEN>' > ~/.ailang-world/secrets/github.token && chmod 600 ~/.ailang-world/secrets/github.token",
+        'gh auth token > ~/.ailang-world/secrets/github.token && chmod 600 ~/.ailang-world/secrets/github.token',
     }),
   });
 
@@ -419,23 +419,521 @@
     return null;
   }
 
-  function extractTabularRows(raw) {
+  function unwrapConnectorEnvelope(raw) {
     let parsed = raw;
     if (typeof raw === 'string') {
       const trimmed = raw.trim();
-      if (!trimmed || (trimmed[0] !== '{' && trimmed[0] !== '[')) return null;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch (_) {
-        return null;
+      if (!trimmed) return { envelope: null, payload: null, text: '' };
+      if (trimmed[0] === '{' || trimmed[0] === '[') {
+        try {
+          parsed = JSON.parse(trimmed);
+        } catch (_) {
+          return { envelope: null, payload: null, text: trimmed };
+        }
+      } else {
+        return { envelope: null, payload: null, text: trimmed };
       }
     }
-    if (!parsed || typeof parsed !== 'object') return null;
-
-    // Unwrap world/connector-output/v1 envelope if present
-    if (parsed.schema === 'world/connector-output/v1' && parsed.result !== undefined) {
-      parsed = parsed.result;
+    if (!parsed || typeof parsed !== 'object') {
+      return { envelope: null, payload: parsed, text: parsed == null ? '' : String(parsed) };
     }
+    if (parsed.schema === 'world/connector-output/v1') {
+      if (parsed.result !== undefined) {
+        return { envelope: parsed, payload: parsed.result, text: typeof parsed.result === 'string' ? parsed.result : '' };
+      }
+      if (typeof parsed.result_text === 'string') {
+        const innerText = parsed.result_text.trim();
+        if (innerText && (innerText[0] === '{' || innerText[0] === '[')) {
+          try {
+            return { envelope: parsed, payload: JSON.parse(innerText), text: innerText };
+          } catch (_) {}
+        }
+        return { envelope: parsed, payload: null, text: parsed.result_text };
+      }
+      return { envelope: parsed, payload: null, text: '' };
+    }
+    return { envelope: null, payload: parsed, text: '' };
+  }
+
+  function normalizeDigestString(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (s.startsWith('sha256:')) return s;
+    if (/^[a-fA-F0-9]{64}$/.test(s)) return 'sha256:' + s.toLowerCase();
+    return s;
+  }
+
+  function shortDigestLabel(digest) {
+    const s = String(digest || '').trim();
+    if (!s) return '';
+    if (s.startsWith('sha256:') && s.length > 19) return s.slice(0, 19) + '…';
+    return s.length > 16 ? s.slice(0, 15) + '…' : s;
+  }
+
+  function extractConnectorProvenance(rawOrEnvelope, fallbackMeta) {
+    const fb = (fallbackMeta && typeof fallbackMeta === 'object') ? fallbackMeta : {};
+    let env = null;
+    if (rawOrEnvelope && typeof rawOrEnvelope === 'object' && rawOrEnvelope.schema === 'world/connector-output/v1') {
+      env = rawOrEnvelope;
+    } else if (typeof rawOrEnvelope === 'string') {
+      const trimmed = rawOrEnvelope.trim();
+      if (trimmed.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed && typeof parsed === 'object' && parsed.schema === 'world/connector-output/v1') {
+            env = parsed;
+          }
+        } catch (_) {
+          // Preview JSON may be truncated past maxAppRunPreviewBytes; recover top-level envelope metadata safely.
+          if (trimmed.includes('"world/connector-output/v1"')) {
+            const pickStr = (key) => {
+              const re = new RegExp(`"${key}"\\s*:\\s*"([^"\\\\]*(?:\\\\.[^"\\\\]*)*)"`);
+              const m = trimmed.match(re);
+              return m ? m[1] : '';
+            };
+            const durMatch = trimmed.match(/"duration_ms"\s*:\s*(\d+)/);
+            env = {
+              schema: pickStr('schema') || 'world/connector-output/v1',
+              connector: pickStr('connector'),
+              connector_sha256: pickStr('connector_sha256'),
+              tool: pickStr('tool'),
+              mode: pickStr('mode'),
+              truth: pickStr('truth'),
+              request_sha256: pickStr('request_sha256'),
+              response_sha256: pickStr('response_sha256'),
+              duration_ms: durMatch ? Number(durMatch[1]) : undefined,
+            };
+          }
+        }
+      }
+    }
+
+    const schema = String((env && env.schema) || fb.schema || '').trim();
+    const connector = String((env && env.connector) || fb.connector || '').trim();
+    const tool = String((env && env.tool) || fb.tool || '').trim();
+    const mode = String((env && env.mode) || fb.mode || '').trim();
+    const truth = String((env && env.truth) || fb.truth || '').trim();
+    const connectorSHA = normalizeDigestString((env && env.connector_sha256) || fb.connector_sha256 || '');
+    const requestSHA = normalizeDigestString((env && env.request_sha256) || fb.request_sha256 || '');
+    const responseSHA = normalizeDigestString((env && env.response_sha256) || fb.response_sha256 || '');
+    const outputSHA = normalizeDigestString(fb.outputSHA256 || fb.output_sha256 || '');
+    const durVal = (env && Number.isFinite(Number(env.duration_ms)))
+      ? Number(env.duration_ms)
+      : (Number.isFinite(Number(fb.durationMS)) ? Number(fb.durationMS) : null);
+
+    const hasProvenance = Boolean(schema || connectorSHA || requestSHA || responseSHA || outputSHA);
+    if (!hasProvenance) return null;
+
+    return {
+      schema: schema || 'world/connector-output/v1',
+      connector,
+      tool,
+      mode,
+      truth: truth || 'CLAIMED',
+      duration_ms: durVal,
+      connector_sha256: connectorSHA,
+      request_sha256: requestSHA,
+      response_sha256: responseSHA,
+      output_sha256: outputSHA,
+    };
+  }
+
+  function formatEmailDate(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const iso = s.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+    if (iso) return `${iso[1]} ${iso[2]}`;
+    const ymd = s.match(/^(\d{4}-\d{2}-\d{2})$/);
+    if (ymd) return ymd[1];
+    if (/[a-zA-Z]{3}/.test(s) && /\d{4}/.test(s)) {
+      const parsedMs = Date.parse(s);
+      if (Number.isFinite(parsedMs)) {
+        const d = new Date(parsedMs);
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+      }
+    }
+    return s.length > 24 ? s.slice(0, 23) + '…' : s;
+  }
+
+  function formatEmailSender(raw) {
+    if (raw === null || raw === undefined) return '';
+    if (Array.isArray(raw)) {
+      return raw.map(formatEmailSender).filter(Boolean).join(', ');
+    }
+    if (typeof raw === 'object') {
+      const name = String(raw.name || raw.display_name || raw.displayName || '').trim();
+      const addr = String(raw.email || raw.address || raw.addr || '').trim();
+      if (name && addr && name.toLowerCase() !== addr.toLowerCase()) return `${name} <${addr}>`;
+      return name || addr || '';
+    }
+    return String(raw).replace(/\s+/g, ' ').trim();
+  }
+
+  function cleanEmailSnippet(raw, maxLen) {
+    const limit = Number(maxLen) > 0 ? Number(maxLen) : 220;
+    const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!cleaned) return { display: '', full: '' };
+    return {
+      display: cleaned.length > limit ? cleaned.slice(0, limit - 1) + '…' : cleaned,
+      full: cleaned,
+    };
+  }
+
+  function pickFirstField(obj, keys) {
+    if (!obj || typeof obj !== 'object') return undefined;
+    for (const k of keys) {
+      if (obj[k] !== undefined && obj[k] !== null && String(obj[k]).trim() !== '') {
+        return obj[k];
+      }
+    }
+    return undefined;
+  }
+
+  function normalizeEmailRecord(rec) {
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return null;
+    const rawDateVal = pickFirstField(rec, [
+      'date', 'sent_at', 'received_at', 'date_iso', 'timestamp', 'created_at', 'date_str', 'internal_date', 'Date',
+    ]);
+    let senderVal = pickFirstField(rec, [
+      'sender', 'from', 'from_addr', 'from_address', 'author', 'sender_email', 'From', 'Sender',
+    ]);
+    if (senderVal === undefined) {
+      const fname = String(rec.from_name || rec.sender_name || '').trim();
+      const faddr = String(rec.from_email || rec.email || '').trim();
+      if (fname && faddr) senderVal = `${fname} <${faddr}>`;
+      else if (fname || faddr) senderVal = fname || faddr;
+    }
+    const subjectVal = pickFirstField(rec, ['subject', 'title', 'thread_subject', 'Subject']);
+    const snippetVal = pickFirstField(rec, [
+      'snippet', 'excerpt', 'preview', 'body_snippet', 'match_snippet', 'matched_text', 'summary', 'text', 'body', 'Snippet', 'Excerpt',
+    ]);
+    const idVal = pickFirstField(rec, [
+      'id', 'message_id', 'msg_id', 'uid', 'eml_id', 'mail_id', 'thread_id', 'doc_id', 'ID', 'Message-ID',
+    ]);
+    const rawDate = rawDateVal === undefined ? '' : String(rawDateVal).trim();
+    const date = formatEmailDate(rawDate);
+    const sender = formatEmailSender(senderVal);
+    const subject = subjectVal === undefined ? '' : String(subjectVal).replace(/\s+/g, ' ').trim();
+    const snip = cleanEmailSnippet(snippetVal, 220);
+    const id = idVal === undefined ? '' : String(idVal).trim();
+    const mailbox = String(pickFirstField(rec, ['mailbox', 'folder', 'account']) || '').trim();
+    const rawScore = pickFirstField(rec, ['score', 'similarity', 'rank']);
+    const scoreNum = rawScore !== undefined && Number.isFinite(Number(rawScore)) ? Number(rawScore) : null;
+
+    let fieldCount = 0;
+    if (date) fieldCount++;
+    if (sender) fieldCount++;
+    if (subject) fieldCount++;
+    if (snip.display) fieldCount++;
+    if (id) fieldCount++;
+
+    const hasEmailKey = Boolean(
+      rec.subject !== undefined || rec.Subject !== undefined
+      || rec.from !== undefined || rec.From !== undefined
+      || rec.sender !== undefined || rec.Sender !== undefined
+      || rec.from_addr !== undefined || rec.from_address !== undefined
+      || rec.message_id !== undefined || rec.msg_id !== undefined || rec.eml_id !== undefined
+      || rec.snippet !== undefined || rec.excerpt !== undefined || rec.body_snippet !== undefined
+      || rec.mailbox !== undefined
+    );
+
+    return {
+      date,
+      rawDate,
+      sender,
+      subject,
+      snippet: snip.display,
+      fullSnippet: snip.full,
+      id,
+      mailbox,
+      score: scoreNum,
+      fieldCount,
+      hasEmailKey,
+    };
+  }
+
+  function parseEmailResultsFromText(text) {
+    const src = String(text || '').replace(/\r\n/g, '\n').trim();
+    if (!src) return null;
+
+    let query = '';
+    let declaredTotal = null;
+    const headerMatch = src.match(/^(?:found|showing)\s+(\d+)\s+(?:matches|results|messages|emails)(?:\s+for\s+["'`]([^"'`\n]+)["'`])?/i);
+    if (headerMatch) {
+      declaredTotal = Number(headerMatch[1]);
+      if (headerMatch[2]) query = headerMatch[2].trim();
+    }
+
+    const lines = src.split('\n');
+
+    // Strategy 1: JSONL / NDJSON lines
+    const nonEmptyLines = lines.map(l => l.trim()).filter(Boolean);
+    if (nonEmptyLines.length > 0 && nonEmptyLines.every(l => l.startsWith('{') && l.endsWith('}'))) {
+      const jsonItems = [];
+      let allJson = true;
+      for (const l of nonEmptyLines.slice(0, 100)) {
+        try {
+          const obj = JSON.parse(l);
+          const norm = normalizeEmailRecord(obj);
+          if (norm && (norm.fieldCount >= 2 || norm.hasEmailKey)) jsonItems.push(norm);
+        } catch (_) {
+          allJson = false;
+          break;
+        }
+      }
+      if (allJson && jsonItems.length > 0) {
+        return {
+          items: jsonItems,
+          total: declaredTotal !== null ? declaredTotal : jsonItems.length,
+          query,
+          sourceFormat: 'json',
+        };
+      }
+    }
+
+    // Strategy 2: Markdown table (| Date | From | Subject | Snippet | ID |)
+    for (let i = 0; i < lines.length - 1; i++) {
+      const hLine = lines[i].trim();
+      const sepLine = lines[i + 1].trim();
+      if (!hLine.includes('|') || !/^\|?[\s:-]+\|[\s|:-]*$/.test(sepLine)) continue;
+      const splitPipe = (ln) => ln.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+      const headers = splitPipe(hLine).map(h => h.toLowerCase().replace(/[^a-z0-9]+/g, '_'));
+      const looksEmailHeader = headers.some(h => ['from', 'sender', 'subject', 'snippet', 'message_id'].includes(h));
+      if (!looksEmailHeader) continue;
+      const tableItems = [];
+      for (let j = i + 2; j < lines.length && tableItems.length < 100; j++) {
+        const rowLine = lines[j].trim();
+        if (!rowLine || !rowLine.includes('|')) break;
+        const cells = splitPipe(rowLine);
+        const obj = {};
+        for (let c = 0; c < headers.length; c++) {
+          if (headers[c]) obj[headers[c]] = cells[c] || '';
+        }
+        const norm = normalizeEmailRecord(obj);
+        if (norm && norm.fieldCount >= 2) tableItems.push(norm);
+      }
+      if (tableItems.length > 0) {
+        return {
+          items: tableItems,
+          total: declaredTotal !== null ? declaredTotal : tableItems.length,
+          query,
+          sourceFormat: 'text',
+        };
+      }
+    }
+
+    // Strategy 3: Key-value blocks (From: / Date: / Subject: / Snippet: / ID:)
+    const blocks = [];
+    let currentBlock = [];
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || /^-{3,}$/.test(trimmed)) {
+        if (currentBlock.length > 0) {
+          blocks.push(currentBlock);
+          currentBlock = [];
+        }
+        continue;
+      }
+      if (/^(?:\d+[.)]|\[#?\d+\])\s+/.test(trimmed) && currentBlock.length > 0) {
+        blocks.push(currentBlock);
+        currentBlock = [rawLine];
+        continue;
+      }
+      currentBlock.push(rawLine);
+    }
+    if (currentBlock.length > 0) blocks.push(currentBlock);
+
+    const parsedBlocks = [];
+    for (const blk of blocks) {
+      const rec = {};
+      const snippetParts = [];
+      let lastKey = '';
+      for (let li = 0; li < blk.length; li++) {
+        const rawLine = blk[li];
+        const trimmed = rawLine.trim();
+        if (li === 0 && /^(?:found|showing)\s+\d+/i.test(trimmed)) continue;
+
+        const kvMatch = trimmed.match(/^(?:[-*•]\s*)?(date|sent|received|from|sender|subject|snippet|excerpt|preview|summary|id|message[-_ ]?id|uid|mailbox|score)\s*:\s*(.*)$/i);
+        if (kvMatch) {
+          const k = kvMatch[1].toLowerCase().replace(/[\s-]+/g, '_');
+          const v = kvMatch[2].trim();
+          lastKey = k;
+          if (k === 'sent' || k === 'received') rec.date = rec.date || v;
+          else if (k === 'from' || k === 'sender') rec.sender = rec.sender || v;
+          else if (k === 'snippet' || k === 'excerpt' || k === 'preview' || k === 'summary') {
+            if (v) snippetParts.push(v);
+          } else if (k === 'id' || k === 'message_id' || k === 'uid') rec.id = rec.id || v;
+          else rec[k] = rec[k] || v;
+          continue;
+        }
+
+        // Numbered / bracketed compact header line:
+        // e.g. "1. [2026-12-20] Alice <a@b.com> — Subject text (id: msg-123)"
+        // or   "[1] 2026-12-20 | Alice <a@b.com> | Subject text | id=msg-123"
+        const numStrip = trimmed.replace(/^(?:\d+[.)]|\[#?\d+\])\s+/, '');
+        if (li === 0 && numStrip !== trimmed) {
+          let rest = numStrip;
+          const idTail = rest.match(/(?:\(|\[|\|\s*)(?:id|msg_id|message_id)\s*[:=]\s*([^)\]|]+)[)\]]?\s*$/i);
+          if (idTail) {
+            rec.id = rec.id || idTail[1].trim();
+            rest = rest.slice(0, idTail.index).trim().replace(/[|·—–-]+$/, '').trim();
+          }
+          const pipeParts = rest.split(/\s*\|\s*/).filter(Boolean);
+          if (pipeParts.length >= 3) {
+            rec.date = rec.date || pipeParts[0];
+            rec.sender = rec.sender || pipeParts[1];
+            rec.subject = rec.subject || pipeParts[2];
+            if (pipeParts[3]) snippetParts.push(pipeParts.slice(3).join(' | '));
+            continue;
+          }
+          const bracketDate = rest.match(/^\[(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?Z?)?)\]\s*(.*)$/);
+          const bareDate = !bracketDate ? rest.match(/^(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?Z?)?)\s+(.*)$/) : null;
+          if (bracketDate || bareDate) {
+            const m = bracketDate || bareDate;
+            rec.date = rec.date || m[1];
+            const afterDate = m[2].trim();
+            const dashParts = afterDate.split(/\s+[—–-]\s+/);
+            if (dashParts.length >= 2) {
+              rec.sender = rec.sender || dashParts[0].trim();
+              rec.subject = rec.subject || dashParts.slice(1).join(' — ').trim();
+            } else {
+              rec.subject = rec.subject || afterDate;
+            }
+            continue;
+          }
+          if (!rec.subject) {
+            rec.subject = rest;
+            continue;
+          }
+        }
+
+        if (lastKey === 'snippet' || lastKey === 'excerpt' || lastKey === 'preview' || /^\s{2,}/.test(rawLine) || trimmed.startsWith('>')) {
+          snippetParts.push(trimmed.replace(/^>\s*/, ''));
+        }
+      }
+      if (snippetParts.length > 0 && !rec.snippet) {
+        rec.snippet = snippetParts.join(' ');
+      }
+      const norm = normalizeEmailRecord(rec);
+      if (norm && norm.fieldCount >= 2 && (norm.subject || norm.sender || norm.id)) {
+        parsedBlocks.push(norm);
+      }
+    }
+
+    if (parsedBlocks.length > 0) {
+      return {
+        items: parsedBlocks.slice(0, 100),
+        total: declaredTotal !== null ? declaredTotal : parsedBlocks.length,
+        query,
+        sourceFormat: 'text',
+      };
+    }
+    return null;
+  }
+
+  function extractEmailSearchResults(raw, options) {
+    const opts = (options && typeof options === 'object') ? options : {};
+    const unwrapped = unwrapConnectorEnvelope(raw);
+    let payload = unwrapped.payload;
+    let fallbackText = unwrapped.text;
+    const tool = String((unwrapped.envelope && unwrapped.envelope.tool) || opts.tool || '').trim();
+
+    // Unwrap MCP tools/call result shape (structuredContent or content: [{type: "text", text}])
+    if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+      if (payload.structuredContent && typeof payload.structuredContent === 'object') {
+        payload = payload.structuredContent;
+      } else if (Array.isArray(payload.content) && payload.content.length > 0) {
+        const texts = payload.content
+          .filter(c => c && c.type === 'text' && typeof c.text === 'string')
+          .map(c => c.text);
+        if (texts.length > 0) {
+          const joined = texts.join('\n\n').trim();
+          fallbackText = joined;
+          if (joined && (joined[0] === '{' || joined[0] === '[' || joined[0] === '"')) {
+            try {
+              let inner = JSON.parse(joined);
+              if (typeof inner === 'string') {
+                const s2 = inner.trim();
+                if (s2 && (s2[0] === '{' || s2[0] === '[')) {
+                  try { inner = JSON.parse(s2); } catch (_) {}
+                }
+              }
+              if (inner && typeof inner === 'object') {
+                payload = inner;
+              } else {
+                payload = null;
+              }
+            } catch (_) {
+              payload = null;
+            }
+          } else {
+            payload = null;
+          }
+        }
+      }
+    }
+
+    if (payload && typeof payload === 'object') {
+      let arr = null;
+      let containerKey = '';
+      if (Array.isArray(payload)) {
+        arr = payload;
+      } else {
+        for (const k of ['results', 'messages', 'emails', 'matches', 'hits', 'items', 'rows', 'records', 'threads']) {
+          if (Array.isArray(payload[k])) {
+            arr = payload[k];
+            containerKey = k;
+            break;
+          }
+        }
+      }
+
+      if (arr !== null) {
+        const query = !Array.isArray(payload) ? String(payload.query || payload.expr || payload.filter || '').trim() : '';
+        const rawTotal = !Array.isArray(payload) ? pickFirstField(payload, ['total', 'total_count', 'total_matches', 'count']) : undefined;
+        const totalNum = rawTotal !== undefined && Number.isFinite(Number(rawTotal)) ? Number(rawTotal) : arr.length;
+
+        if (arr.length === 0) {
+          const isEmailListTool = tool === 'email_search' || tool === 'email_query' || tool === 'email_new' || tool === 'email_search_attachments' || tool === 'email_github';
+          const isEmailContainer = containerKey === 'messages' || containerKey === 'emails' || containerKey === 'results' || containerKey === 'matches' || containerKey === 'hits';
+          if (isEmailListTool || isEmailContainer) {
+            return { items: [], total: 0, query, tool, sourceFormat: 'json' };
+          }
+          return null;
+        }
+
+        const normalized = [];
+        for (const item of arr.slice(0, 100)) {
+          const norm = normalizeEmailRecord(item);
+          if (norm) normalized.push(norm);
+        }
+        if (normalized.length > 0 && normalized.some(r => r.fieldCount >= 2 || r.hasEmailKey)) {
+          return {
+            items: normalized,
+            total: Math.max(totalNum, normalized.length),
+            query,
+            tool,
+            sourceFormat: 'json',
+          };
+        }
+      }
+    }
+
+    if (fallbackText) {
+      const fromText = parseEmailResultsFromText(fallbackText);
+      if (fromText) {
+        fromText.tool = tool;
+        return fromText;
+      }
+    }
+    return null;
+  }
+
+  function extractTabularRows(raw) {
+    const unwrapped = unwrapConnectorEnvelope(raw);
+    let parsed = unwrapped.payload;
+    if (!parsed || typeof parsed !== 'object') return null;
 
     // Unwrap MCP content: [{type: "text", text: "..."}] when text is JSON
     if (parsed && typeof parsed === 'object' && Array.isArray(parsed.content) && parsed.content.length > 0) {
@@ -454,7 +952,7 @@
     if (Array.isArray(parsed)) {
       arr = parsed;
     } else if (parsed && typeof parsed === 'object') {
-      for (const k of ['rows', 'issues', 'hits', 'buckets', 'objects', 'items', 'results', 'records', 'events']) {
+      for (const k of ['rows', 'issues', 'hits', 'buckets', 'objects', 'items', 'results', 'messages', 'emails', 'matches', 'records', 'events']) {
         if (Array.isArray(parsed[k])) {
           arr = parsed[k];
           break;
@@ -496,20 +994,8 @@
   const BASE64_DATA_RE = /^[A-Za-z0-9+/=\s]+$/;
 
   function extractMCPImages(raw) {
-    let parsed = raw;
-    if (typeof raw === 'string') {
-      const trimmed = raw.trim();
-      if (!trimmed || (trimmed[0] !== '{' && trimmed[0] !== '[')) return [];
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch (_) {
-        return [];
-      }
-    }
-    if (!parsed || typeof parsed !== 'object') return [];
-    if (parsed.schema === 'world/connector-output/v1' && parsed.result !== undefined) {
-      parsed = parsed.result;
-    }
+    const unwrapped = unwrapConnectorEnvelope(raw);
+    const parsed = unwrapped.payload;
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.content)) return [];
     const out = [];
     for (const item of parsed.content) {
@@ -631,21 +1117,10 @@
 
   function formatPrettyOutput(raw) {
     if (raw === null || raw === undefined) return '';
-    let parsed = raw;
-    if (typeof raw === 'string') {
-      const trimmed = raw.trim();
-      if (!trimmed || (trimmed[0] !== '{' && trimmed[0] !== '[')) return raw;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch (_) {
-        return raw;
-      }
-    }
+    const unwrapped = unwrapConnectorEnvelope(raw);
+    const parsed = unwrapped.payload;
     if (parsed && typeof parsed === 'object') {
-      if (parsed.schema === 'world/connector-output/v1' && parsed.result !== undefined) {
-        parsed = parsed.result;
-      }
-      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.content) && parsed.content.length > 0) {
+      if (Array.isArray(parsed.content) && parsed.content.length > 0) {
         const texts = parsed.content
           .filter(c => c && c.type === 'text' && typeof c.text === 'string')
           .map(c => c.text);
@@ -661,12 +1136,178 @@
           return joined;
         }
       }
+      try {
+        return JSON.stringify(parsed, null, 2);
+      } catch (_) {
+        return String(raw);
+      }
     }
-    try {
-      return JSON.stringify(parsed, null, 2);
-    } catch (_) {
-      return String(raw);
+    if (unwrapped.text) return unwrapped.text;
+    return typeof raw === 'string' ? raw : String(raw);
+  }
+
+  // 100% DOM-only structured Email Archive results renderer (Date, Sender, Subject, Snippet, ID).
+  function renderEmailResultsToDOM(container, emailData, doc) {
+    if (!container || !doc || !emailData) return;
+    const mk = (tag, cls, text) => {
+      const node = doc.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined && text !== null) node.textContent = String(text);
+      return node;
+    };
+
+    const items = Array.isArray(emailData.items) ? emailData.items : [];
+    const total = Number.isFinite(Number(emailData.total)) ? Number(emailData.total) : items.length;
+    const wrap = mk('div', 'mcpw-email-results');
+
+    const summaryBar = mk('div', 'mcpw-email-summary');
+    const countLabel = total > items.length
+      ? `${items.length} of ${total} matches`
+      : `${items.length} ${items.length === 1 ? 'match' : 'matches'}`;
+    summaryBar.appendChild(mk('span', 'mcpw-email-count', countLabel));
+    if (emailData.query) {
+      summaryBar.appendChild(mk('span', 'mcpw-email-query-pill', `query: ${emailData.query}`));
     }
+    wrap.appendChild(summaryBar);
+
+    if (items.length === 0) {
+      wrap.appendChild(mk('p', 'mcpw-email-empty', 'No matching messages found in the Email Archive.'));
+      container.appendChild(wrap);
+      return;
+    }
+
+    const tableWrap = mk('div', 'mcpw-table-wrap mcpw-email-table-wrap');
+    const table = mk('table', 'mcpw-table mcpw-email-table');
+    const thead = mk('thead');
+    const trH = mk('tr');
+    const headers = [
+      ['Date', 'mcpw-email-col-date'],
+      ['Sender', 'mcpw-email-col-sender'],
+      ['Subject', 'mcpw-email-col-subject'],
+      ['Snippet', 'mcpw-email-col-snippet'],
+      ['ID', 'mcpw-email-col-id'],
+    ];
+    for (const [label, cls] of headers) {
+      trH.appendChild(mk('th', cls, label));
+    }
+    thead.appendChild(trH);
+    table.appendChild(thead);
+
+    const tbody = mk('tbody');
+    for (const item of items) {
+      const tr = mk('tr', 'mcpw-email-row');
+
+      const tdDate = mk('td', 'mcpw-email-col-date', item.date || '—');
+      tdDate.setAttribute('data-label', 'Date');
+      if (item.rawDate) tdDate.title = item.rawDate;
+      tr.appendChild(tdDate);
+
+      const tdSender = mk('td', 'mcpw-email-col-sender');
+      tdSender.setAttribute('data-label', 'Sender');
+      const senderSpan = mk('span', 'mcpw-email-sender-text', item.sender || '—');
+      if (item.sender) senderSpan.title = item.sender;
+      tdSender.appendChild(senderSpan);
+      tr.appendChild(tdSender);
+
+      const tdSubject = mk('td', 'mcpw-email-col-subject');
+      tdSubject.setAttribute('data-label', 'Subject');
+      const subjText = mk('div', 'mcpw-email-subject-text', item.subject || '(no subject)');
+      if (item.subject) subjText.title = item.subject;
+      tdSubject.appendChild(subjText);
+      const metaBits = [];
+      if (item.mailbox) metaBits.push(item.mailbox);
+      if (item.score !== null && item.score !== undefined) {
+        metaBits.push(`score ${Number(item.score).toFixed(2)}`);
+      }
+      if (metaBits.length > 0) {
+        tdSubject.appendChild(mk('div', 'mcpw-email-row-meta', metaBits.join(' · ')));
+      }
+      tr.appendChild(tdSubject);
+
+      const tdSnippet = mk('td', 'mcpw-email-col-snippet');
+      tdSnippet.setAttribute('data-label', 'Snippet');
+      const snipEl = mk('div', 'mcpw-email-snippet-text', item.snippet || '—');
+      if (item.fullSnippet) snipEl.title = item.fullSnippet;
+      tdSnippet.appendChild(snipEl);
+      tr.appendChild(tdSnippet);
+
+      const tdId = mk('td', 'mcpw-email-col-id');
+      tdId.setAttribute('data-label', 'ID');
+      if (item.id) {
+        const displayId = item.id.length > 26 ? item.id.slice(0, 25) + '…' : item.id;
+        const code = mk('code', 'mcpw-email-id-pill', displayId);
+        code.title = item.id;
+        tdId.appendChild(code);
+      } else {
+        tdId.appendChild(mk('span', 'mcpw-email-muted', '—'));
+      }
+      tr.appendChild(tdId);
+
+      tbody.appendChild(tr);
+    }
+
+    table.appendChild(tbody);
+    tableWrap.appendChild(table);
+    wrap.appendChild(tableWrap);
+    container.appendChild(wrap);
+  }
+
+  // 100% DOM-only collapsible provenance footer for world/connector-output/v1 digests & truth metadata.
+  function renderProvenanceFooterToDOM(container, prov, doc) {
+    if (!container || !doc || !prov || typeof prov !== 'object') return;
+    const mk = (tag, cls, text) => {
+      const node = doc.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined && text !== null) node.textContent = String(text);
+      return node;
+    };
+
+    const details = mk('details', 'mcpw-prov-footer');
+    const summary = mk('summary', 'mcpw-prov-summary');
+    summary.appendChild(mk('span', 'mcpw-prov-title', 'Provenance'));
+
+    const chips = mk('span', 'mcpw-prov-chips');
+    if (prov.schema) chips.appendChild(mk('span', 'mcpw-prov-chip', prov.schema));
+    if (prov.truth) chips.appendChild(mk('span', 'mcpw-prov-chip is-truth', prov.truth));
+    const headlineDigest = prov.response_sha256 || prov.output_sha256 || prov.connector_sha256 || '';
+    if (headlineDigest) {
+      const dChip = mk('span', 'mcpw-prov-chip is-digest', shortDigestLabel(headlineDigest));
+      dChip.title = headlineDigest;
+      chips.appendChild(dChip);
+    }
+    summary.appendChild(chips);
+    details.appendChild(summary);
+
+    const dl = mk('dl', 'mcpw-prov-grid');
+    const addRow = (label, value, isDigest) => {
+      if (value === undefined || value === null || String(value).trim() === '') return;
+      const row = mk('div', 'mcpw-prov-item');
+      row.appendChild(mk('dt', 'mcpw-prov-key', label));
+      const valNode = mk('dd', isDigest ? 'mcpw-prov-val is-digest' : 'mcpw-prov-val', value);
+      if (isDigest) valNode.title = String(value);
+      row.appendChild(valNode);
+      dl.appendChild(row);
+    };
+
+    addRow('Schema', prov.schema, false);
+    addRow('Truth', prov.truth, false);
+    if (prov.connector) {
+      addRow('Connector', prov.mode ? `${prov.connector} (${prov.mode})` : prov.connector, false);
+    }
+    addRow('Tool', prov.tool, false);
+    if (prov.duration_ms !== null && prov.duration_ms !== undefined) {
+      const dur = formatDuration(prov.duration_ms);
+      if (dur) addRow('Duration', dur, false);
+    }
+    addRow('Connector SHA-256', prov.connector_sha256, true);
+    addRow('Request SHA-256', prov.request_sha256, true);
+    addRow('Response SHA-256', prov.response_sha256, true);
+    if (prov.output_sha256 && prov.output_sha256 !== prov.response_sha256) {
+      addRow('Output SHA-256', prov.output_sha256, true);
+    }
+
+    details.appendChild(dl);
+    container.appendChild(details);
   }
 
   // 100% DOM-only A2UI card renderer for AILANG World App cards.
@@ -1457,20 +2098,37 @@
       }
 
       const rawText = out.response || out.previewJSON || '';
+      const isEmailApp = state.activeApp === 'email';
+      const prov = extractConnectorProvenance(out.previewJSON || out.response || '', {
+        connector: out.connector || state.activeApp || '',
+        tool: out.tool || '',
+        mode: out.mode || '',
+        truth: out.truth || '',
+        durationMS: out.durationMS,
+        outputSHA256: out.outputSHA256 || '',
+      });
+      if (prov && prov.truth) {
+        truthBadge.textContent = prov.truth;
+      }
+      const emailData = isEmailApp ? extractEmailSearchResults(rawText, { tool: out.tool }) : null;
       const images = extractMCPImages(rawText);
-      const tab = extractTabularRows(rawText);
+      const tab = emailData ? null : extractTabularRows(rawText);
       const prettyText = formatPrettyOutput(rawText) || '';
-      const isRichMarkdown = !tab && images.length === 0 && prettyText !== '' && prettyText[0] !== '{' && prettyText[0] !== '[';
-      const hasRichView = Boolean(tab || images.length > 0 || isRichMarkdown);
+      const isRichMarkdown = !emailData && !tab && images.length === 0 && prettyText !== '' && prettyText[0] !== '{' && prettyText[0] !== '[';
+      const hasRichView = Boolean(emailData || tab || images.length > 0 || isRichMarkdown);
       if (hasRichView) {
         viewToggleBtn.hidden = false;
-        viewToggleBtn.textContent = state.outputMode === 'table' ? 'Raw JSON' : (tab ? 'Table view' : 'Formatted view');
+        viewToggleBtn.textContent = state.outputMode === 'table'
+          ? 'Raw JSON'
+          : (emailData || tab ? 'Table view' : 'Formatted view');
       } else {
         viewToggleBtn.hidden = true;
       }
 
       outputSlot.replaceChildren();
-      if (state.outputMode === 'table' && images.length > 0) {
+      if (state.outputMode === 'table' && emailData) {
+        renderEmailResultsToDOM(outputSlot, emailData, doc);
+      } else if (state.outputMode === 'table' && images.length > 0) {
         const gallery = el('div', 'mcpw-image-gallery');
         for (const imgObj of images) {
           const fig = el('figure', 'mcpw-image-card');
@@ -1507,6 +2165,9 @@
       } else {
         const pre = el('pre', 'mcpw-output-pre', prettyText || '(empty response)');
         outputSlot.appendChild(pre);
+      }
+      if (prov) {
+        renderProvenanceFooterToDOM(outputSlot, prov, doc);
       }
     };
 
@@ -1556,14 +2217,24 @@
       const slug = isSupportedMCPApp(run.app) ? String(run.app).toLowerCase() : state.activeApp;
       if (!slug) return;
       const outFile = Array.isArray(run.outputs) && run.outputs[0] ? run.outputs[0] : null;
-      state.selectedRunIdByApp[slug] = run.id || '';
-      state.callResultByApp[slug] = {
+      const prov = extractConnectorProvenance(run.preview_json, {
+        connector: slug,
         tool: run.action || '',
         truth: 'CLAIMED',
+        durationMS: run.duration_ms,
+        outputSHA256: outFile ? (outFile.sha256 || '') : '',
+      });
+      state.selectedRunIdByApp[slug] = run.id || '';
+      state.callResultByApp[slug] = {
+        connector: slug,
+        tool: (prov && prov.tool) || run.action || '',
+        mode: (prov && prov.mode) || '',
+        truth: (prov && prov.truth) || 'CLAIMED',
         durationMS: run.duration_ms,
         runRef: outFile ? formatAppRunRef(slug, run.id, outFile.name) : '',
         downloadUrl: outFile ? outFile.download_url : '',
         downloadName: outFile ? outFile.name : 'output.json',
+        outputSHA256: outFile ? (outFile.sha256 || '') : '',
         previewJSON: run.preview_json || run.error || '',
         response: run.preview_json || run.error || '',
       };
@@ -1726,12 +2397,15 @@
         const outArt = data.run && Array.isArray(data.run.outputs) && data.run.outputs[0] ? data.run.outputs[0] : null;
         state.selectedRunIdByApp[slug] = (data.run && data.run.id) || '';
         state.callResultByApp[slug] = {
+          connector: data.connector || slug,
           tool: data.tool || callPayload.tool,
+          mode: data.mode || '',
           truth: data.truth || 'CLAIMED',
           durationMS: data.run ? data.run.duration_ms : 0,
           runRef: data.run_ref || (outArt && data.run ? formatAppRunRef(slug, data.run.id, outArt.name) : ''),
           downloadUrl: outArt ? outArt.download_url : '',
           downloadName: outArt ? outArt.name : 'output.json',
+          outputSHA256: outArt ? (outArt.sha256 || '') : '',
           previewJSON: data.run ? data.run.preview_json : '',
           response: data.response || (data.run ? data.run.preview_json : ''),
         };
@@ -1871,8 +2545,15 @@
     connectorStatusInfo,
     buildAILRequest,
     buildConnectorCallRequest,
+    unwrapConnectorEnvelope,
+    extractConnectorProvenance,
+    formatEmailDate,
+    formatEmailSender,
+    extractEmailSearchResults,
     extractTabularRows,
     extractMCPImages,
+    renderEmailResultsToDOM,
+    renderProvenanceFooterToDOM,
     renderMarkdownOutputToDOM,
     formatPrettyOutput,
     renderA2UICardsToDOM,

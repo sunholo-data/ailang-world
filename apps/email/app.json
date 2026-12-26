@@ -35,6 +35,7 @@
   ],
   "views": [
     "card",
+    "table",
     "list",
     "output-link"
   ]
