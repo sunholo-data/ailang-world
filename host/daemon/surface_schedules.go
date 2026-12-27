@@ -438,8 +438,11 @@ func (d *Daemon) spawnScheduledEpisodeWithOptions(ctx context.Context, rec sched
 	}
 	var assignedUINoteIDs []string
 	if scheduleTargetsSurfaceUI(spec) {
+		// Held until the notes are claimed, so two launches cannot pick the same one.
+		d.uiNoteAssignMu.Lock()
+		defer d.uiNoteAssignMu.Unlock()
 		var feedbackSection string
-		feedbackSection, assignedUINoteIDs, err = d.formatActionableUIFeedbackForPrompt(ctx)
+		feedbackSection, assignedUINoteIDs, err = d.actionableUIFeedbackForPrompt(ctx, now)
 		if err != nil {
 			return "", "", err
 		}
@@ -472,6 +475,16 @@ func (d *Daemon) spawnScheduledEpisodeWithOptions(ctx context.Context, rec sched
 	defer func() {
 		if !launched {
 			_ = guardRes.Release(nowUTC.Unix())
+		}
+	}()
+
+	if err := d.claimUINotes(episodeID, preset, assignedUINoteIDs, nowUTC); err != nil {
+		return "", "", err
+	}
+	claimant := episodeID // a failed return clears the named result
+	defer func() {
+		if err != nil {
+			_ = d.releaseUINoteClaims(claimant)
 		}
 	}()
 
@@ -560,9 +573,6 @@ func (d *Daemon) spawnScheduledEpisodeWithOptions(ctx context.Context, rec sched
 		return "", "", err
 	}
 	launched = true
-	if len(assignedUINoteIDs) > 0 {
-		_ = d.recordUIFeedbackEpisodeAssignment(episodeID, rec.Spec.ID, assignedUINoteIDs, nowUTC)
-	}
 	return episodeID, taskPath, nil
 }
 
@@ -1083,6 +1093,8 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 	nowUTC := now.UTC()
 	nowUnix := nowUTC.Unix()
 
+	d.reconcileUINoteClaims(ctx, nowUTC)
+
 	records := d.schedules.List()
 	for key := range d.schedulerLogReasons {
 		if id := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(key, "early end "), "not evaluated "), "record block failed "), "episode unread "); !slices.ContainsFunc(records, func(rec schedule.ScheduleRecord) bool {
@@ -1208,6 +1220,9 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 							_ = d.schedules.RecordHarmGrade(rec.Spec.ID, finishedEpisode, grade, harmReason)
 						} else if deliveryRes.Status != "" {
 							_ = d.schedules.RecordDelivery(rec.Spec.ID, deliveryRes.CommitSHA, deliveryRes.Status, deliveryRes.PRNumber, deliveryRes.PRURL, deliveryRes.Note, nowUTC)
+							if err := d.recordUINotePR(finishedEpisode, deliveryRes.PRNumber, deliveryRes.PRURL); err != nil {
+								fmt.Fprintf(d.errLog, "ailang-worldd: record UI note PR for %s failed: %v\n", finishedEpisode, err)
+							}
 							grade, harmReason := schedule.ComputeHarmGrade(rec.LastOutcome, deliveryRes.Status, deliveryRes.Note, rec.Breaker.Paused)
 							_ = d.schedules.RecordHarmGrade(rec.Spec.ID, finishedEpisode, grade, harmReason)
 						}
@@ -1290,6 +1305,19 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				_ = d.schedules.RecordSkip(rec.Spec.ID, memReason, nowUTC)
 			}
 			continue
+		}
+
+		if rec.Spec.SkipWithoutOpenBadUINotes {
+			run, reason, err := d.uiNotesScheduleShouldRun(ctx, rec.Spec, nowUTC)
+			if err != nil {
+				run, reason = false, "could not read UI notes: "+err.Error()
+			}
+			if !run {
+				if d.recordScheduleBlock(ctx, rec, "ui_notes", reason, nowUTC) {
+					_ = d.schedules.RecordSkip(rec.Spec.ID, reason, nowUTC)
+				}
+				continue
+			}
 		}
 
 		candidates := schedulePresetCandidates(rec.Spec)

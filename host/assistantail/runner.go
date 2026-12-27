@@ -414,6 +414,7 @@ type UINoteCandidate struct {
 	Sentiment            string `json:"sentiment,omitempty"`
 	ClaimedEpisode       string `json:"claimed_episode,omitempty"`
 	ClaimedEpisodeStatus string `json:"claimed_episode_status,omitempty"`
+	ClaimedPROpen        bool   `json:"claimed_pr_open,omitempty"`
 }
 
 // UINotesSelectInput is the JSON envelope passed to evaluateUINotesSelect.
@@ -460,11 +461,11 @@ func EvaluateUINotesSelect(ctx context.Context, ailangBin string, input UINotesS
 
 // UINotesResolutionInput is the JSON envelope passed to evaluateUINotesResolution.
 type UINotesResolutionInput struct {
-	EpisodeID        string            `json:"episode_id"`
-	PRMerged         bool              `json:"pr_merged"`
-	GivenNoteIDs     []string          `json:"given_note_ids"`
-	AddressedNoteIDs []string          `json:"addressed_note_ids"`
-	Notes            []UINoteCandidate `json:"notes"`
+	EpisodeID    string            `json:"episode_id"`
+	PRMerged     bool              `json:"pr_merged"`
+	GivenNoteIDs []string          `json:"given_note_ids"`
+	ClaimText    string            `json:"claim_text"` // the episode's own final message
+	Notes        []UINoteCandidate `json:"notes"`
 }
 
 // UINotesResolutionResult is the decision returned by evaluateUINotesResolution.

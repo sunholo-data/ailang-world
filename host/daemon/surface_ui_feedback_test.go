@@ -320,7 +320,7 @@ func TestSurfaceUIFeedbackInjectedIntoSurfaceUISchedulePrompt(t *testing.T) {
 	}
 
 	// Empty queue injects nothing.
-	if got := a.d.formatOpenUIFeedbackForPrompt(); got != "" {
+	if got := uiPrompt(t, a.d); got != "" {
 		t.Fatalf("empty queue formatted = %q, want empty", got)
 	}
 
@@ -466,7 +466,7 @@ func TestSurfaceUIFeedbackInjectedIntoSurfaceUISchedulePrompt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("write many: %v", err)
 	}
-	capped := a.d.formatOpenUIFeedbackForPrompt()
+	capped := uiPrompt(t, a.d)
 	if !strings.Contains(capped, "fb-1797417000-00001d") { // item 29 (newest)
 		t.Fatalf("capped prompt missing newest item 29:\n%s", capped)
 	}
@@ -548,7 +548,7 @@ func TestSurfaceUIFeedbackWithTelemetryAttachmentsAndPromptHints(t *testing.T) {
 	}
 
 	// Prompt formatting includes compact 1-line diagnostic hint beneath the bad note.
-	prompt := a.d.formatOpenUIFeedbackForPrompt()
+	prompt := uiPrompt(t, a.d)
 	for _, want := range []string{
 		`Clicking launch app does nothing`,
 		`recent_errors: [`,
@@ -821,4 +821,13 @@ func TestSurfaceUITelemetryGuardsValidationAndConcurrency(t *testing.T) {
 	if len(resp.Events) != 12 {
 		t.Fatalf("len = %d, want 12", len(resp.Events))
 	}
+}
+
+func uiPrompt(t *testing.T, d *Daemon) string {
+	t.Helper()
+	section, _, err := d.actionableUIFeedbackForPrompt(boundedTestContext(t), time.Unix(d.approveNow(), 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return section
 }

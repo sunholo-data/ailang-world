@@ -250,13 +250,13 @@ func runScheduleAdd(args []string, stdout, stderr io.Writer, env sessionEnv) int
 		}
 	} else {
 		spec = approval.ScheduleSpec{
-			Schema:          approval.ScheduleSchema,
-			ID:              strings.TrimSpace(*id),
-			Name:            strings.TrimSpace(*name),
-			Preset:          strings.TrimSpace(*preset),
-			FallbackPresets: []string(fallbackPresets),
-			MinFreeMemoryMB: *minFreeMemoryMB,
-			Task:            strings.TrimSpace(*task),
+			Schema:                    approval.ScheduleSchema,
+			ID:                        strings.TrimSpace(*id),
+			Name:                      strings.TrimSpace(*name),
+			Preset:                    strings.TrimSpace(*preset),
+			FallbackPresets:           []string(fallbackPresets),
+			MinFreeMemoryMB:           *minFreeMemoryMB,
+			Task:                      strings.TrimSpace(*task),
 			Agent:                     strings.TrimSpace(*agent),
 			Model:                     strings.TrimSpace(*model),
 			AllowAutonomous:           *allowAutonomous,

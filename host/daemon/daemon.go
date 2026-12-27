@@ -454,6 +454,8 @@ type Daemon struct {
 	allowanceChallenges     allowanceChallengeStore
 	uiErrors                surfaceUIErrorLog
 	uiFeedbackMu            sync.Mutex
+	uiNoteAssignMu          sync.Mutex
+	uiNoteSweepAfter        int64 // unix time; only the scheduler tick touches it
 	uiTelemetryMu           sync.Mutex
 	appRunsMu               sync.Mutex
 	docparseBin             string

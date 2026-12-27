@@ -240,6 +240,7 @@ func TestEvaluateEpisodeStatusesAndDuplicateLaunch(t *testing.T) {
 			Notes: []UINoteCandidate{
 				{ID: "fb-good", Status: "open", Sentiment: "good"},
 				{ID: "fb-claimed", Status: "open", Sentiment: "bad", ClaimedEpisode: "ep-1", ClaimedEpisodeStatus: "running"},
+				{ID: "fb-pr-open", Status: "open", Sentiment: "bad", ClaimedEpisode: "ep-2", ClaimedEpisodeStatus: "finished", ClaimedPROpen: true},
 				{ID: "fb-resolved", Status: "resolved", Sentiment: "bad"},
 			},
 		})
@@ -266,10 +267,10 @@ func TestEvaluateEpisodeStatusesAndDuplicateLaunch(t *testing.T) {
 
 		// UI notes resolution: only addressed + given notes resolve when PR merged
 		resMerged, err := EvaluateUINotesResolution(ctx, bin, UINotesResolutionInput{
-			EpisodeID:        "ep-1",
-			PRMerged:         true,
-			GivenNoteIDs:     []string{"fb-1", "fb-2"},
-			AddressedNoteIDs: []string{"fb-1", "fb-unassigned"},
+			EpisodeID:    "ep-1",
+			PRMerged:     true,
+			GivenNoteIDs: []string{"fb-1", "fb-2"},
+			ClaimText:    "I also read fb-2.\n UI-Notes-Addressed: fb-1, fb-unassigned\nThanks",
 			Notes: []UINoteCandidate{
 				{ID: "fb-1", Status: "open", ClaimedEpisode: "ep-1"},
 				{ID: "fb-2", Status: "open", ClaimedEpisode: "ep-1"},
@@ -283,11 +284,11 @@ func TestEvaluateEpisodeStatusesAndDuplicateLaunch(t *testing.T) {
 			t.Fatalf("expected only fb-1 resolved, got %+v", resMerged)
 		}
 		resUnmerged, err := EvaluateUINotesResolution(ctx, bin, UINotesResolutionInput{
-			EpisodeID:        "ep-1",
-			PRMerged:         false,
-			GivenNoteIDs:     []string{"fb-1"},
-			AddressedNoteIDs: []string{"fb-1"},
-			Notes:            []UINoteCandidate{{ID: "fb-1", Status: "open", ClaimedEpisode: "ep-1"}},
+			EpisodeID:    "ep-1",
+			PRMerged:     false,
+			GivenNoteIDs: []string{"fb-1"},
+			ClaimText:    "UI-Notes-Addressed: fb-1",
+			Notes:        []UINoteCandidate{{ID: "fb-1", Status: "open", ClaimedEpisode: "ep-1"}},
 		})
 		if err != nil {
 			t.Fatalf("EvaluateUINotesResolution unmerged: %v", err)

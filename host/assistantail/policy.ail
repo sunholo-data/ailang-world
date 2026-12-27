@@ -1,7 +1,7 @@
 module assistantail/policy
 
 import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getBool, getInt, getArray, getObject, getStringArrayOrEmpty)
-import std/string (length as strLength, trim, startsWith, contains, toLower, substring)
+import std/string (length as strLength, trim, startsWith, contains, toLower, substring, split, splitAny)
 import std/list (length as listLength, map, filter, take, foldl, concat)
 import std/io (println)
 
@@ -271,54 +271,43 @@ tests [
 ]
 { !(targetsSurfaceUI && skipWithoutOpenBad) || actionableBadCount > 0 }
 
-export func uiNoteClaimActive(claimedEpisode: string, claimedEpisodeStatus: string) -> bool ! {}
+-- A claim holds while its episode runs or awaits review, and while its PR is open.
+-- "finished" alone does not release it: an episode finishes when its PR is opened.
+export func uiNoteClaimActive(claimedEpisode: string, claimedEpisodeStatus: string, claimedPROpen: bool) -> bool ! {}
 ensures {
   result == (
     claimedEpisode != ""
-    && (claimedEpisodeStatus == "running" || claimedEpisodeStatus == "awaiting_review")
+    && (claimedEpisodeStatus == "running" || claimedEpisodeStatus == "awaiting_review" || claimedPROpen)
   )
 }
 tests [
-  (("ep-1", "running"), true),
-  (("ep-1", "awaiting_review"), true),
-  (("ep-1", "finished"), false),
-  (("ep-1", "failed"), false),
-  (("ep-1", "unknown"), false),
-  (("", "running"), false)
+  (("ep-1", "running", false), true),
+  (("ep-1", "awaiting_review", false), true),
+  (("ep-1", "finished", false), false),
+  (("ep-1", "finished", true), true),
+  (("ep-1", "failed", false), false),
+  (("ep-1", "unknown", false), false),
+  (("", "running", true), false)
 ]
 {
   claimedEpisode != ""
-    && (claimedEpisodeStatus == "running" || claimedEpisodeStatus == "awaiting_review")
+    && (claimedEpisodeStatus == "running" || claimedEpisodeStatus == "awaiting_review" || claimedPROpen)
 }
 
 export func uiNoteSelectableForEpisode(
   noteStatus: string,
   noteSentiment: string,
-  claimedEpisode: string,
-  claimedEpisodeStatus: string
+  claimActive: bool
 ) -> bool ! {}
-ensures {
-  result == (
-    noteStatus == "open"
-    && noteSentiment == "bad"
-    && !(claimedEpisode != "" && (claimedEpisodeStatus == "running" || claimedEpisodeStatus == "awaiting_review"))
-  )
-}
+ensures { result == (noteStatus == "open" && noteSentiment == "bad" && !claimActive) }
 tests [
-  (("open", "bad", "", ""), true),
-  (("open", "bad", "ep-1", "running"), false),
-  (("open", "bad", "ep-1", "awaiting_review"), false),
-  (("open", "bad", "ep-1", "failed"), true),
-  (("open", "bad", "ep-1", "finished"), true),
-  (("open", "good", "", ""), false),
-  (("resolved", "bad", "", ""), false),
-  (("open", "bad", "ep-1", "unknown"), true)
+  (("open", "bad", false), true),
+  (("open", "bad", true), false),
+  (("open", "good", false), false),
+  (("resolved", "bad", false), false),
+  (("", "bad", false), false)
 ]
-{
-  noteStatus == "open"
-    && noteSentiment == "bad"
-    && !(uiNoteClaimActive(claimedEpisode, claimedEpisodeStatus))
-}
+{ noteStatus == "open" && noteSentiment == "bad" && !claimActive }
 
 export func uiNoteShouldResolveOnPR(
   noteStatus: string,
@@ -1020,7 +1009,8 @@ export func evaluateUINotesSelect(raw: string) -> string ! {} {
           let sent = strOr(n, "sentiment", "");
           let clEp = strOr(n, "claimed_episode", "");
           let clSt = strOr(n, "claimed_episode_status", "");
-          id != "" && uiNoteSelectableForEpisode(st, sent, clEp, clSt)
+          let prOpen = boolOr(n, "claimed_pr_open", false);
+          id != "" && uiNoteSelectableForEpisode(st, sent, uiNoteClaimActive(clEp, clSt, prOpen))
         },
         notes
       );
@@ -1039,6 +1029,19 @@ export func evaluateUINotesSelect(raw: string) -> string ! {} {
   }
 }
 
+-- Only a line that starts with the marker counts. The task text lists every note it was
+-- given, so an ID merely quoted elsewhere in the message is not a claim to have fixed it.
+func addressedNoteIds(claimText: string) -> list[string] ! {} {
+  let marker = "UI-Notes-Addressed:";
+  let claimLines = filter(\l. startsWith(l, marker), map(\l. trim(l), split(claimText, "\n")));
+  let tokens = foldl(
+    \acc l. concat(acc, splitAny(substring(l, strLength(marker), strLength(l)), [",", " ", "\t"])),
+    [],
+    claimLines
+  );
+  filter(\t. t != "", map(\t. trim(t), tokens))
+}
+
 export func evaluateUINotesResolution(raw: string) -> string ! {} {
   match decode(raw) {
     Err(err) => encode(jo([
@@ -1051,7 +1054,7 @@ export func evaluateUINotesResolution(raw: string) -> string ! {} {
       let epId = strOr(env, "episode_id", "");
       let prMerged = boolOr(env, "pr_merged", false);
       let givenIds = getStringArrayOrEmpty(env, "given_note_ids");
-      let addressedIds = getStringArrayOrEmpty(env, "addressed_note_ids");
+      let addressedIds = addressedNoteIds(strOr(env, "claim_text", ""));
       let notes = arrOr(env, "notes");
       let toResolve = filter(
         \n. {
