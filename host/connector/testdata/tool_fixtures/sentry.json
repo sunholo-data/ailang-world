@@ -1,0 +1,35 @@
+{
+  "schema": "world/connector-tool-fixture/v1",
+  "connector": "sentry",
+  "recorded": true,
+  "source": "https://mcp.sentry.dev/mcp (observed live 2026-12-26 with Authorization: Sentry-Bearer)",
+  "recorded_at": "2026-12-26",
+  "notes": "Verified live on 2026-12-26: whoami, find_organizations, find_projects, search_issues, get_issue_details exist; list_issues returns JSON-RPC error -32602 'Tool list_issues not found'.",
+  "tools": [
+    {
+      "name": "whoami",
+      "properties": ["fresh"],
+      "required": []
+    },
+    {
+      "name": "find_organizations",
+      "properties": ["cursor", "fresh", "query"],
+      "required": []
+    },
+    {
+      "name": "find_projects",
+      "properties": ["cursor", "fresh", "organizationSlug", "query", "regionUrl"],
+      "required": []
+    },
+    {
+      "name": "search_issues",
+      "properties": ["fresh", "limit", "organizationSlug", "period", "projectSlugOrId", "query", "regionUrl", "sort"],
+      "required": []
+    },
+    {
+      "name": "get_issue_details",
+      "properties": ["eventId", "fresh", "issueId", "issueUrl", "organizationSlug", "packageNames", "regionUrl"],
+      "required": []
+    }
+  ]
+}

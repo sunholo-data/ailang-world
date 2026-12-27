@@ -1,0 +1,9 @@
+{
+  "schema": "world/connector-tool-fixture/v1",
+  "connector": "gcs",
+  "recorded": false,
+  "source": "",
+  "recorded_at": "",
+  "notes": "Not yet recorded: episode has no network access to query https://storage.googleapis.com/storage/mcp tools/list. Run `ailang-worldd doctor --online` on a connected host to verify live and record.",
+  "tools": []
+}

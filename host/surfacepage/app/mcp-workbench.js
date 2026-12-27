@@ -24,22 +24,20 @@
       busyRunLabel: 'Running…',
       fallbackHint:
         'brew install mcp-toolbox\n' +
-        'mkdir -p ~/.ailang-world/connectors\n' +
-        'sed "s|/Users/operator|$HOME|g" apps/bigquery/bigquery.connector.json > ~/.ailang-world/connectors/bigquery.connector.json\n' +
-        'chmod 600 ~/.config/gcloud/application_default_credentials.json',
+        'ailang-worldd connector setup bigquery\n' +
+        '# Detects your gcloud default project (billed for queries) and verifies mode-0600 ADC.',
     }),
     sentry: Object.freeze({
       slug: 'sentry',
       title: 'Sentry',
       subtitle: 'Issue triage · AILANG-validated · blind credentials',
       ailAction: 'triage_plan',
-      defaultTool: 'list_issues',
+      defaultTool: 'search_issues',
       runLabel: 'Fetch issues',
       busyRunLabel: 'Fetching…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\n' +
-        'sed "s|/Users/operator|$HOME|g" apps/sentry/sentry.connector.json > ~/.ailang-world/connectors/sentry.connector.json\n' +
-        "printf '%s\\n' '<SENTRY_TOKEN>' > ~/.ailang-world/secrets/sentry.token && chmod 600 ~/.ailang-world/secrets/sentry.token",
+        'ailang-worldd connector setup sentry\n' +
+        '# Uses 1Password (op://) first when op CLI is installed, or a mode-0600 file fallback (Sentry-Bearer).',
     }),
     browser: Object.freeze({
       slug: 'browser',
@@ -50,8 +48,7 @@
       runLabel: 'Capture',
       busyRunLabel: 'Capturing…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors\n' +
-        'cp apps/browser/browser.connector.json ~/.ailang-world/connectors/browser.connector.json',
+        'ailang-worldd connector setup browser',
     }),
     email: Object.freeze({
       slug: 'email',
@@ -62,8 +59,7 @@
       runLabel: 'Search mail',
       busyRunLabel: 'Searching…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors\n' +
-        'sed "s|/Users/operator|$HOME|g" apps/email/email.connector.json > ~/.ailang-world/connectors/email.connector.json && chmod 600 ~/.ailang-world/connectors/email.connector.json',
+        'ailang-worldd connector setup email',
     }),
     gcs: Object.freeze({
       slug: 'gcs',
@@ -74,8 +70,7 @@
       runLabel: 'Browse GCS',
       busyRunLabel: 'Fetching…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors\n' +
-        'sed "s|/Users/operator|$HOME|g" apps/gcs/gcs.connector.json > ~/.ailang-world/connectors/gcs.connector.json && chmod 600 ~/.ailang-world/connectors/gcs.connector.json',
+        'ailang-worldd connector setup gcs',
     }),
     docs: Object.freeze({
       slug: 'docs',
@@ -86,8 +81,7 @@
       runLabel: 'Search docs',
       busyRunLabel: 'Searching…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors\n' +
-        'cp apps/docs/docs.connector.json ~/.ailang-world/connectors/docs.connector.json && chmod 600 ~/.ailang-world/connectors/docs.connector.json',
+        'ailang-worldd connector setup docs',
     }),
     github: Object.freeze({
       slug: 'github',
@@ -98,9 +92,8 @@
       runLabel: 'Fetch GitHub',
       busyRunLabel: 'Fetching…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\n' +
-        'sed "s|/Users/operator|$HOME|g" apps/github/github.connector.json > ~/.ailang-world/connectors/github.connector.json\n' +
-        'gh auth token > ~/.ailang-world/secrets/github.token && chmod 600 ~/.ailang-world/secrets/github.token',
+        'ailang-worldd connector setup github\n' +
+        '# Uses 1Password (op://) first when op CLI is installed, or a mode-0600 file fallback.',
     }),
   });
 
@@ -179,7 +172,7 @@
         ready: false,
         tone: 'setup',
         label: 'Setup required',
-        detail: 'Connector config is not installed in ~/.ailang-world/connectors/ yet.',
+        detail: 'Connector config is not installed yet. Run ailang-worldd connector setup (uses 1Password op:// first when installed).',
       };
     }
     if (entry.error) {
@@ -190,12 +183,38 @@
         detail: String(entry.error),
       };
     }
+    const issues = Array.isArray(entry.issues) ? entry.issues : [];
+    const issueSummary = issues.map((it) => (it && it.message) ? it.message : (it && it.field ? `${it.field} (${it.kind || 'invalid'})` : '')).filter(Boolean).join('; ');
+    if (entry.ready === false || entry.readiness_status === 'not_set_up' || issues.length > 0) {
+      if (entry.secret_status === 'op_not_installed') {
+        return {
+          ready: false,
+          tone: 'setup',
+          label: 'Not set up',
+          detail: issueSummary || '1Password CLI (op) is not installed; install op or switch to a mode-0600 file.',
+        };
+      }
+      if (entry.secret_status === 'invalid_perms') {
+        return {
+          ready: false,
+          tone: 'warn',
+          label: 'Fix permissions',
+          detail: issueSummary || 'Secret file must be a regular file with chmod 600 permissions.',
+        };
+      }
+      return {
+        ready: false,
+        tone: 'setup',
+        label: 'Not set up',
+        detail: issueSummary || 'Connector has missing or placeholder fields. Run ailang-worldd connector setup (1Password op:// recommended).',
+      };
+    }
     if (entry.secret_status === 'missing_secret') {
       return {
         ready: false,
         tone: 'setup',
         label: 'Secret missing',
-        detail: 'Create the host-side file0600 credential file and set mode 600.',
+        detail: 'Secret is missing. Run ailang-worldd connector setup (uses 1Password op:// first, or mode-0600 file fallback).',
       };
     }
     if (entry.secret_status === 'invalid_perms') {
@@ -206,11 +225,30 @@
         detail: 'Secret file must be a regular file with chmod 600 permissions.',
       };
     }
+    if (entry.secret_status === 'op_not_installed') {
+      return {
+        ready: false,
+        tone: 'setup',
+        label: 'Not set up',
+        detail: '1Password CLI (op) is not installed; install op or configure a mode-0600 secret file.',
+      };
+    }
+    const srcLabel = entry.secret_source && entry.secret_source !== 'none'
+      ? `Source: ${entry.secret_source}`
+      : 'No secrets required';
+    const verifiedLive = entry.verified_live === true && Boolean(entry.verified_at);
+    const verifyText = verifiedLive
+      ? `Verified live ${formatRunTime(entry.verified_at)}`
+      : 'Not yet verified live';
+    const lastErrNote = entry.last_status === 'error' && entry.last_error
+      ? ` · Last call failed: ${entry.last_error}`
+      : '';
     return {
       ready: true,
-      tone: 'ready',
-      label: 'Ready',
-      detail: 'Read-only connector installed and credentials verified.',
+      verifiedLive,
+      tone: entry.last_status === 'error' ? 'warn' : 'ready',
+      label: verifiedLive ? 'Ready · Verified' : 'Ready · Unverified',
+      detail: `${srcLabel} · ${verifyText}${lastErrNote}`,
     };
   }
 
@@ -233,7 +271,8 @@
         app: 'sentry',
         action: 'triage_plan',
         params: {
-          project: String(fv.project || '').trim(),
+          organizationSlug: String(fv.org || '').trim(),
+          projectSlugOrId: String(fv.project || '').trim(),
           level: String(fv.level || 'error').trim(),
           query: String(fv.query || '').trim(),
         },
@@ -331,17 +370,22 @@
     }
     if (key === 'sentry') {
       const tool = typeof plan.tool === 'string' && plan.tool.trim() ? plan.tool.trim() : spec.defaultTool;
-      const query = typeof plan.query === 'string' && plan.query.trim() ? plan.query.trim() : String(fv.query || '').trim();
+      const baseQuery = typeof plan.query === 'string' && plan.query.trim() ? plan.query.trim() : String(fv.query || '').trim();
+      const level = String(plan.level || fv.level || 'error').trim().toLowerCase();
+      let query = baseQuery || 'is:unresolved';
+      if (level && level !== 'all' && !query.toLowerCase().includes('level:')) {
+        query = `level:${level} ${query}`;
+      }
       const limit = Number(plan.limit) || 20;
+      const org = String(plan.organizationSlug || plan.org || fv.org || '').trim();
+      const proj = String(plan.projectSlugOrId || plan.project || fv.project || '').trim();
+      const args = { query, limit };
+      if (org) args.organizationSlug = org;
+      if (proj) args.projectSlugOrId = proj;
       return {
         connector: 'sentry',
         tool,
-        args: {
-          project: String(fv.project || '').trim(),
-          level: String(fv.level || 'error').trim(),
-          query,
-          limit,
-        },
+        args,
       };
     }
     if (key === 'browser') {
@@ -1557,7 +1601,8 @@
           limit: 100,
         },
         sentry: {
-          project: 'ailang-world',
+          org: '',
+          project: '',
           level: 'error',
           query: 'is:unresolved',
         },
@@ -1856,13 +1901,23 @@
         const f = state.forms.sentry;
         const row = el('div', 'mcpw-field-row');
 
+        const orgGroup = el('label', 'mcpw-field');
+        orgGroup.appendChild(el('span', 'mcpw-label', 'Organization slug'));
+        const orgInput = el('input', 'mcpw-input');
+        orgInput.type = 'text';
+        orgInput.id = 'mcpw-sentry-org';
+        orgInput.placeholder = 'auto-detect (or org slug)';
+        orgInput.value = f.org || '';
+        orgInput.addEventListener('input', () => { f.org = orgInput.value; });
+        orgGroup.appendChild(orgInput);
+
         const projGroup = el('label', 'mcpw-field');
         projGroup.appendChild(el('span', 'mcpw-label', 'Project slug'));
         const projInput = el('input', 'mcpw-input');
         projInput.type = 'text';
         projInput.id = 'mcpw-sentry-project';
-        projInput.placeholder = 'ailang-world';
-        projInput.value = f.project;
+        projInput.placeholder = 'optional project slug';
+        projInput.value = f.project || '';
         projInput.addEventListener('input', () => { f.project = projInput.value; });
         projGroup.appendChild(projInput);
 
@@ -1879,6 +1934,7 @@
         lvlSel.addEventListener('change', () => { f.level = lvlSel.value; });
         lvlGroup.appendChild(lvlSel);
 
+        row.appendChild(orgGroup);
         row.appendChild(projGroup);
         row.appendChild(lvlGroup);
 
@@ -2339,6 +2395,11 @@
         previewJSON: run.preview_json || run.error || '',
         response: run.preview_json || run.error || '',
       };
+      if (run.status === 'error') {
+        state.noticeTone = 'error';
+        state.noticeText = run.error || 'Connector call failed';
+        renderNotice();
+      }
       renderOutput();
       renderRecentRuns();
     };
@@ -2491,6 +2552,7 @@
           state.noticeTone = 'error';
           state.noticeText = data.error || data.run.error || 'Connector call returned an error';
           renderNotice();
+          await loadConnectors();
           await loadRecentRuns(slug);
           return;
         }

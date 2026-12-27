@@ -1243,6 +1243,8 @@ func TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential(t *testing.T)
 		"host/connector/stdio.go": {driveConnectorStdio},
 		// Session-scoped stdio connectors keep one child alive across calls.
 		"host/connector/stdio_session.go": {driveConnectorStdioSession},
+		// `connector verify` lists tools from a one-shot stdio child.
+		"host/connector/tools_list.go": {driveConnectorToolsList},
 		// op:// secrets are resolved by the 1Password CLI.
 		"host/connector/op.go": {driveOnePasswordRead},
 		// The warm AILANG policy worker.
@@ -1420,6 +1422,16 @@ func driveConnectorStdio(t *testing.T, probe string) {
 func driveConnectorStdioSession(t *testing.T, probe string) {
 	t.Helper()
 	driveConnectorProbe(t, probe, true)
+}
+
+// driveConnectorToolsList lists tools from the probe, which speaks no JSON-RPC,
+// so the listing must fail after the launch.
+func driveConnectorToolsList(t *testing.T, probe string) {
+	t.Helper()
+	cfg := &connector.Config{Schema: connector.SchemaV1, Name: "probe-conn", Transport: connector.TransportStdio, Command: []string{probe}}
+	if _, err := connector.ListTools(boundedTestContext(t), cfg, nil, nil); err == nil {
+		t.Fatal("the env-dumping probe answered tools/list")
+	}
 }
 
 // driveOnePasswordRead puts the probe on PATH as `op`. The version banner it

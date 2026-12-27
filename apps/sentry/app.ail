@@ -30,27 +30,28 @@ tests [
 export func sentryToolAllowed(tool: string) -> bool ! {}
 ensures {
   result == (
-    tool == "find_organizations"
+    tool == "whoami"
+    || tool == "find_organizations"
     || tool == "find_projects"
-    || tool == "list_issues"
     || tool == "search_issues"
     || tool == "get_issue_details"
   )
 }
 tests [
+  ("whoami", true),
   ("find_organizations", true),
   ("find_projects", true),
-  ("list_issues", true),
   ("search_issues", true),
   ("get_issue_details", true),
+  ("list_issues", false),
   ("update_issue", false),
   ("delete_project", false),
   ("", false)
 ]
 {
-  tool == "find_organizations"
+  tool == "whoami"
+    || tool == "find_organizations"
     || tool == "find_projects"
-    || tool == "list_issues"
     || tool == "search_issues"
     || tool == "get_issue_details"
 }
@@ -202,8 +203,8 @@ func handleDescribe() -> Json ! {} {
     ])),
     kv("checklist", ja([
       jo([kv("label", js("Org/project slug & level allowlist (Z3-verified)")), kv("status", js("done"))]),
-      jo([kv("label", js("Blind host token via file0600 (SENTRY_AUTH_TOKEN)")), kv("status", js("done"))]),
-      jo([kv("label", js("Official mcp.sentry.dev tools: find_organizations, find_projects, list_issues, search_issues, get_issue_details")), kv("status", js("done"))])
+      jo([kv("label", js("Blind host token via Sentry-Bearer (1Password op:// or file0600 SENTRY_AUTH_TOKEN)")), kv("status", js("done"))]),
+      jo([kv("label", js("Official mcp.sentry.dev tools: whoami, find_organizations, find_projects, search_issues, get_issue_details")), kv("status", js("done"))])
     ]))
   ]);
   jo([
@@ -214,29 +215,29 @@ func handleDescribe() -> Json ! {} {
       kv("runtime", js("ailang")),
       kv("module", js("sentry/app")),
       kv("connector", js("sentry")),
-      kv("default_tool", js("list_issues")),
+      kv("default_tool", js("search_issues")),
       kv("default_limit", jint(20)),
       kv("max_limit", jint(50))
     ])),
     kv("a2ui_cards", ja([card])),
-    kv("summary_markdown", js("Sentry Error Triage validates project slugs, levels, and query bounds live in `apps/sentry/app.ail` before chaining `sentry/list_issues`."))
+    kv("summary_markdown", js("Sentry Error Triage validates organization/project slugs, levels, and query bounds live in `apps/sentry/app.ail` before chaining `sentry/search_issues`."))
   ])
 }
 
 func handleTriagePlan(params: Json) -> Json ! {} {
-  let org = strOr(params, "org", "");
-  let project = strOr(params, "project", "");
+  let org = strOr(params, "organizationSlug", strOr(params, "org", ""));
+  let project = strOr(params, "projectSlugOrId", strOr(params, "project", ""));
   let level = toLower(strOr(params, "level", "error"));
   let query = strOr(params, "query", "is:unresolved");
   let reqLimit = intOr(params, "limit", 20);
   let clampedLimit = sentryIssueLimitClamp(reqLimit);
-  let tool = strOr(params, "tool", "list_issues");
+  let tool = strOr(params, "tool", "search_issues");
 
   if !(sentryToolAllowed(tool)) then
     jo([kv("ok", jb(false)), kv("error", js("disallowed Sentry tool: ${tool}"))])
   else if org != "" && !(sentrySlugOk(org)) then
     jo([kv("ok", jb(false)), kv("error", js("invalid Sentry organization slug: ${org}"))])
-  else if !(sentrySlugOk(project)) then
+  else if project != "" && !(sentrySlugOk(project)) then
     jo([kv("ok", jb(false)), kv("error", js("invalid Sentry project slug: ${project}"))])
   else if !(sentryLevelAllowed(level)) then
     jo([kv("ok", jb(false)), kv("error", js("unsupported Sentry severity level: ${level}"))])
@@ -246,21 +247,26 @@ func handleTriagePlan(params: Json) -> Json ! {} {
     let baseQ = if query == "" then "is:unresolved" else query;
     let effectiveQuery = if level == "all" || contains(toLower(baseQ), "level:") then baseQ
       else "level:${level} ${baseQ}";
-    let scopeLabel = if org != "" then "${org}/${project}" else project;
+    let scopeLabel = if org != "" && project != "" then "${org}/${project}"
+      else if org != "" then org
+      else if project != "" then project
+      else "auto-resolved org";
+    let orgNote = if org != "" then "Organization slug validated (${org})"
+      else "Organization omitted: host resolves via find_organizations or asks if multiple";
     let card = jo([
       kv("title", js("Sentry Triage Plan · ${scopeLabel}")),
       kv("subtitle", js("level=${level} · limit ${show(clampedLimit)} · query: ${truncStr(effectiveQuery, 80)}")),
       kv("badge", js("sentry/app.ail")),
       kv("kpis", ja([
-        jo([kv("label", js("Project")), kv("value", js(truncStr(scopeLabel, 48))), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Scope")), kv("value", js(truncStr(scopeLabel, 48))), kv("tone", js("neutral"))]),
         jo([kv("label", js("Severity")), kv("value", js(level)), kv("tone", js(levelTone(level)))]),
         jo([kv("label", js("Issue Limit")), kv("value", js("${show(clampedLimit)}")), kv("tone", js("ok"))])
       ])),
       kv("checklist", ja([
-        jo([kv("label", js("Project slug validated (${project})")), kv("status", js("done"))]),
-        jo([kv("label", js("Severity filter allowlisted (${level})")), kv("status", js("done"))]),
+        jo([kv("label", js(orgNote)), kv("status", js("done"))]),
+        jo([kv("label", js("Severity filter folded into query (${level})")), kv("status", js("done"))]),
         jo([kv("label", js("Issue cap clamped to ${show(clampedLimit)} (1..50)")), kv("status", js("done"))]),
-        jo([kv("label", js("Chain target: sentry/${tool}")), kv("status", js("done")), kv("detail", js("Host injects Authorization Bearer from file0600 SENTRY_AUTH_TOKEN"))])
+        jo([kv("label", js("Chain target: sentry/${tool}")), kv("status", js("done")), kv("detail", js("Host injects Authorization: Sentry-Bearer from SENTRY_AUTH_TOKEN"))])
       ]))
     ]);
     jo([
@@ -270,6 +276,8 @@ func handleTriagePlan(params: Json) -> Json ! {} {
       kv("plan", jo([
         kv("connector", js("sentry")),
         kv("tool", js(tool)),
+        kv("organizationSlug", js(org)),
+        kv("projectSlugOrId", js(project)),
         kv("org", js(org)),
         kv("project", js(project)),
         kv("level", js(level)),

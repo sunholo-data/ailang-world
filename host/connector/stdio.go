@@ -156,6 +156,9 @@ func callStdioMCP(ctx context.Context, cfg *Config, toolName string, args map[st
 	if len(callResp.Result) == 0 {
 		return "", errors.New("connector returned empty result")
 	}
+	if err := checkMCPToolResultError(cfg.Name, toolName, callResp.Result, secrets); err != nil {
+		return "", err
+	}
 	return Redact(string(callResp.Result), secrets), nil
 }
 

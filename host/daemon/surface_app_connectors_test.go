@@ -192,7 +192,7 @@ func TestSurfaceAppConnectorsListTemplatesAndSecretStatus(t *testing.T) {
 	}
 
 	sentry := byName["sentry"]
-	if !sentry.Installed || sentry.SecretStatus != secretStatusMissingSecret || !strings.Contains(sentry.SetupHint, "chmod 600") {
+	if !sentry.Installed || sentry.SecretStatus != secretStatusMissingSecret || !strings.Contains(sentry.SetupHint, "connector setup sentry") {
 		t.Fatalf("unexpected sentry entry: %+v", sentry)
 	}
 

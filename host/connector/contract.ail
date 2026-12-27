@@ -1,0 +1,239 @@
+module connector/contract
+
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getBool, getArray, getStringArrayOrEmpty)
+import std/string (trim)
+import std/list (length as listLength)
+
+-- Connector Tool Contract Policy (host/connector/contract.ail)
+-- Live-executed, Z3-verified pure AILANG comparison between a connector's
+-- declared allowlisted tools + World's sent argument names and an upstream
+-- MCP server's `tools/list` schema (live or recorded fixture).
+-- Executed directly by host/connector via host/ailworker (zero Go mirror logic).
+
+export func classifyLiveContractStatus(fixtureRecorded: bool, reachable: bool, authenticated: bool, mismatchCount: int) -> string ! {}
+ensures {
+  (!fixtureRecorded && result == "not_recorded")
+  || (fixtureRecorded && !reachable && result == "unreachable")
+  || (fixtureRecorded && reachable && !authenticated && result == "unauthenticated")
+  || (fixtureRecorded && reachable && authenticated && mismatchCount > 0 && result == "mismatch")
+  || (fixtureRecorded && reachable && authenticated && mismatchCount <= 0 && result == "ok")
+}
+tests [
+  ((false, true, true, 0), "not_recorded"),
+  ((true, false, true, 0), "unreachable"),
+  ((true, true, false, 0), "unauthenticated"),
+  ((true, true, true, 1), "mismatch"),
+  ((true, true, true, 0), "ok")
+]
+{
+  if !fixtureRecorded then "not_recorded"
+  else if !reachable then "unreachable"
+  else if !authenticated then "unauthenticated"
+  else if mismatchCount > 0 then "mismatch"
+  else "ok"
+}
+
+export func contractPassed(status: string) -> bool ! {}
+ensures { result == (status == "ok") }
+tests [
+  ("ok", true),
+  ("mismatch", false),
+  ("unreachable", false),
+  ("unauthenticated", false),
+  ("not_recorded", false),
+  ("", false)
+]
+{ status == "ok" }
+
+func strOr(j: Json, key: string, fallback: string) -> string ! {} {
+  match getString(j, key) {
+    Some(s) => trim(s),
+    None => fallback
+  }
+}
+
+func boolOr(j: Json, key: string, fallback: bool) -> bool ! {} {
+  match getBool(j, key) {
+    Some(b) => b,
+    None => fallback
+  }
+}
+
+func arrOr(j: Json, key: string) -> list[Json] ! {} {
+  match getArray(j, key) {
+    Some(xs) => xs,
+    None => []
+  }
+}
+
+func containsStr(xs: list[string], target: string) -> bool ! {} {
+  match xs {
+    [] => false,
+    x :: rest => if x == target then true else containsStr(rest, target)
+  }
+}
+
+func appendStrs(xs: list[string], ys: list[string]) -> list[string] ! {} {
+  match xs {
+    [] => ys,
+    x :: rest => x :: appendStrs(rest, ys)
+  }
+}
+
+func appendJsons(xs: list[Json], ys: list[Json]) -> list[Json] ! {} {
+  match xs {
+    [] => ys,
+    x :: rest => x :: appendJsons(rest, ys)
+  }
+}
+
+func dedupStrs(xs: list[string], seen: list[string]) -> list[string] ! {} {
+  match xs {
+    [] => [],
+    x :: rest =>
+      if x == "" || containsStr(seen, x) then dedupStrs(rest, seen)
+      else x :: dedupStrs(rest, x :: seen)
+  }
+}
+
+func upstreamNames(tools: list[Json]) -> list[string] ! {} {
+  match tools {
+    [] => [],
+    t :: rest => strOr(t, "name", "") :: upstreamNames(rest)
+  }
+}
+
+func findUpstreamTool(tools: list[Json], name: string) -> list[Json] ! {} {
+  match tools {
+    [] => [],
+    t :: rest =>
+      if strOr(t, "name", "") == name then [t]
+      else findUpstreamTool(rest, name)
+  }
+}
+
+func findMissingTools(want: list[string], have: list[string]) -> list[string] ! {} {
+  match want {
+    [] => [],
+    w :: rest => {
+      let tail = findMissingTools(rest, have);
+      if w == "" || containsStr(have, w) then tail else w :: tail
+    }
+  }
+}
+
+func sentCallToolNames(calls: list[Json]) -> list[string] ! {} {
+  match calls {
+    [] => [],
+    c :: rest => strOr(c, "tool", "") :: sentCallToolNames(rest)
+  }
+}
+
+func checkUnknownArgsForTool(toolName: string, sentArgs: list[string], allowedProps: list[string]) -> list[Json] ! {} {
+  match sentArgs {
+    [] => [],
+    a :: rest => {
+      let tail = checkUnknownArgsForTool(toolName, rest, allowedProps);
+      if a == "" || containsStr(allowedProps, a) then tail
+      else jo([kv("tool", js(toolName)), kv("arg", js(a))]) :: tail
+    }
+  }
+}
+
+func checkMissingRequiredForTool(toolName: string, reqArgs: list[string], sentArgs: list[string]) -> list[Json] ! {} {
+  match reqArgs {
+    [] => [],
+    r :: rest => {
+      let tail = checkMissingRequiredForTool(toolName, rest, sentArgs);
+      if r == "" || containsStr(sentArgs, r) then tail
+      else jo([kv("tool", js(toolName)), kv("arg", js(r))]) :: tail
+    }
+  }
+}
+
+func collectUnknownArgs(calls: list[Json], upstream: list[Json]) -> list[Json] ! {} {
+  match calls {
+    [] => [],
+    c :: rest => {
+      let tail = collectUnknownArgs(rest, upstream);
+      let toolName = strOr(c, "tool", "");
+      let sentArgs = getStringArrayOrEmpty(c, "args");
+      match findUpstreamTool(upstream, toolName) {
+        [] => tail,
+        u :: _ => {
+          let props = getStringArrayOrEmpty(u, "properties");
+          appendJsons(checkUnknownArgsForTool(toolName, sentArgs, props), tail)
+        }
+      }
+    }
+  }
+}
+
+func collectMissingRequired(calls: list[Json], upstream: list[Json]) -> list[Json] ! {} {
+  match calls {
+    [] => [],
+    c :: rest => {
+      let tail = collectMissingRequired(rest, upstream);
+      let toolName = strOr(c, "tool", "");
+      let sentArgs = getStringArrayOrEmpty(c, "args");
+      match findUpstreamTool(upstream, toolName) {
+        [] => tail,
+        u :: _ => {
+          let reqs = getStringArrayOrEmpty(u, "required");
+          appendJsons(checkMissingRequiredForTool(toolName, reqs, sentArgs), tail)
+        }
+      }
+    }
+  }
+}
+
+func strsToJson(xs: list[string]) -> list[Json] ! {} {
+  match xs {
+    [] => [],
+    x :: rest => js(x) :: strsToJson(rest)
+  }
+}
+
+export func compareToolContract(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(e) => encode(jo([kv("ok", jb(false)), kv("status", js("mismatch")), kv("error", js(e))])),
+    Ok(req) => {
+      let connector = strOr(req, "connector", "");
+      let recorded = boolOr(req, "recorded", true);
+      let reachable = boolOr(req, "reachable", true);
+      let authenticated = boolOr(req, "authenticated", true);
+      let declared = getStringArrayOrEmpty(req, "declared_tools");
+      let sentCalls = arrOr(req, "sent_calls");
+      let upstream = arrOr(req, "upstream_tools");
+
+      if !recorded || !reachable || !authenticated then {
+        let status = classifyLiveContractStatus(recorded, reachable, authenticated, 0);
+        encode(jo([
+          kv("connector", js(connector)),
+          kv("ok", jb(contractPassed(status))),
+          kv("status", js(status)),
+          kv("missing_tools", ja([])),
+          kv("unknown_args", ja([])),
+          kv("missing_required_args", ja([]))
+        ]))
+      } else {
+        let upNames = upstreamNames(upstream);
+        let allWanted = dedupStrs(appendStrs(declared, sentCallToolNames(sentCalls)), []);
+        let missingTools = findMissingTools(allWanted, upNames);
+        let unknownArgs = collectUnknownArgs(sentCalls, upstream);
+        let missingReq = collectMissingRequired(sentCalls, upstream);
+        let mismatchCount = listLength(missingTools) + listLength(unknownArgs) + listLength(missingReq);
+        let status = classifyLiveContractStatus(true, true, true, mismatchCount);
+        encode(jo([
+          kv("connector", js(connector)),
+          kv("ok", jb(contractPassed(status))),
+          kv("status", js(status)),
+          kv("missing_tools", ja(strsToJson(missingTools))),
+          kv("unknown_args", ja(unknownArgs)),
+          kv("missing_required_args", ja(missingReq)),
+          kv("mismatch_count", jint(mismatchCount))
+        ]))
+      }
+    }
+  }
+}

@@ -213,16 +213,16 @@ async function runFlowTests() {
       installed: false,
       transport: 'stdio',
       secret_status: 'missing_secret',
-      setup_hint: 'cp apps/bigquery/bigquery.connector.json ~/.ailang-world/connectors/\nchmod 600 ~/.ailang-world/secrets/bigquery-sa.json',
-      tools: [{ name: 'execute_sql_readonly', mode: 'read' }],
+      setup_hint: 'ailang-worldd connector setup bigquery',
+      tools: [{ name: 'execute_sql', mode: 'read' }],
     },
     {
       name: 'sentry',
       installed: false,
-      transport: 'stdio',
+      transport: 'http',
       secret_status: 'missing_secret',
-      setup_hint: 'cp apps/sentry/sentry.connector.json ~/.ailang-world/connectors/\nchmod 600 ~/.ailang-world/secrets/sentry.token',
-      tools: [{ name: 'list_issues', mode: 'read' }],
+      setup_hint: 'ailang-worldd connector setup sentry',
+      tools: [{ name: 'search_issues', mode: 'read' }, { name: 'find_organizations', mode: 'read' }],
     },
     {
       name: 'browser',
@@ -263,7 +263,7 @@ async function runFlowTests() {
               {
                 id: 'run-1700000000-abcdef',
                 app: 'bigquery',
-                action: 'execute_sql_readonly',
+                action: 'execute_sql',
                 status: 'ok',
                 created_at: '2026-12-26T15:00:00Z',
                 duration_ms: 88,
@@ -286,7 +286,7 @@ async function runFlowTests() {
               ok: true,
               app: body.app,
               action: body.action,
-              plan: { tool: body.app === 'bigquery' ? 'execute_sql_readonly' : (body.app === 'sentry' ? 'list_issues' : body.params.tool), limit: 100 },
+              plan: { tool: body.app === 'bigquery' ? 'execute_sql' : (body.app === 'sentry' ? 'search_issues' : body.params.tool), limit: 100 },
               chain: { next_app: body.app, mode: 'read' },
               a2ui_cards: [
                 {
@@ -384,7 +384,7 @@ async function runFlowTests() {
               schema: 'world/app-run/v1',
               id: 'run-1700000001-123456',
               app: 'bigquery',
-              action: 'execute_sql_readonly',
+              action: 'execute_sql',
               status: 'ok',
               duration_ms: 55,
               outputs: [{ name: 'output.json', download_url: '/surface/app-runs/blob?app=bigquery&run=run-1700000001-123456&file=output.json&download=1' }],
@@ -410,7 +410,7 @@ async function runFlowTests() {
   assert.ok(inst.panel.findById('mcpw-bq-limit'), 'BigQuery row limit select must render');
   const setupCard = inst.panel.findById('mcpw-setup-card');
   assert.equal(setupCard.hidden, false, 'setup card must appear when bigquery connector is uninstalled');
-  assert.ok(inst.panel.findById('mcpw-setup-pre').textContent.includes('bigquery.connector.json'));
+  assert.ok(inst.panel.findById('mcpw-setup-pre').textContent.includes('connector setup bigquery'));
 
   await inst.handlePlanClick();
   const planSlot = inst.panel.findById('mcpw-plan-slot');
@@ -435,15 +435,16 @@ async function runFlowTests() {
   const callReqs = fetchLog.filter(f => f.url === '/surface/apps/connectors/call');
   assert.equal(callReqs.length, 1, 'ready connector must be invoked once');
   assert.equal(callReqs[0].body.connector, 'bigquery');
-  assert.equal(callReqs[0].body.tool, 'execute_sql_readonly');
+  assert.equal(callReqs[0].body.tool, 'execute_sql');
   assert.equal(inst.panel.findById('mcpw-output-section').hidden, false, 'output section must render');
   assert.ok(inst.panel.findById('mcpw-copy-ref-btn').textContent.includes('app-run:bigquery/run-1700000001-123456/output.json'));
   assert.ok(inst.panel.findById('mcpw-output-slot').findAll(n => n.tagName === 'TABLE').length === 1, 'tabular JSON rows should render as clean table');
 
-  // --- Flow C: Sentry ---
+  // --- Flow C: Sentry (search_issues, Sentry-Bearer, organizationSlug + projectSlugOrId, no project/level args) ---
   appsSpace.dataset.activeApp = 'sentry';
   inst.mountIntoAppsSpace();
   await new Promise(r => setImmediate(r));
+  assert.ok(inst.panel.findById('mcpw-sentry-org'), 'Sentry org input must render');
   assert.ok(inst.panel.findById('mcpw-sentry-project'), 'Sentry project input must render');
   assert.ok(inst.panel.findById('mcpw-sentry-level'), 'Sentry level select must render');
   assert.ok(inst.panel.findById('mcpw-sentry-query'), 'Sentry query input must render');
@@ -452,6 +453,62 @@ async function runFlowTests() {
   const sentryPlanCall = fetchLog.filter(f => f.url === '/surface/apps/run-ail' && f.body.app === 'sentry');
   assert.equal(sentryPlanCall.length, 1);
   assert.equal(sentryPlanCall[0].body.action, 'triage_plan');
+
+  // Regression: Sentry request builder must call search_issues with organizationSlug/projectSlugOrId/query/limit, NEVER project or level.
+  const sentryReq = api.buildConnectorCallRequest('sentry', {
+    org: 'sunholo',
+    project: 'ailang-world',
+    level: 'fatal',
+    query: 'is:unresolved',
+  }, { plan: { tool: 'search_issues', organizationSlug: 'sunholo', projectSlugOrId: 'ailang-world', level: 'fatal', query: 'level:fatal is:unresolved', limit: 25 } });
+  assert.equal(sentryReq.tool, 'search_issues');
+  assert.equal(sentryReq.args.organizationSlug, 'sunholo');
+  assert.equal(sentryReq.args.projectSlugOrId, 'ailang-world');
+  assert.equal(sentryReq.args.query, 'level:fatal is:unresolved');
+  assert.equal(sentryReq.args.limit, 25);
+  assert.equal('project' in sentryReq.args, false, 'Sentry search_issues must never send unknown arg project');
+  assert.equal('level' in sentryReq.args, false, 'Sentry search_issues must never send unknown arg level');
+
+  // Regression: connectorStatusInfo reports Not set up on placeholder issues, shows secret source, and separates live verification.
+  const phStatus = api.connectorStatusInfo({
+    name: 'bigquery',
+    installed: true,
+    ready: false,
+    readiness_status: 'not_set_up',
+    secret_status: 'not_set_up',
+    issues: [{ field: 'env.BIGQUERY_PROJECT', kind: 'placeholder', message: 'env.BIGQUERY_PROJECT still has a placeholder value' }],
+  });
+  assert.equal(phStatus.ready, false);
+  assert.equal(phStatus.label, 'Not set up');
+  assert.ok(phStatus.detail.includes('env.BIGQUERY_PROJECT'));
+
+  const unverifiedOp = api.connectorStatusInfo({
+    name: 'sentry',
+    installed: true,
+    ready: true,
+    readiness_status: 'ready',
+    secret_status: 'ready',
+    secret_source: '1password',
+    verified_live: false,
+  });
+  assert.equal(unverifiedOp.ready, true);
+  assert.equal(unverifiedOp.label, 'Ready · Unverified');
+  assert.ok(unverifiedOp.detail.includes('1password'));
+  assert.ok(unverifiedOp.detail.includes('Not yet verified live'));
+
+  const verifiedOp = api.connectorStatusInfo({
+    name: 'sentry',
+    installed: true,
+    ready: true,
+    readiness_status: 'ready',
+    secret_status: 'ready',
+    secret_source: '1password',
+    verified_live: true,
+    verified_at: '2026-12-26T22:00:00Z',
+  });
+  assert.equal(verifiedOp.ready, true);
+  assert.equal(verifiedOp.label, 'Ready · Verified');
+  assert.ok(verifiedOp.detail.includes('2026-12-26 22:00Z'));
 
   // --- Flow D: Confined Browser ---
   appsSpace.dataset.activeApp = 'browser';

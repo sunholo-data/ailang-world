@@ -56,7 +56,7 @@ func newDaemonConnectors(dir string, ws *workspaceTools, errLog io.Writer) *daem
 	}
 	var names []string
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasSuffix(e.Name(), ".proposed.json") {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") || !strings.HasSuffix(e.Name(), ".json") || strings.HasSuffix(e.Name(), ".proposed.json") {
 			continue
 		}
 		names = append(names, e.Name())
