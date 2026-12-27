@@ -878,6 +878,50 @@ func extractConnectorItems(raw json.RawMessage, fallbackText string) []any {
 	return nil
 }
 
+// extractConnectorText unwraps MCP content[0].text (including JSON-quoted string
+// payloads such as eparse's "\"Top 5...\\n...\"") into clean UTF-8 text.
+func extractConnectorText(raw json.RawMessage, fallbackText string) string {
+	var parsed any
+	if len(raw) > 0 && json.Unmarshal(raw, &parsed) == nil {
+		if m, ok := parsed.(map[string]any); ok {
+			if content, ok := m["content"].([]any); ok && len(content) > 0 {
+				var parts []string
+				for _, block := range content {
+					bm, ok := block.(map[string]any)
+					if !ok || bm["type"] != "text" {
+						continue
+					}
+					t, ok := bm["text"].(string)
+					if !ok {
+						continue
+					}
+					trimmed := strings.TrimSpace(t)
+					if len(trimmed) >= 2 && trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"' {
+						var unquoted string
+						if json.Unmarshal([]byte(trimmed), &unquoted) == nil {
+							trimmed = strings.TrimSpace(unquoted)
+						}
+					}
+					if trimmed != "" {
+						parts = append(parts, trimmed)
+					}
+				}
+				if len(parts) > 0 {
+					return strings.Join(parts, "\n\n")
+				}
+			}
+		}
+	}
+	trimmed := strings.TrimSpace(fallbackText)
+	if len(trimmed) >= 2 && trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"' {
+		var unquoted string
+		if json.Unmarshal([]byte(trimmed), &unquoted) == nil {
+			return strings.TrimSpace(unquoted)
+		}
+	}
+	return trimmed
+}
+
 // formatConnectorOutputWithAIL runs the app's live AILANG `format_results`
 // entrypoint (resolved from disk first for zero-restart hot-reload) to turn
 // raw MCP connector payloads into A2UI cards and summary markdown.
@@ -887,21 +931,37 @@ func (d *Daemon) formatConnectorOutputWithAIL(ctx context.Context, appSlug, tool
 		return worldappail.Response{}, false
 	}
 	items := extractConnectorItems(raw, fallbackText)
+	rawText := ""
 	if len(items) == 0 {
-		return worldappail.Response{}, false
+		rawText = extractConnectorText(raw, fallbackText)
+		if rawText == "" {
+			return worldappail.Response{}, false
+		}
+		if len(rawText) > 24*1024 {
+			rawText = rawText[:24*1024]
+		}
+	}
+	params := map[string]any{
+		"title": appSlug + " · " + toolName,
+		"tool":  toolName,
+	}
+	if len(items) > 0 {
+		params["items"] = items
+	}
+	if rawText != "" {
+		params["raw_text"] = rawText
 	}
 	fmtCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	resp, err := worldappail.RunInDirs(fmtCtx, bin, d.appAILSearchDirs(), worldappail.Request{
 		App:    appSlug,
 		Action: "format_results",
-		Params: map[string]any{
-			"title": appSlug + " · " + toolName,
-			"tool":  toolName,
-			"items": items,
-		},
+		Params: params,
 	})
 	if err != nil || !resp.OK || len(resp.A2UICards) == 0 {
+		return worldappail.Response{}, false
+	}
+	if n, ok := resp.Plan["items_shown"].(float64); ok && n == 0 && len(items) == 0 {
 		return worldappail.Response{}, false
 	}
 	return resp, true

@@ -3044,6 +3044,8 @@ a.ep-act-btn { text-decoration: none; display: inline-flex; align-items: center;
 .look-upgrade-btn:hover:not([disabled]) { border-color: var(--ctl); }
 .look-upgrade-btn.is-primary { background: #1d6f5c; border-color: #1d6f5c; color: #fff; }
 .look-upgrade-btn[disabled] { opacity: 0.55; cursor: default; }
+.look-upgrade-link { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; color: #165e4c; text-decoration: none; padding: 5px 8px; border-radius: 7px; background: rgba(29, 138, 108, 0.1); border: 1px solid rgba(29, 138, 108, 0.28); }
+.look-upgrade-link:hover { background: rgba(29, 138, 108, 0.16); }
 .look-upgrade-msg { font-size: 11.5px; color: var(--sub); line-height: 1.35; }
 .look-upgrade-msg.is-ok { color: #165e4c; }
 .look-upgrade-msg.is-err { color: #b42318; }

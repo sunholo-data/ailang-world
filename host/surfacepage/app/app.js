@@ -9010,10 +9010,13 @@
       sub.textContent = next && cur ? `${cur} → ${next}${st.latest_subject ? ' · ' + st.latest_subject.slice(0, 48) : ''}` : (st.latest_subject || 'Newer commit available');
       container.append(sub);
 
+      const inWorldApp = typeof navigator !== 'undefined' && /WorldApp\//.test(String(navigator.userAgent || ''));
       const isIP = ['127.0.0.1', '[::1]', '::1'].includes(location.hostname);
-      if (isIP) {
-        const link = mk('a', 'look-setup look-upgrade-link', 'Open on localhost to upgrade with Touch ID →');
-        link.href = 'http://localhost' + (location.port ? ':' + location.port : '') + location.pathname + (location.search || '') + (location.hash || '');
+      if (inWorldApp || isIP) {
+        const label = inWorldApp ? 'Upgrade in browser with Touch ID →' : 'Open on localhost to upgrade with Touch ID →';
+        const link = mk('a', 'look-upgrade-link', label);
+        const targetSearch = inWorldApp ? '?upgrade=1&world_open_browser=1' : '?upgrade=1';
+        link.href = 'http://localhost' + (location.port ? ':' + location.port : '') + '/surface' + targetSearch;
         container.append(link);
       } else {
         if (Number(st.active_episodes || 0) > 0 && !prep) {
@@ -10016,6 +10019,17 @@
     }
     $('stage').classList.remove('camera-loading');
     document.documentElement.dataset.ready = '1';
+    try {
+      const sp = new URLSearchParams(location.search || '');
+      const inWorldApp = typeof navigator !== 'undefined' && /WorldApp\//.test(String(navigator.userAgent || ''));
+      if (sp.get('upgrade') === '1' && !inWorldApp && !['127.0.0.1', '[::1]', '::1'].includes(location.hostname)) {
+        sp.delete('upgrade');
+        sp.delete('world_open_browser');
+        const nextSearch = sp.toString();
+        history.replaceState(null, '', location.pathname + (nextSearch ? '?' + nextSearch : '') + (location.hash || ''));
+        if ($('look').hidden) toggle('look');
+      }
+    } catch (_) {}
     if (bare) void setupWizard?.offerBanner();
     if (!(ok && !q?.brane && activity && focusActivity()) && !document.querySelector('dialog[open]') && !$('verb')?.contains(document.activeElement)) $('root').focus({ preventScroll: true });
   }

@@ -1,8 +1,8 @@
 module email/app
 
 import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getArray, getObject)
-import std/string (length as strLength, trim, toLower, contains, substring)
-import std/list (length as listLength, map, take)
+import std/string (length as strLength, trim, toLower, contains, startsWith, split, substring)
+import std/list (length as listLength, map, take, filter)
 import std/io (println)
 
 -- Email Archive (apps/email/app.ail) — Live-executed AILANG World App.
@@ -247,14 +247,55 @@ func formatEmailRow(r: Json) -> Json ! {} {
   ])
 }
 
+func nthStr(xs: [string], idx: int) -> string ! {} {
+  match xs {
+    [] => "",
+    h :: t => if idx <= 0 then h else nthStr(t, idx - 1)
+  }
+}
+
+-- Parse eparse box-drawing pipe rows ("│", U+2502):
+--   5-col email_search: score │ mode │ date │ sender │ subject
+--   4-col email_new:    date  │ box  │ sender │ subject
+func parseEparsePipeLine(line: string) -> Json ! {} {
+  let parts = map(\p. trim(p), split(line, "│"));
+  let k = listLength(parts);
+  if k >= 5 then
+    ja([
+      js(truncStr(nthStr(parts, 2), 32)),
+      js(truncStr(nthStr(parts, 3), 64)),
+      js(truncStr(nthStr(parts, 4), 120)),
+      js(truncStr("${nthStr(parts, 1)} (${nthStr(parts, 0)})", 64)),
+      js("")
+    ])
+  else
+    ja([
+      js(truncStr(nthStr(parts, 0), 32)),
+      js(truncStr(nthStr(parts, 2), 64)),
+      js(truncStr(nthStr(parts, 3), 120)),
+      js(truncStr(nthStr(parts, 1), 64)),
+      js("")
+    ])
+}
+
+func isEparseRowLine(line: string) -> bool ! {} {
+  let t = trim(line);
+  contains(t, "│") && listLength(split(t, "│")) >= 4 && !(startsWith(t, "─"))
+}
+
 func handleFormatResults(params: Json) -> Json ! {} {
   let title = strOr(params, "title", "Email Archive Results");
   let rawItems = arrOr(params, "items");
   let rawResults = if listLength(rawItems) > 0 then rawItems else arrOr(params, "results");
   let rawRows = if listLength(rawResults) > 0 then rawResults else arrOr(params, "messages");
   let rows = take(25, rawRows);
-  let n = listLength(rows);
-  let tableRows = map(\r. formatEmailRow(r), rows);
+  let rawText = strOr(params, "raw_text", "");
+  let pipeLines = if listLength(rows) == 0 && rawText != "" then
+      take(25, filter(\ln. isEparseRowLine(ln), split(rawText, "\n")))
+    else [];
+  let tableRows = if listLength(rows) > 0 then map(\r. formatEmailRow(r), rows)
+    else map(\ln. parseEparsePipeLine(ln), pipeLines);
+  let n = listLength(tableRows);
   let card = jo([
     kv("title", js(truncStr(title, 96))),
     kv("subtitle", js("${show(n)} matched messages")),
