@@ -58,15 +58,25 @@ type surfaceAppConnectorTool struct {
 // returned by GET /surface/apps/connectors.json. Never includes secret contents,
 // secret paths, headers, or command arguments.
 type surfaceAppConnectorEntry struct {
-	Name           string                    `json:"name"`
-	Installed      bool                      `json:"installed"`
-	Transport      string                    `json:"transport,omitempty"`
-	Tools          []surfaceAppConnectorTool `json:"tools"`
-	AllowedDomains []string                  `json:"allowed_domains,omitempty"`
-	SecretStatus   string                    `json:"secret_status,omitempty"`
-	Digest         string                    `json:"digest,omitempty"`
-	Error          string                    `json:"error,omitempty"`
-	SetupHint      string                    `json:"setup_hint,omitempty"`
+	Name            string                          `json:"name"`
+	Installed       bool                            `json:"installed"`
+	Ready           bool                            `json:"ready"`
+	ReadinessStatus string                          `json:"readiness_status,omitempty"`
+	Transport       string                          `json:"transport,omitempty"`
+	Tools           []surfaceAppConnectorTool       `json:"tools"`
+	AllowedDomains  []string                        `json:"allowed_domains,omitempty"`
+	SecretStatus    string                          `json:"secret_status,omitempty"`
+	SecretSource    string                          `json:"secret_source,omitempty"`
+	SecretSources   []connector.SecretSourceSummary `json:"secret_sources,omitempty"`
+	Issues          []connector.ReadinessIssue      `json:"issues,omitempty"`
+	VerifiedLive    bool                            `json:"verified_live"`
+	VerifiedAt      string                          `json:"verified_at,omitempty"`
+	LastStatus      string                          `json:"last_status,omitempty"`
+	LastError       string                          `json:"last_error,omitempty"`
+	LastErrorAt     string                          `json:"last_error_at,omitempty"`
+	Digest          string                          `json:"digest,omitempty"`
+	Error           string                          `json:"error,omitempty"`
+	SetupHint       string                          `json:"setup_hint,omitempty"`
 }
 
 type surfaceAppConnectorsResponse struct {
@@ -130,7 +140,7 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		Name:         "bigquery",
 		Transport:    connector.TransportStdio,
 		SecretStatus: secretStatusMissingSecret,
-		SetupHint:    "brew install mcp-toolbox\nmkdir -p ~/.ailang-world/connectors\nsed \"s|/Users/operator|$HOME|g\" apps/bigquery/bigquery.connector.json > ~/.ailang-world/connectors/bigquery.connector.json\nchmod 600 ~/.config/gcloud/application_default_credentials.json",
+		SetupHint:    "brew install mcp-toolbox\nailang-worldd connector setup bigquery\n# Detects your gcloud default project (queries are billed to it) and verifies mode-0600 ADC.\n# Verify live: ailang-worldd doctor --online",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "execute_sql", Mode: connector.ModeRead, Description: "Run read-only BigQuery SQL query (Google MCP Toolbox)"},
 			{Name: "get_dataset_info", Mode: connector.ModeRead, Description: "Inspect BigQuery dataset metadata"},
@@ -144,7 +154,7 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		Transport:      connector.TransportStdio,
 		SecretStatus:   secretStatusReady,
 		AllowedDomains: []string{"localhost", "127.0.0.1"},
-		SetupHint:      "mkdir -p ~/.ailang-world/connectors\npython3 -c 'import json,shutil; d=json.load(open(\"apps/browser/browser.connector.json\")); d[\"command\"]=[shutil.which(\"npx\") or \"/opt/homebrew/bin/npx\",\"-y\",\"@playwright/mcp@latest\",\"--headless\",\"--isolated\"]; open(\"'\"$HOME\"'/.ailang-world/connectors/browser.connector.json\",\"w\").write(json.dumps(d,indent=2)+\"\\n\")'",
+		SetupHint:      "ailang-worldd connector setup browser\n# Resolves npx and configures domain-allowlisted Playwright MCP.\n# Verify live: ailang-worldd doctor --online",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "browser_console_messages", Mode: connector.ModeRead, Description: "Read browser console messages"},
 			{Name: "browser_navigate", Mode: connector.ModeRead, Description: "Navigate confined browser to an allowlisted URL"},
@@ -156,7 +166,7 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		Name:         "docs",
 		Transport:    connector.TransportHTTP,
 		SecretStatus: secretStatusReady,
-		SetupHint:    "mkdir -p ~/.ailang-world/connectors\ncp apps/docs/docs.connector.json ~/.ailang-world/connectors/docs.connector.json && chmod 600 ~/.ailang-world/connectors/docs.connector.json",
+		SetupHint:    "ailang-worldd connector setup docs\n# No credentials required.\n# Verify live: ailang-worldd doctor --online",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "gemini_get_doc", Mode: connector.ModeRead, Description: "Retrieve full content of a documentation chunk by chunk_id"},
 			{Name: "gemini_search_docs", Mode: connector.ModeRead, Description: "Search official Google Gemini API & SDK documentation"},
@@ -166,7 +176,7 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		Name:         "email",
 		Transport:    connector.TransportStdio,
 		SecretStatus: secretStatusReady,
-		SetupHint:    "mkdir -p ~/.ailang-world/connectors\nsed \"s|/Users/operator|$HOME|g\" apps/email/email.connector.json > ~/.ailang-world/connectors/email.connector.json && chmod 600 ~/.ailang-world/connectors/email.connector.json",
+		SetupHint:    "ailang-worldd connector setup email\n# Resolves your local eparse_mcp_serve.sh path.\n# Verify live: ailang-worldd doctor --online",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "email_attachments", Mode: connector.ModeRead, Description: "List attachments and extracted text metadata for a message"},
 			{Name: "email_github", Mode: connector.ModeRead, Description: "Triage GitHub notification mail into needs-you, CI, and chatter"},
@@ -184,7 +194,7 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		Name:         "gcs",
 		Transport:    connector.TransportStdio,
 		SecretStatus: secretStatusMissingSecret,
-		SetupHint:    "mkdir -p ~/.ailang-world/connectors\npython3 -c 'import json,os,shutil; d=json.load(open(\"apps/gcs/gcs.connector.json\")); h=os.environ[\"HOME\"]; d[\"command\"]=[shutil.which(\"node\") or \"/opt/homebrew/bin/node\", d[\"command\"][1].replace(\"/Users/operator\",h), d[\"command\"][2]]; d[\"secrets\"][\"GOOGLE_APPLICATION_CREDENTIALS\"][\"path\"]=d[\"secrets\"][\"GOOGLE_APPLICATION_CREDENTIALS\"][\"path\"].replace(\"/Users/operator\",h); open(h+\"/.ailang-world/connectors/gcs.connector.json\",\"w\").write(json.dumps(d,indent=2)+\"\\n\")'\nchmod 600 ~/.config/gcloud/application_default_credentials.json ~/.ailang-world/connectors/gcs.connector.json",
+		SetupHint:    "ailang-worldd connector setup gcs\n# Resolves node + mcp_proxy_bundle.cjs and verifies mode-0600 ADC.\n# Verify live: ailang-worldd doctor --online",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "get_bucket_metadata", Mode: connector.ModeRead, Description: "Inspect metadata for one Cloud Storage bucket"},
 			{Name: "get_object_metadata", Mode: connector.ModeRead, Description: "Inspect metadata, size, and content type for one object"},
@@ -197,7 +207,7 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		Name:         "github",
 		Transport:    connector.TransportHTTP,
 		SecretStatus: secretStatusMissingSecret,
-		SetupHint:    "mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\nsed \"s|/Users/operator|$HOME|g\" apps/github/github.connector.json > ~/.ailang-world/connectors/github.connector.json\ngh auth token > ~/.ailang-world/secrets/github.token && chmod 600 ~/.ailang-world/secrets/github.token ~/.ailang-world/connectors/github.connector.json",
+		SetupHint:    "ailang-worldd connector setup github\n# Recommended: 1Password (op://) first when op CLI is installed, or mode-0600 file fallback (no shell history).\n# Verify live: ailang-worldd doctor --online",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "get_issue", Mode: connector.ModeRead, Description: "Fetch full details and comments for one GitHub issue"},
 			{Name: "get_pull_request", Mode: connector.ModeRead, Description: "Inspect metadata and status for one GitHub pull request"},
@@ -211,13 +221,13 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		Name:         "sentry",
 		Transport:    connector.TransportHTTP,
 		SecretStatus: secretStatusMissingSecret,
-		SetupHint:    "mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\nsed \"s|/Users/operator|$HOME|g\" apps/sentry/sentry.connector.json > ~/.ailang-world/connectors/sentry.connector.json\nprintf '%s\\n' '<SENTRY_TOKEN>' > ~/.ailang-world/secrets/sentry.token && chmod 600 ~/.ailang-world/secrets/sentry.token",
+		SetupHint:    "ailang-worldd connector setup sentry\n# Recommended: 1Password (op://) first when op CLI is installed, or mode-0600 file fallback (uses Authorization: Sentry-Bearer).\n# Verify live: ailang-worldd doctor --online",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "find_organizations", Mode: connector.ModeRead, Description: "List accessible Sentry organizations"},
 			{Name: "find_projects", Mode: connector.ModeRead, Description: "List accessible Sentry projects"},
 			{Name: "get_issue_details", Mode: connector.ModeRead, Description: "Fetch details and stack trace for a Sentry issue"},
-			{Name: "list_issues", Mode: connector.ModeRead, Description: "List Sentry issues matching project and query"},
-			{Name: "search_issues", Mode: connector.ModeRead, Description: "Search Sentry issues across projects"},
+			{Name: "search_issues", Mode: connector.ModeRead, Description: "Search Sentry issues across an organization or project"},
+			{Name: "whoami", Mode: connector.ModeRead, Description: "Verify authentication and identify the Sentry token owner"},
 		},
 	},
 }
@@ -231,66 +241,99 @@ func builtinSetupHintFor(name string) string {
 	return ""
 }
 
-// checkConnectorSecretsStatus inspects all declared file0600 secrets for
-// existence and exact 0600 regular-file mode WITHOUT opening or reading any
-// secret file contents.
-func checkConnectorSecretsStatus(cfg *connector.Config) string {
-	if cfg == nil || len(cfg.Secrets) == 0 {
-		return secretStatusReady
+func sentryToolNeedsOrg(toolName string) bool {
+	switch toolName {
+	case "search_issues", "find_projects", "get_issue_details":
+		return true
+	default:
+		return false
 	}
-	names := make([]string, 0, len(cfg.Secrets))
-	for k := range cfg.Secrets {
-		names = append(names, k)
-	}
-	sort.Strings(names)
+}
 
-	hasMissing := false
-	hasInvalidPerms := false
-	for _, k := range names {
-		spec := cfg.Secrets[k]
-		if spec.Provider == connector.SecretProviderOnePassword {
-			if err := connector.ValidateOnePasswordRef(spec.Ref); err != nil {
-				hasInvalidPerms = true
-				continue
-			}
-			if _, err := connector.ResolveOnePasswordBinary(); err != nil {
-				hasMissing = true
-			}
-			continue
+func stringArg(args map[string]any, key string) string {
+	if args == nil {
+		return ""
+	}
+	v, ok := args[key]
+	if !ok || v == nil {
+		return ""
+	}
+	s, ok := v.(string)
+	if !ok {
+		return ""
+	}
+	return s
+}
+
+var sentryMarkdownSlugRe = regexp.MustCompile("(?i)(?:\\*\\*)?(?:organization\\s+)?slug(?:\\*\\*)?\\s*[:=]\\s*`?([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})`?")
+
+// extractSentryOrgSlugs extracts deduplicated Sentry organization slugs from a
+// `find_organizations` MCP tool response (JSON arrays/objects inside
+// structuredContent or content[].text, or markdown text lines naming `Slug:`).
+func extractSentryOrgSlugs(rawResp string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[s] {
+			return
 		}
-		if (spec.Provider != connector.SecretProviderFile0600 && spec.Provider != connector.SecretProviderFile0600Path) || !filepath.IsAbs(spec.Path) {
-			hasInvalidPerms = true
-			continue
-		}
-		resolved, err := filepath.EvalSymlinks(spec.Path)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				hasMissing = true
-			} else {
-				hasInvalidPerms = true
+		seen[s] = true
+		out = append(out, s)
+	}
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case []any:
+			for _, item := range x {
+				walk(item)
 			}
-			continue
-		}
-		info, err := os.Lstat(resolved)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				hasMissing = true
-			} else {
-				hasInvalidPerms = true
+		case map[string]any:
+			if slug, ok := x["slug"].(string); ok {
+				add(slug)
 			}
-			continue
-		}
-		if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
-			hasInvalidPerms = true
+			if slug, ok := x["organizationSlug"].(string); ok {
+				add(slug)
+			}
+			for _, key := range []string{"structuredContent", "organizations", "items", "data", "results"} {
+				if sub, ok := x[key]; ok {
+					walk(sub)
+				}
+			}
+			if content, ok := x["content"].([]any); ok {
+				for _, block := range content {
+					bm, ok := block.(map[string]any)
+					if !ok {
+						continue
+					}
+					if txt, ok := bm["text"].(string); ok && strings.TrimSpace(txt) != "" {
+						var inner any
+						if json.Unmarshal([]byte(strings.TrimSpace(txt)), &inner) == nil {
+							walk(inner)
+						} else {
+							for _, m := range sentryMarkdownSlugRe.FindAllStringSubmatch(txt, -1) {
+								if len(m) >= 2 {
+									add(m[1])
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 	}
-	if hasMissing {
-		return secretStatusMissingSecret
+	var top any
+	if json.Unmarshal([]byte(strings.TrimSpace(rawResp)), &top) == nil {
+		walk(top)
 	}
-	if hasInvalidPerms {
-		return secretStatusInvalidPerms
+	if len(out) == 0 {
+		for _, m := range sentryMarkdownSlugRe.FindAllStringSubmatch(rawResp, -1) {
+			if len(m) >= 2 {
+				add(m[1])
+			}
+		}
 	}
-	return secretStatusReady
+	return out
 }
 
 func sortedConnectorTools(cfg *connector.Config) []surfaceAppConnectorTool {
@@ -338,7 +381,7 @@ func listConnectorJSONFiles(dir string) ([]string, error) {
 			continue
 		}
 		name := ent.Name()
-		if !strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".proposed.json") {
+		if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".proposed.json") {
 			continue
 		}
 		names = append(names, name)
@@ -393,12 +436,23 @@ func (d *Daemon) handleSurfaceAppConnectors(w http.ResponseWriter, r *http.Reque
 			}
 			continue
 		}
-		if _, exists := byName[cfg.Name]; exists {
+		rep, repErr := connector.EvaluateReadiness(cfg, connector.ReadinessOptions{ConnectorsDir: dir})
+		if repErr != nil {
+			byName[cfg.Name] = surfaceAppConnectorEntry{
+				Name:            cfg.Name,
+				Installed:       true,
+				Ready:           false,
+				ReadinessStatus: connector.ReadinessConfigError,
+				Transport:       cfg.Transport,
+				Tools:           sortedConnectorTools(cfg),
+				Digest:          cfg.Digest,
+				Error:           "readiness check error: " + sanitizeConnectorLoadError(repErr, full),
+				SetupHint:       builtinSetupHintFor(cfg.Name),
+			}
 			continue
 		}
-		status := checkConnectorSecretsStatus(cfg)
 		hint := ""
-		if status != secretStatusReady {
+		if !rep.Ready {
 			hint = builtinSetupHintFor(cfg.Name)
 		}
 		var allowedDomains []string
@@ -406,14 +460,24 @@ func (d *Daemon) handleSurfaceAppConnectors(w http.ResponseWriter, r *http.Reque
 			allowedDomains = append([]string(nil), cfg.AllowedDomains...)
 		}
 		byName[cfg.Name] = surfaceAppConnectorEntry{
-			Name:           cfg.Name,
-			Installed:      true,
-			Transport:      cfg.Transport,
-			Tools:          sortedConnectorTools(cfg),
-			AllowedDomains: allowedDomains,
-			SecretStatus:   status,
-			Digest:         cfg.Digest,
-			SetupHint:      hint,
+			Name:            cfg.Name,
+			Installed:       true,
+			Ready:           rep.Ready,
+			ReadinessStatus: rep.Status,
+			Transport:       cfg.Transport,
+			Tools:           sortedConnectorTools(cfg),
+			AllowedDomains:  allowedDomains,
+			SecretStatus:    rep.SecretStatus,
+			SecretSource:    rep.SecretSource,
+			SecretSources:   rep.SecretSources,
+			Issues:          rep.Issues,
+			VerifiedLive:    rep.VerifiedLive,
+			VerifiedAt:      rep.VerifiedAt,
+			LastStatus:      rep.LastStatus,
+			LastError:       rep.LastError,
+			LastErrorAt:     rep.LastErrorAt,
+			Digest:          cfg.Digest,
+			SetupHint:       hint,
 		}
 	}
 
@@ -428,13 +492,16 @@ func (d *Daemon) handleSurfaceAppConnectors(w http.ResponseWriter, r *http.Reque
 			domainsCopy = append([]string(nil), tpl.AllowedDomains...)
 		}
 		byName[tpl.Name] = surfaceAppConnectorEntry{
-			Name:           tpl.Name,
-			Installed:      false,
-			Transport:      tpl.Transport,
-			Tools:          toolsCopy,
-			AllowedDomains: domainsCopy,
-			SecretStatus:   tpl.SecretStatus,
-			SetupHint:      tpl.SetupHint,
+			Name:            tpl.Name,
+			Installed:       false,
+			Ready:           false,
+			ReadinessStatus: connector.ReadinessNotInstalled,
+			Transport:       tpl.Transport,
+			Tools:           toolsCopy,
+			AllowedDomains:  domainsCopy,
+			SecretStatus:    tpl.SecretStatus,
+			SecretSource:    "none",
+			SetupHint:       tpl.SetupHint,
 		}
 	}
 
@@ -600,8 +667,13 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if secretStatus := checkConnectorSecretsStatus(cfg); secretStatus != secretStatusReady {
-		writeApprovalRefusal(w, http.StatusPreconditionFailed, "SecretNotReady", fmt.Sprintf("connector %q credentials are not ready (%s)", connName, secretStatus))
+	readiness, repErr := connector.EvaluateReadiness(cfg, connector.ReadinessOptions{ConnectorsDir: d.cfg.ConnectorsDir})
+	if repErr != nil {
+		writeApprovalRefusal(w, http.StatusPreconditionFailed, "NotSetUp", fmt.Sprintf("connector %q readiness check failed: %s", connName, sanitizeConnectorLoadError(repErr, "")))
+		return
+	}
+	if !readiness.Ready {
+		writeApprovalRefusal(w, http.StatusPreconditionFailed, "NotSetUp", readiness.NotReadyError().Error())
 		return
 	}
 
@@ -699,6 +771,10 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 		if wantScreenshot {
 			budget++
 		}
+		needsSentryOrg := cfg.Name == "sentry" && sentryToolNeedsOrg(toolName) && strings.TrimSpace(stringArg(args, "organizationSlug")) == ""
+		if needsSentryOrg {
+			budget++
+		}
 		var gw *connector.Gateway
 		gw, callErr = connector.NewGateway([]*connector.Config{cfg}, []connector.Grant{
 			{Scope: fmt.Sprintf("connector:%s:read", cfg.Name), Budget: budget},
@@ -711,17 +787,34 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 			if navURL != "" {
 				_, callErr = gw.Call(callCtx, epCtx, cfg.Name, "browser_navigate", map[string]any{"url": navURL})
 			}
-			if callErr == nil {
-				callArgs := args
-				if navURL != "" || wantScreenshot {
-					callArgs = make(map[string]any, len(args))
-					for k, v := range args {
-						if k == "url" || k == "include_screenshot" {
-							continue
-						}
-						callArgs[k] = v
-					}
+			callArgs := make(map[string]any, len(args))
+			for k, v := range args {
+				if (navURL != "" && k == "url") || (wantScreenshot && k == "include_screenshot") {
+					continue
 				}
+				callArgs[k] = v
+			}
+			if callErr == nil && needsSentryOrg {
+				if orgSpec, ok := cfg.Tools["find_organizations"]; ok && orgSpec.Mode == connector.ModeRead {
+					orgRec, orgErr := gw.Call(callCtx, epCtx, cfg.Name, "find_organizations", map[string]any{})
+					if orgErr != nil {
+						callErr = fmt.Errorf("resolve Sentry organization via find_organizations: %w", orgErr)
+					} else if orgRec != nil {
+						slugs := extractSentryOrgSlugs(orgRec.Response)
+						switch len(slugs) {
+						case 1:
+							callArgs["organizationSlug"] = slugs[0]
+						case 0:
+							callErr = errors.New("Sentry organizationSlug is required: find_organizations returned no organizations; enter an organization slug or check token org:read scope")
+						default:
+							callErr = fmt.Errorf("Sentry organizationSlug is required because your token can access multiple organizations (%s); enter one in Organization slug", strings.Join(slugs, ", "))
+						}
+					}
+				} else {
+					callErr = errors.New("Sentry organizationSlug is required (enter an organization slug or allowlist read-only find_organizations)")
+				}
+			}
+			if callErr == nil {
 				callRec, callErr = gw.Call(callCtx, epCtx, cfg.Name, toolName, callArgs)
 			}
 			if callErr == nil && wantScreenshot && callRec != nil {
@@ -862,7 +955,11 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 			MimeType:    detectArtifactMimeType("output.json"),
 			DownloadURL: appRunBlobURL(cfg.Name, runID, "output.json", true),
 		})
-		rec.PreviewJSON = boundedUTF8Preview(outBytes, maxAppRunPreviewBytes)
+		previewBytes := outBytes
+		if cfg.Name == "browser" {
+			previewBytes = withoutMCPImageData(outBytes)
+		}
+		rec.PreviewJSON = boundedUTF8Preview(previewBytes, maxAppRunPreviewBytes)
 		runRef = formatAppRunRef(cfg.Name, runID, "output.json")
 
 		if cfg.Name == "browser" {
@@ -915,6 +1012,20 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 	if writeErr != nil {
 		d.approvalInternal(w, r, writeErr)
 		return
+	}
+
+	// Persist non-secret live verification / failure status for this config digest.
+	if d.cfg.ConnectorsDir != "" {
+		_ = connector.RecordLiveVerification(
+			d.cfg.ConnectorsDir,
+			cfg.Name,
+			cfg.Digest,
+			rec.Status == "ok",
+			rec.Status,
+			rec.Error,
+			"live-call",
+			time.Unix(nowUnix, 0).UTC(),
+		)
 	}
 
 	reply := surfaceAppConnectorCallReply{
@@ -981,12 +1092,6 @@ func mergeBrowserSnapshotAndScreenshot(navURL, snapResp, shotResp string, shotEr
 	if navURL != "" {
 		out["url"] = navURL
 	}
-	if snapObj != nil {
-		out["snapshot"] = snapObj
-	}
-	if shotObj != nil {
-		out["screenshot"] = shotObj
-	}
 	if shotErr != nil {
 		out["screenshot_error"] = strings.TrimSpace(shotErr.Error())
 	}
@@ -995,6 +1100,32 @@ func mergeBrowserSnapshotAndScreenshot(navURL, snapResp, shotResp string, shotEr
 		return snapResp
 	}
 	return string(b)
+}
+
+// withoutMCPImageData drops image blocks, so a bounded preview keeps the page text
+// instead of being filled by one screenshot. The image is saved as its own output.
+func withoutMCPImageData(raw []byte) []byte {
+	var doc map[string]any
+	if json.Unmarshal(raw, &doc) != nil {
+		return raw
+	}
+	blocks, ok := doc["content"].([]any)
+	if !ok {
+		return raw
+	}
+	kept := []any{}
+	for _, b := range blocks {
+		if bm, ok := b.(map[string]any); ok && bm["type"] == "image" {
+			continue
+		}
+		kept = append(kept, b)
+	}
+	doc["content"] = kept
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 func extractFirstMCPImageBytes(raw string) ([]byte, string, bool) {

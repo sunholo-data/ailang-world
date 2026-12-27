@@ -181,8 +181,14 @@ func TestRunSentryAppLiveAILANG(t *testing.T) {
 	if !tp.OK {
 		t.Fatalf("expected valid triage_plan OK, got error: %s", tp.Error)
 	}
-	if tp.Chain == nil || tp.Chain.NextApp != "sentry/list_issues" || tp.Chain.Mode != "read" {
-		t.Fatalf("expected chain to sentry/list_issues (read), got %+v", tp.Chain)
+	if tp.Chain == nil || tp.Chain.NextApp != "sentry/search_issues" || tp.Chain.Mode != "read" {
+		t.Fatalf("expected chain to sentry/search_issues (read), got %+v", tp.Chain)
+	}
+	if got := tp.Plan["organizationSlug"]; got != "sunholo" {
+		t.Fatalf("organizationSlug = %v, want sunholo", got)
+	}
+	if got := tp.Plan["projectSlugOrId"]; got != "ailang-world-api" {
+		t.Fatalf("projectSlugOrId = %v, want ailang-world-api", got)
 	}
 	if got := tp.Plan["limit"]; got != float64(50) {
 		t.Fatalf("limit = %v, want 50 (clamped)", got)
@@ -194,8 +200,21 @@ func TestRunSentryAppLiveAILANG(t *testing.T) {
 		t.Fatalf("expected Sentry Triage Plan A2UI card, got %+v", tp.A2UICards)
 	}
 
+	// Regression: list_issues is not in mcp.sentry.dev's tool list and must be refused.
+	badTool, err := Run(ctx, bin, appsDir, Request{
+		App:    "sentry",
+		Action: "triage_plan",
+		Params: map[string]any{"tool": "list_issues", "project": "ailang-world"},
+	})
+	if err != nil {
+		t.Fatalf("sentry list_issues run error: %v", err)
+	}
+	if badTool.OK || !strings.Contains(badTool.Error, "disallowed Sentry tool") {
+		t.Fatalf("expected disallowed Sentry tool refusal for list_issues, got %+v", badTool)
+	}
+
 	// 3. Invalid slugs and levels refused
-	badSlugs := []string{"", "../escape", "org/proj", "-leading", "bad?query=1"}
+	badSlugs := []string{"../escape", "org/proj", "-leading", "bad?query=1"}
 	for _, slug := range badSlugs {
 		resp, err := Run(ctx, bin, appsDir, Request{
 			App:    "sentry",

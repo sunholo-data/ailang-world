@@ -13,7 +13,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,8 +25,8 @@ import (
 
 const (
 	// ConnectorAllowDomainPayloadSchema names the canonical Passkey-signed
-	// payload authorizing adding one domain pattern to a connector's
-	// allowed_domains allowlist.
+	// payload authorizing the exact entries added to a connector's
+	// allowed_domains.
 	ConnectorAllowDomainPayloadSchema = "world/connector-allow-domain/v1"
 
 	maxAllowDomainPostBytes       = 32 * 1024
@@ -36,17 +35,17 @@ const (
 )
 
 type connectorAllowDomainPayload struct {
-	Schema       string `json:"schema"`
-	Connector    string `json:"connector"`
-	Domain       string `json:"domain"`
-	ConfigSHA256 string `json:"config_sha256"`
-	CreatedAt    int64  `json:"created_at"`
-	ExpiresAt    int64  `json:"expires_at"`
+	Schema       string   `json:"schema"`
+	Connector    string   `json:"connector"`
+	Domains      []string `json:"domains"`
+	ConfigSHA256 string   `json:"config_sha256"`
+	CreatedAt    int64    `json:"created_at"`
+	ExpiresAt    int64    `json:"expires_at"`
 }
 
 type preparedAllowDomain struct {
 	Connector    string
-	Domain       string
+	Domains      []string
 	ConfigPath   string
 	ConfigSHA256 string
 	Payload      []byte
@@ -104,26 +103,8 @@ func (s *allowDomainChallengeStore) take(now int64, challengeHex string) (prepar
 	return p, true
 }
 
-var (
-	allowDomainStoresMu   sync.Mutex
-	allowDomainStoresByDB = map[string]*allowDomainChallengeStore{}
-	allowDomainConfigWrMu sync.Mutex
-)
-
-func (d *Daemon) allowDomainChallenges() *allowDomainChallengeStore {
-	key := d.cfg.DBPath
-	if key == "" {
-		key = d.credentialsPath
-	}
-	allowDomainStoresMu.Lock()
-	defer allowDomainStoresMu.Unlock()
-	st, ok := allowDomainStoresByDB[key]
-	if !ok {
-		st = &allowDomainChallengeStore{}
-		allowDomainStoresByDB[key] = st
-	}
-	return st
-}
+// allowDomainConfigWrMu serialises edits of connector files.
+var allowDomainConfigWrMu sync.Mutex
 
 type surfaceConnectorAllowDomainBody struct {
 	V         int             `json:"v"`
@@ -133,38 +114,6 @@ type surfaceConnectorAllowDomainBody struct {
 	Wildcard  bool            `json:"wildcard,omitempty"`
 	Challenge string          `json:"challenge,omitempty"`
 	WebAuthn  json.RawMessage `json:"webauthn,omitempty"`
-}
-
-// normalizeAllowDomainPattern normalizes a host or *.domain pattern for
-// allowed_domains, optionally promoting a hostname (e.g. "www.sunholo.com")
-// to a subdomain wildcard ("*.sunholo.com"), and validates the result through
-// connector.ValidateAllowedDomainPattern.
-func normalizeAllowDomainPattern(raw string, wildcard bool) (string, error) {
-	pat := strings.ToLower(strings.TrimSpace(raw))
-	if pat == "" {
-		return "", errors.New("domain must not be empty")
-	}
-	if wildcard && !strings.HasPrefix(pat, "*.") {
-		if err := connector.ValidateAllowedDomainPattern(pat); err != nil {
-			return "", err
-		}
-		if _, err := netip.ParseAddr(pat); err == nil {
-			return "", errors.New("wildcard subdomain pattern cannot target an IP address")
-		}
-		labels := strings.Split(pat, ".")
-		switch {
-		case len(labels) < 2:
-			return "", fmt.Errorf("wildcard subdomain pattern requires at least two DNS labels (got %q)", pat)
-		case len(labels) == 2:
-			pat = "*." + pat
-		default:
-			pat = "*." + strings.Join(labels[1:], ".")
-		}
-	}
-	if err := connector.ValidateAllowedDomainPattern(pat); err != nil {
-		return "", err
-	}
-	return pat, nil
 }
 
 func containsAllowedDomain(domains []string, candidate string) bool {
@@ -218,8 +167,7 @@ func (d *Daemon) activePasskeyGroups(ctx context.Context) ([]surfaceAllowancePas
 // handleSurfaceAppConnectorAllowDomain serves POST /surface/apps/connectors/allow-domain
 // behind approvalRoute. It implements a Passkey-gated two-step ceremony:
 //   - action="prepare": validates the candidate domain (with optional wildcard
-//     subdomain promotion) against connector.ValidateAllowedDomainPattern and
-//     returns a single-use WebAuthn challenge + enrolled passkey descriptors.
+//     subdomains) with connector.AllowDomainPatterns and returns the exact entries, a single-use WebAuthn challenge + enrolled passkey descriptors.
 //   - action="confirm": verifies the WebAuthn assertion via authority.JudgeAssertion,
 //     atomically updates allowed_domains in the connector's JSON file (mode 0600)
 //     while preserving all other fields, and triggers a zero-restart reload of
@@ -313,13 +261,19 @@ func (d *Daemon) handleSurfaceConnectorAllowDomainPrepare(w http.ResponseWriter,
 		return
 	}
 
-	pattern, err := normalizeAllowDomainPattern(body.Domain, body.Wildcard)
+	patterns, err := connector.AllowDomainPatterns(body.Domain, body.Wildcard)
 	if err != nil {
 		writeApprovalRefusal(w, http.StatusBadRequest, "InvalidDomain", "invalid domain: "+err.Error())
 		return
 	}
-	if containsAllowedDomain(cfg.AllowedDomains, pattern) {
-		writeApprovalRefusal(w, http.StatusConflict, "AlreadyAllowed", fmt.Sprintf("domain %q is already in %s allowed_domains", pattern, connName))
+	var domains []string
+	for _, p := range patterns {
+		if !containsAllowedDomain(cfg.AllowedDomains, p) {
+			domains = append(domains, p)
+		}
+	}
+	if len(domains) == 0 {
+		writeApprovalRefusal(w, http.StatusConflict, "AlreadyAllowed", fmt.Sprintf("%s is already allowed for %s", strings.Join(patterns, ", "), connName))
 		return
 	}
 
@@ -340,7 +294,7 @@ func (d *Daemon) handleSurfaceConnectorAllowDomainPrepare(w http.ResponseWriter,
 	payloadObj := connectorAllowDomainPayload{
 		Schema:       ConnectorAllowDomainPayloadSchema,
 		Connector:    cfg.Name,
-		Domain:       pattern,
+		Domains:      domains,
 		ConfigSHA256: cfg.Digest,
 		CreatedAt:    now,
 		ExpiresAt:    expiresAt,
@@ -359,7 +313,7 @@ func (d *Daemon) handleSurfaceConnectorAllowDomainPrepare(w http.ResponseWriter,
 
 	prep := preparedAllowDomain{
 		Connector:    cfg.Name,
-		Domain:       pattern,
+		Domains:      domains,
 		ConfigPath:   cfgPath,
 		ConfigSHA256: cfg.Digest,
 		Payload:      payloadBytes,
@@ -368,12 +322,12 @@ func (d *Daemon) handleSurfaceConnectorAllowDomainPrepare(w http.ResponseWriter,
 		CreatedAt:    now,
 		ExpiresAt:    expiresAt,
 	}
-	d.allowDomainChallenges().put(now, prep)
+	d.allowDomainPrepared.put(now, prep)
 
 	writeApprovalJSON(w, http.StatusOK, map[string]any{
 		"v":               1,
 		"connector":       prep.Connector,
-		"domain":          prep.Domain,
+		"domains":         prep.Domains,
 		"config_sha256":   prep.ConfigSHA256,
 		"digest":          prep.DigestHex,
 		"challenge":       prep.ChallengeHex,
@@ -390,7 +344,7 @@ func (d *Daemon) handleSurfaceConnectorAllowDomainConfirm(w http.ResponseWriter,
 		return
 	}
 	now := d.approveNow()
-	prep, ok := d.allowDomainChallenges().take(now, body.Challenge)
+	prep, ok := d.allowDomainPrepared.take(now, body.Challenge)
 	if !ok {
 		writeApprovalRefusal(w, http.StatusConflict, "Conflict", "prepared allow-domain challenge expired or unknown; try again")
 		return
@@ -425,7 +379,7 @@ func (d *Daemon) handleSurfaceConnectorAllowDomainConfirm(w http.ResponseWriter,
 		return
 	}
 
-	updatedCfg, err := appendConnectorAllowedDomainAtomic(prep.ConfigPath, prep.ConfigSHA256, prep.Domain)
+	updatedCfg, err := appendConnectorAllowedDomainAtomic(prep.ConfigPath, prep.ConfigSHA256, prep.Domains)
 	if err != nil {
 		if errors.Is(err, errConnectorConfigChanged) {
 			writeApprovalRefusal(w, http.StatusConflict, "ConfigChanged", "connector config changed before confirmation; retry allow-domain")
@@ -444,7 +398,7 @@ func (d *Daemon) handleSurfaceConnectorAllowDomainConfirm(w http.ResponseWriter,
 		"v":               1,
 		"ok":              true,
 		"connector":       updatedCfg.Name,
-		"domain":          prep.Domain,
+		"domains":         prep.Domains,
 		"allowed_domains": append([]string(nil), updatedCfg.AllowedDomains...),
 		"digest":          updatedCfg.Digest,
 		"approved_by":     signed.ApprovedBy(),
@@ -453,7 +407,7 @@ func (d *Daemon) handleSurfaceConnectorAllowDomainConfirm(w http.ResponseWriter,
 
 var errConnectorConfigChanged = errors.New("connector config digest changed")
 
-func appendConnectorAllowedDomainAtomic(cfgPath, expectedDigest, pattern string) (*connector.Config, error) {
+func appendConnectorAllowedDomainAtomic(cfgPath, expectedDigest string, patterns []string) (*connector.Config, error) {
 	allowDomainConfigWrMu.Lock()
 	defer allowDomainConfigWrMu.Unlock()
 
@@ -474,8 +428,10 @@ func appendConnectorAllowedDomainAtomic(cfgPath, expectedDigest, pattern string)
 		return nil, fmt.Errorf("decode connector JSON: %w", err)
 	}
 	nextDomains := append([]string(nil), curCfg.AllowedDomains...)
-	if !containsAllowedDomain(nextDomains, pattern) {
-		nextDomains = append(nextDomains, pattern)
+	for _, p := range patterns {
+		if !containsAllowedDomain(nextDomains, p) {
+			nextDomains = append(nextDomains, p)
+		}
 	}
 	doc["allowed_domains"] = nextDomains
 

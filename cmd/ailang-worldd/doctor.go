@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/connector"
 	"github.com/sunholo-data/ailang-world/host/daemon"
 	"github.com/sunholo-data/ailang-world/host/execcheck"
 	"github.com/sunholo-data/ailang-world/host/pinfetch"
@@ -43,7 +44,8 @@ import (
 const doctorHelp = `usage: ailang-worldd [--addr <url>] doctor [--db <path>] [--workspace-root <dir>]
            [--session <file>] [--host <claude|codex|pi>] [--hosts-dir <dir>]
            [--profile <exec profile json>] [--json] [--quick] [--credentials-db <path>]
-           [--interpreter-dir <dir>] [--tools-dir <dir>] [--examples-dir <dir>] [--skills-dir <dir>] [--online]
+           [--interpreter-dir <dir>] [--tools-dir <dir>] [--examples-dir <dir>] [--skills-dir <dir>]
+           [--connectors-dir <dir>] [--online]
 
 Checks this machine for everything World needs, read-only, and prints one
 line per check: ✓ fine, ! worth knowing (with a fix), ✗ broken (with a fix).
@@ -67,7 +69,11 @@ line per check: ✓ fine, ! worth knowing (with a fix), ✗ broken (with a fix).
   examples     the examples corpus examples-search reads
   workspace    the workspace root; each child a git worktree with a valid
                episode name
-  --online     the release .sha256 of both pins is reachable and matches
+  connectors   every installed connector in --connectors-dir checked for empty
+               or placeholder values, permissions, secret source and live
+               verification status (read-only; never invokes 1Password offline)
+  --online     the release .sha256 of both pins is reachable and matches, and
+               every ready connector's tools/list matches declared tools & args
 
 Defaults: --db ~/.ailang/world/world.db, --workspace-root ~/.ailang/world-ws,
 the pin directories of 'setup', --examples-dir ~/.ailang/examples.
@@ -162,6 +168,7 @@ func runDoctor(addr string, args []string, stdout, stderr io.Writer) int {
 	toolsDir := fs.String("tools-dir", def.toolsDir, "tool pin parent directory")
 	skillsDir := fs.String("skills-dir", "", "operator knowledge skills corpus (opt-in)")
 	examplesDir := fs.String("examples-dir", "", "examples corpus (default ~/.ailang/examples)")
+	connectorsDir := fs.String("connectors-dir", defaultConnectorsDir(), "host-side MCP connector configs directory")
 	session := fs.String("session", "", "session token file (0600)")
 	host := fs.String("host", "", "claude, codex or pi")
 	hostsDir := fs.String("hosts-dir", defaultHostsDir(), "launch settings directory")
@@ -219,6 +226,7 @@ func runDoctor(addr string, args []string, stdout, stderr io.Writer) int {
 		doctorExamples(r, resolveExamplesDefault(*examplesDir, os.UserHomeDir))
 		doctorSkills(r, *skillsDir, *wsRoot)
 		doctorWorkspace(r, *wsRoot, *db)
+		doctorConnectors(r, *connectorsDir, *online)
 		if *online {
 			doctorOnline(r, roles)
 		}
@@ -644,6 +652,93 @@ func doctorOnline(r *doctorReport, roles []pinRole) {
 				role.name, pin.Release, sum, pin.TarballSHA256), "do not install; report it")
 		default:
 			r.add(markOK, "online", fmt.Sprintf("%s AILANG %s: release .sha256 reachable and matches the pin", role.name, pin.Release), "")
+		}
+	}
+}
+
+// doctorConnectorHTTPTransport is an internal test seam for doctor --online
+// live connector tool-contract probing without real network access.
+var doctorConnectorHTTPTransport http.RoundTripper
+
+// doctorConnectors runs the shared readiness check on every installed
+// connector config in dir (strictly read-only; never creates files and never
+// invokes 1Password offline). When online is true, it also probes `tools/list`
+// on each ready stdio/HTTP connector and compares declared tools and sent args.
+func doctorConnectors(r *doctorReport, dir string, online bool) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			r.add(markOK, "connectors", fmt.Sprintf("no connectors installed in %s", dir), "")
+			return
+		}
+		r.add(markFail, "connectors", fmt.Sprintf("read %s: %v", dir, err), "check directory permissions")
+		return
+	}
+	var files []string
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".proposed.json") {
+			continue
+		}
+		files = append(files, name)
+	}
+	sort.Strings(files)
+	if len(files) == 0 {
+		r.add(markOK, "connectors", fmt.Sprintf("no connectors installed in %s", dir), "")
+		return
+	}
+
+	ctx, cancel := budgetContext(time.Minute)
+	defer cancel()
+
+	for _, name := range files {
+		full := filepath.Join(dir, name)
+		cfg, loadErr := connector.LoadConfig(full, "")
+		if loadErr != nil {
+			r.add(markFail, "connectors", fmt.Sprintf("%s: invalid config: %v", name, loadErr), "fix or re-run: ailang-worldd connector setup <name>")
+			continue
+		}
+		rep, repErr := connector.EvaluateReadiness(cfg, connector.ReadinessOptions{ConnectorsDir: dir})
+		if repErr != nil {
+			r.add(markFail, "connectors", fmt.Sprintf("%s: readiness check error: %v", cfg.Name, repErr), "")
+			continue
+		}
+		if !rep.Ready {
+			r.add(markFail, "connectors", fmt.Sprintf("%s (source=%s): %v", cfg.Name, rep.SecretSource, rep.NotReadyError()),
+				fmt.Sprintf("ailang-worldd connector setup %s", cfg.Name))
+			continue
+		}
+		verifyLabel := "not yet verified live"
+		if rep.VerifiedLive {
+			verifyLabel = "verified live " + rep.VerifiedAt
+		}
+		r.add(markOK, "connectors", fmt.Sprintf("%s: ready (transport=%s, source=%s, %s)", cfg.Name, cfg.Transport, rep.SecretSource, verifyLabel), "")
+
+		if online && (cfg.Transport == connector.TransportHTTP || cfg.Transport == connector.TransportStdio) {
+			contractRep, cerr := connector.CheckLiveToolContract(ctx, cfg, connector.ReadinessOptions{ConnectorsDir: dir}, doctorConnectorHTTPTransport)
+			if cerr != nil {
+				r.add(markFail, "connector-online", fmt.Sprintf("%s: contract check error: %v", cfg.Name, cerr), "")
+				continue
+			}
+			switch contractRep.Status {
+			case connector.ContractStatusOK:
+				r.add(markOK, "connector-online", fmt.Sprintf("%s: live tools/list matches %d declared tool(s) and sent arguments", cfg.Name, len(cfg.Tools)), "")
+			case connector.ContractStatusUnreachable:
+				r.add(markFail, "connector-online", fmt.Sprintf("%s: %s", cfg.Name, contractRep.Summary()), "check network connectivity and connector URL or command")
+			case connector.ContractStatusUnauthenticated:
+				r.add(markFail, "connector-online", fmt.Sprintf("%s: %s", cfg.Name, contractRep.Summary()), fmt.Sprintf("ailang-worldd connector setup %s", cfg.Name))
+			case connector.ContractStatusMismatch:
+				r.add(markFail, "connector-online", fmt.Sprintf("%s: %s", cfg.Name, contractRep.Summary()), "update the connector config or app request builder to match upstream tools/list")
+			default:
+				r.add(markWarn, "connector-online", fmt.Sprintf("%s: %s", cfg.Name, contractRep.Summary()), "")
+			}
 		}
 	}
 }

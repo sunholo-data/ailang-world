@@ -478,6 +478,7 @@ type Daemon struct {
 	schedulerDone           chan struct{}
 	appsDir                 string // row 274 M1: GET /surface/apps.json
 	connectors              *daemonConnectors
+	allowDomainPrepared     allowDomainChallengeStore
 
 	// resolver maps an inbound Authorization: Bearer session credential to a
 	// binding (w-session-authority D5/D6). New wires it to authority.New over

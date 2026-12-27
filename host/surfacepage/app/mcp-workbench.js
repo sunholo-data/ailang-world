@@ -25,22 +25,20 @@
       busyRunLabel: 'Running…',
       fallbackHint:
         'brew install mcp-toolbox\n' +
-        'mkdir -p ~/.ailang-world/connectors\n' +
-        'sed "s|/Users/operator|$HOME|g" apps/bigquery/bigquery.connector.json > ~/.ailang-world/connectors/bigquery.connector.json\n' +
-        'chmod 600 ~/.config/gcloud/application_default_credentials.json',
+        'ailang-worldd connector setup bigquery\n' +
+        '# Detects your gcloud default project (billed for queries) and verifies mode-0600 ADC.',
     }),
     sentry: Object.freeze({
       slug: 'sentry',
       title: 'Sentry',
       subtitle: 'Issue triage · AILANG-validated · blind credentials',
       ailAction: 'triage_plan',
-      defaultTool: 'list_issues',
+      defaultTool: 'search_issues',
       runLabel: 'Fetch issues',
       busyRunLabel: 'Fetching…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\n' +
-        'sed "s|/Users/operator|$HOME|g" apps/sentry/sentry.connector.json > ~/.ailang-world/connectors/sentry.connector.json\n' +
-        "printf '%s\\n' '<SENTRY_TOKEN>' > ~/.ailang-world/secrets/sentry.token && chmod 600 ~/.ailang-world/secrets/sentry.token",
+        'ailang-worldd connector setup sentry\n' +
+        '# Uses 1Password (op://) first when op CLI is installed, or a mode-0600 file fallback (Sentry-Bearer).',
     }),
     browser: Object.freeze({
       slug: 'browser',
@@ -51,8 +49,7 @@
       runLabel: 'Open',
       busyRunLabel: 'Browsing…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors\n' +
-        'cp apps/browser/browser.connector.json ~/.ailang-world/connectors/browser.connector.json',
+        'ailang-worldd connector setup browser',
     }),
     email: Object.freeze({
       slug: 'email',
@@ -63,8 +60,7 @@
       runLabel: 'Search mail',
       busyRunLabel: 'Searching…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors\n' +
-        'sed "s|/Users/operator|$HOME|g" apps/email/email.connector.json > ~/.ailang-world/connectors/email.connector.json && chmod 600 ~/.ailang-world/connectors/email.connector.json',
+        'ailang-worldd connector setup email',
     }),
     gcs: Object.freeze({
       slug: 'gcs',
@@ -75,8 +71,7 @@
       runLabel: 'Browse GCS',
       busyRunLabel: 'Fetching…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors\n' +
-        'sed "s|/Users/operator|$HOME|g" apps/gcs/gcs.connector.json > ~/.ailang-world/connectors/gcs.connector.json && chmod 600 ~/.ailang-world/connectors/gcs.connector.json',
+        'ailang-worldd connector setup gcs',
     }),
     docs: Object.freeze({
       slug: 'docs',
@@ -87,8 +82,7 @@
       runLabel: 'Search docs',
       busyRunLabel: 'Searching…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors\n' +
-        'cp apps/docs/docs.connector.json ~/.ailang-world/connectors/docs.connector.json && chmod 600 ~/.ailang-world/connectors/docs.connector.json',
+        'ailang-worldd connector setup docs',
     }),
     github: Object.freeze({
       slug: 'github',
@@ -99,19 +93,13 @@
       runLabel: 'Fetch GitHub',
       busyRunLabel: 'Fetching…',
       fallbackHint:
-        'mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets\n' +
-        'sed "s|/Users/operator|$HOME|g" apps/github/github.connector.json > ~/.ailang-world/connectors/github.connector.json\n' +
-        'gh auth token > ~/.ailang-world/secrets/github.token && chmod 600 ~/.ailang-world/secrets/github.token',
+        'ailang-worldd connector setup github\n' +
+        '# Uses 1Password (op://) first when op CLI is installed, or a mode-0600 file fallback.',
     }),
   });
 
   const BQ_LIMIT_OPTIONS = Object.freeze([50, 100, 500]);
   const SENTRY_LEVEL_OPTIONS = Object.freeze(['error', 'fatal', 'warning', 'all']);
-  const BROWSER_ACTION_OPTIONS = Object.freeze([
-    Object.freeze({ value: 'browser_snapshot', label: 'Snapshot' }),
-    Object.freeze({ value: 'browser_take_screenshot', label: 'Screenshot' }),
-    Object.freeze({ value: 'browser_console_messages', label: 'Console' }),
-  ]);
   const EMAIL_TOOL_OPTIONS = Object.freeze([
     Object.freeze({ value: 'email_search', label: 'Semantic + keyword search' }),
     Object.freeze({ value: 'email_query', label: 'Header filter query' }),
@@ -167,20 +155,6 @@
     return 'https://' + s;
   }
 
-  function computeWildcardSubdomainPattern(rawHost) {
-    const h = String(rawHost || '').trim().toLowerCase();
-    if (!h) return '';
-    if (h.startsWith('*.')) {
-      const rest = h.slice(2);
-      return rest.includes('.') ? h : '';
-    }
-    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':')) return '';
-    const labels = h.split('.').filter(Boolean);
-    if (labels.length < 2) return '';
-    if (labels.length === 2) return '*.' + h;
-    return '*.' + labels.slice(1).join('.');
-  }
-
   function extractBlockedBrowserHost(callData, fallbackUrl) {
     if (callData && typeof callData === 'object') {
       const direct = String(callData.blocked_host || '').trim().toLowerCase();
@@ -229,7 +203,7 @@
         ready: false,
         tone: 'setup',
         label: 'Setup required',
-        detail: 'Connector config is not installed in ~/.ailang-world/connectors/ yet.',
+        detail: 'Connector config is not installed yet. Run ailang-worldd connector setup (uses 1Password op:// first when installed).',
       };
     }
     if (entry.error) {
@@ -240,12 +214,38 @@
         detail: String(entry.error),
       };
     }
+    const issues = Array.isArray(entry.issues) ? entry.issues : [];
+    const issueSummary = issues.map((it) => (it && it.message) ? it.message : (it && it.field ? `${it.field} (${it.kind || 'invalid'})` : '')).filter(Boolean).join('; ');
+    if (entry.ready === false || entry.readiness_status === 'not_set_up' || issues.length > 0) {
+      if (entry.secret_status === 'op_not_installed') {
+        return {
+          ready: false,
+          tone: 'setup',
+          label: 'Not set up',
+          detail: issueSummary || '1Password CLI (op) is not installed; install op or switch to a mode-0600 file.',
+        };
+      }
+      if (entry.secret_status === 'invalid_perms') {
+        return {
+          ready: false,
+          tone: 'warn',
+          label: 'Fix permissions',
+          detail: issueSummary || 'Secret file must be a regular file with chmod 600 permissions.',
+        };
+      }
+      return {
+        ready: false,
+        tone: 'setup',
+        label: 'Not set up',
+        detail: issueSummary || 'Connector has missing or placeholder fields. Run ailang-worldd connector setup (1Password op:// recommended).',
+      };
+    }
     if (entry.secret_status === 'missing_secret') {
       return {
         ready: false,
         tone: 'setup',
         label: 'Secret missing',
-        detail: 'Create the host-side file0600 credential file and set mode 600.',
+        detail: 'Secret is missing. Run ailang-worldd connector setup (uses 1Password op:// first, or mode-0600 file fallback).',
       };
     }
     if (entry.secret_status === 'invalid_perms') {
@@ -256,11 +256,30 @@
         detail: 'Secret file must be a regular file with chmod 600 permissions.',
       };
     }
+    if (entry.secret_status === 'op_not_installed') {
+      return {
+        ready: false,
+        tone: 'setup',
+        label: 'Not set up',
+        detail: '1Password CLI (op) is not installed; install op or configure a mode-0600 secret file.',
+      };
+    }
+    const srcLabel = entry.secret_source && entry.secret_source !== 'none'
+      ? `Source: ${entry.secret_source}`
+      : 'No secrets required';
+    const verifiedLive = entry.verified_live === true && Boolean(entry.verified_at);
+    const verifyText = verifiedLive
+      ? `Verified live ${formatRunTime(entry.verified_at)}`
+      : 'Not yet verified live';
+    const lastErrNote = entry.last_status === 'error' && entry.last_error
+      ? ` · Last call failed: ${entry.last_error}`
+      : '';
     return {
       ready: true,
-      tone: 'ready',
-      label: 'Ready',
-      detail: 'Read-only connector installed and credentials verified.',
+      verifiedLive,
+      tone: entry.last_status === 'error' ? 'warn' : 'ready',
+      label: verifiedLive ? 'Ready · Verified' : 'Ready · Unverified',
+      detail: `${srcLabel} · ${verifyText}${lastErrNote}`,
     };
   }
 
@@ -283,7 +302,8 @@
         app: 'sentry',
         action: 'triage_plan',
         params: {
-          project: String(fv.project || '').trim(),
+          organizationSlug: String(fv.org || '').trim(),
+          projectSlugOrId: String(fv.project || '').trim(),
           level: String(fv.level || 'error').trim(),
           query: String(fv.query || '').trim(),
         },
@@ -382,17 +402,22 @@
     }
     if (key === 'sentry') {
       const tool = typeof plan.tool === 'string' && plan.tool.trim() ? plan.tool.trim() : spec.defaultTool;
-      const query = typeof plan.query === 'string' && plan.query.trim() ? plan.query.trim() : String(fv.query || '').trim();
+      const baseQuery = typeof plan.query === 'string' && plan.query.trim() ? plan.query.trim() : String(fv.query || '').trim();
+      const level = String(plan.level || fv.level || 'error').trim().toLowerCase();
+      let query = baseQuery || 'is:unresolved';
+      if (level && level !== 'all' && !query.toLowerCase().includes('level:')) {
+        query = `level:${level} ${query}`;
+      }
       const limit = Number(plan.limit) || 20;
+      const org = String(plan.organizationSlug || plan.org || fv.org || '').trim();
+      const proj = String(plan.projectSlugOrId || plan.project || fv.project || '').trim();
+      const args = { query, limit };
+      if (org) args.organizationSlug = org;
+      if (proj) args.projectSlugOrId = proj;
       return {
         connector: 'sentry',
         tool,
-        args: {
-          project: String(fv.project || '').trim(),
-          level: String(fv.level || 'error').trim(),
-          query,
-          limit,
-        },
+        args,
       };
     }
     if (key === 'browser') {
@@ -1176,7 +1201,10 @@
     const w = win || globalThis;
     const groups = Array.isArray(prep && prep.passkeys) ? prep.passkeys : [];
     const curOrigin = (w.location && w.location.origin) ? w.location.origin : '';
-    const group = groups.find(g => g && g.origin === curOrigin) || groups[0];
+    const group = groups.find(g => g && g.origin === curOrigin) || null;
+    if (!group && groups.length > 0) {
+      throw new Error('Your Passkey is enrolled for ' + groups[0].origin + '. Open World there to approve.');
+    }
     if (!group || !Array.isArray(group.allow) || group.allow.length === 0) {
       throw new Error('No Passkey enrolled for ' + (curOrigin || 'this origin'));
     }
@@ -2984,7 +3012,8 @@
           limit: 100,
         },
         sentry: {
-          project: 'ailang-world',
+          org: '',
+          project: '',
           level: 'error',
           query: 'is:unresolved',
         },
@@ -3030,17 +3059,9 @@
       runsByApp: {},
       runsLoadedByApp: {},
       selectedRunIdByApp: {},
-      browserAllow: {
-        open: false,
-        mode: '',
-        host: '',
-        manualInput: '',
-        wildcard: false,
-        busy: false,
-        statusText: '',
-        statusTone: '',
-        retryUrl: '',
-      },
+      // The Allow domain card: domain is what the person asked for, prep is the
+      // server's prepared approval naming the exact entries it would add.
+      browserAllow: { open: false, blocked: false, domain: '', wildcard: false, prep: null, busy: false, statusText: '', statusTone: '' },
     };
 
     const shell = el('section', 'mcpw-shell');
@@ -3242,6 +3263,8 @@
       statusPill.textContent = info.label;
       statusPill.className = `mcpw-status-pill is-${info.tone}`;
       statusPill.title = info.detail;
+      browserConsoleBtn.hidden = state.activeApp !== 'browser';
+      browserConsoleBtn.disabled = state.busy;
 
       if (state.connectorsLoaded && !info.ready) {
         setupCard.hidden = false;
@@ -3258,6 +3281,180 @@
       runBtn.disabled = state.busy;
       planBtn.textContent = state.busy && state.busyKind === 'plan' ? 'Planning…' : 'Plan (AILANG)';
       runBtn.textContent = state.busy && state.busyKind === 'run' ? spec.busyRunLabel : spec.runLabel;
+    };
+
+    const findInForm = (id) => {
+      const walk = (n) => {
+        for (const c of Array.from((n && n.children) || [])) {
+          if (c.id === id) return c;
+          const hit = walk(c);
+          if (hit) return hit;
+        }
+        return null;
+      };
+      return walk(formFieldsSlot);
+    };
+
+    const renderBrowserDomains = () => {
+      const box = findInForm('mcpw-browser-domains');
+      if (!box) return;
+      box.replaceChildren();
+      const conn = state.connectorsByName.browser;
+      const domains = conn && Array.isArray(conn.allowed_domains) ? conn.allowed_domains : [];
+      const head = el('div', 'mcpw-browser-domains-head');
+      const title = el('span', 'mcpw-browser-domains-title', 'Allowed domains');
+      title.appendChild(el('span', 'mcpw-browser-domains-count', String(domains.length)));
+      head.appendChild(title);
+      const add = el('button', 'mcpw-ghost-btn', 'Allow a domain');
+      add.type = 'button';
+      add.id = 'mcpw-browser-allow-open';
+      add.hidden = !(conn && conn.installed);
+      add.addEventListener('click', () => openAllowCard('', false));
+      head.appendChild(add);
+      box.appendChild(head);
+      const chips = el('div', 'mcpw-browser-domain-chips');
+      for (const d of domains) {
+        const wild = String(d).startsWith('*.');
+        const chip = el(wild ? 'span' : 'button', 'mcpw-domain-chip' + (wild ? ' is-wildcard' : ''), d);
+        if (!wild) {
+          chip.type = 'button';
+          chip.title = 'Open ' + d;
+          chip.addEventListener('click', () => navigateBrowser(normalizeBrowserAddressInput(d)));
+        }
+        chips.appendChild(chip);
+      }
+      if (!domains.length) {
+        chips.appendChild(el('span', 'mcpw-domain-empty', state.connectorsLoaded ? 'None. Every address is blocked.' : 'Checking…'));
+      }
+      box.appendChild(chips);
+    };
+
+    const openAllowCard = (domain, blocked) => {
+      state.browserAllow = { open: true, blocked: Boolean(blocked), domain: String(domain || ''), wildcard: false, prep: null, busy: false, statusText: '', statusTone: '' };
+      renderAllowCard();
+    };
+
+    const renderAllowCard = () => {
+      const card = findInForm('mcpw-browser-allow-card');
+      if (!card) return;
+      const a = state.browserAllow;
+      card.replaceChildren();
+      card.hidden = !a.open;
+      if (!a.open) return;
+      const head = el('div', 'mcpw-browser-allow-head');
+      head.appendChild(el('strong', 'mcpw-browser-allow-title', a.blocked ? 'This site is not allowed yet' : 'Allow a domain'));
+      if (a.blocked) head.appendChild(el('span', 'mcpw-browser-allow-host', a.domain));
+      card.appendChild(head);
+
+      const controls = el('div', 'mcpw-browser-allow-controls');
+      const actions = el('div', 'mcpw-browser-allow-actions');
+      const go = el('button', 'mcpw-primary-btn', a.prep ? 'Approve with Passkey' : 'Review');
+      go.type = 'button';
+      go.id = 'mcpw-browser-allow-go';
+      go.disabled = a.busy;
+      if (a.prep) {
+        card.appendChild(el('p', 'mcpw-browser-allow-desc', 'The browser, here and in running agent sessions, will be able to open:'));
+        controls.appendChild(el('span', 'mcpw-browser-allow-preview', a.prep.domains.join('   ')));
+        go.addEventListener('click', confirmAllowDomain);
+      } else {
+        if (!a.blocked) {
+          const input = el('input', 'mcpw-input');
+          input.type = 'text';
+          input.id = 'mcpw-browser-allow-domain';
+          input.setAttribute('aria-label', 'Domain');
+          input.placeholder = 'example.com';
+          input.value = a.domain;
+          input.addEventListener('input', () => { a.domain = input.value; });
+          controls.appendChild(input);
+        }
+        const label = el('label', 'mcpw-browser-allow-check');
+        const box = el('input');
+        box.type = 'checkbox';
+        box.id = 'mcpw-browser-allow-wildcard';
+        box.checked = a.wildcard;
+        box.addEventListener('change', () => { a.wildcard = Boolean(box.checked); });
+        label.appendChild(box);
+        label.appendChild(el('span', '', 'Include all its subdomains'));
+        controls.appendChild(label);
+        go.addEventListener('click', prepareAllowDomain);
+      }
+      card.appendChild(controls);
+      actions.appendChild(go);
+      const cancel = el('button', 'mcpw-ghost-btn', 'Cancel');
+      cancel.type = 'button';
+      cancel.disabled = a.busy;
+      cancel.addEventListener('click', () => { a.open = false; renderAllowCard(); });
+      actions.appendChild(cancel);
+      card.appendChild(actions);
+      if (a.statusText) {
+        card.appendChild(el('p', 'mcpw-browser-allow-status' + (a.statusTone ? ' is-' + a.statusTone : ''), a.statusText));
+      }
+    };
+
+    const postAllowDomain = async (body) => {
+      const resp = await win.fetch(CONNECTOR_ALLOW_DOMAIN_URL, {
+        method: 'POST',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ v: 1, ...body }),
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data) {
+        throw new Error((data && (data.reason || data.error)) || `Allow domain failed (${resp.status})`);
+      }
+      return data;
+    };
+
+    const runAllowStep = async (step) => {
+      const a = state.browserAllow;
+      if (a.busy) return;
+      a.busy = true;
+      a.statusText = '';
+      renderAllowCard();
+      try {
+        await step(a);
+      } catch (err) {
+        // A challenge is used once, so any failure goes back to Review.
+        a.prep = null;
+        a.statusTone = 'error';
+        a.statusText = (err && err.message) ? err.message : 'Could not allow this domain';
+      } finally {
+        a.busy = false;
+        renderAllowCard();
+      }
+    };
+
+    const prepareAllowDomain = () => runAllowStep(async (a) => {
+      const prep = await postAllowDomain({ action: 'prepare', connector: 'browser', domain: a.domain.trim(), wildcard: a.wildcard });
+      if (!Array.isArray(prep.domains) || prep.domains.length === 0) throw new Error('The server named no domain to allow');
+      a.prep = prep;
+    });
+
+    const confirmAllowDomain = async () => {
+      let allowed = false;
+      await runAllowStep(async (a) => {
+        const webauthn = await signApprovalAssertionWithPasskey(a.prep, win);
+        await postAllowDomain({ action: 'confirm', challenge: a.prep.challenge, webauthn });
+        allowed = true;
+        a.open = false;
+      });
+      if (!allowed) return;
+      const retry = state.browserAllow.blocked;
+      await loadConnectors();
+      if (state.activeApp !== 'browser') return;
+      state.noticeTone = 'ok';
+      state.noticeText = 'Domain allowed.';
+      renderNotice();
+      if (retry) await handleRunSubmit();
+    };
+
+    const navigateBrowser = (url) => {
+      state.forms.browser.url = url;
+      state.forms.browser.tool = 'browser_snapshot';
+      const input = findInForm('mcpw-browser-url');
+      if (input) input.value = url;
+      return handleRunSubmit();
     };
 
     const renderFormFields = () => {
@@ -3299,13 +3496,23 @@
         const f = state.forms.sentry;
         const row = el('div', 'mcpw-field-row');
 
+        const orgGroup = el('label', 'mcpw-field');
+        orgGroup.appendChild(el('span', 'mcpw-label', 'Organization slug'));
+        const orgInput = el('input', 'mcpw-input');
+        orgInput.type = 'text';
+        orgInput.id = 'mcpw-sentry-org';
+        orgInput.placeholder = 'auto-detect (or org slug)';
+        orgInput.value = f.org || '';
+        orgInput.addEventListener('input', () => { f.org = orgInput.value; });
+        orgGroup.appendChild(orgInput);
+
         const projGroup = el('label', 'mcpw-field');
         projGroup.appendChild(el('span', 'mcpw-label', 'Project slug'));
         const projInput = el('input', 'mcpw-input');
         projInput.type = 'text';
         projInput.id = 'mcpw-sentry-project';
-        projInput.placeholder = 'ailang-world';
-        projInput.value = f.project;
+        projInput.placeholder = 'optional project slug';
+        projInput.value = f.project || '';
         projInput.addEventListener('input', () => { f.project = projInput.value; });
         projGroup.appendChild(projInput);
 
@@ -3322,6 +3529,7 @@
         lvlSel.addEventListener('change', () => { f.level = lvlSel.value; });
         lvlGroup.appendChild(lvlSel);
 
+        row.appendChild(orgGroup);
         row.appendChild(projGroup);
         row.appendChild(lvlGroup);
 
@@ -3342,34 +3550,30 @@
 
       if (slug === 'browser') {
         const f = state.forms.browser;
-        const row = el('div', 'mcpw-field-row');
-
-        const urlGroup = el('label', 'mcpw-field');
-        urlGroup.appendChild(el('span', 'mcpw-label', 'Allowlisted URL'));
-        const urlInput = el('input', 'mcpw-input');
-        urlInput.type = 'url';
+        f.tool = 'browser_snapshot';
+        const bar = el('label', 'mcpw-browser-addressbar');
+        bar.appendChild(el('span', 'mcpw-browser-lock', 'Confined'));
+        const urlInput = el('input', 'mcpw-browser-url-input');
+        urlInput.type = 'text';
         urlInput.id = 'mcpw-browser-url';
-        urlInput.placeholder = 'http://127.0.0.1:7644/surface';
+        urlInput.setAttribute('aria-label', 'Address');
+        urlInput.setAttribute('inputmode', 'url');
+        urlInput.setAttribute('autocomplete', 'off');
+        urlInput.setAttribute('spellcheck', 'false');
+        urlInput.placeholder = 'Enter an address, e.g. sunholo.com';
         urlInput.value = f.url;
         urlInput.addEventListener('input', () => { f.url = urlInput.value; });
-        urlGroup.appendChild(urlInput);
+        bar.appendChild(urlInput);
+        formFieldsSlot.appendChild(bar);
 
-        const actGroup = el('label', 'mcpw-field mcpw-field-compact');
-        actGroup.appendChild(el('span', 'mcpw-label', 'Action'));
-        const actSel = el('select', 'mcpw-select');
-        actSel.id = 'mcpw-browser-action';
-        for (const item of BROWSER_ACTION_OPTIONS) {
-          const opt = el('option', '', item.label);
-          opt.value = item.value;
-          actSel.appendChild(opt);
-        }
-        actSel.value = f.tool || 'browser_snapshot';
-        actSel.addEventListener('change', () => { f.tool = actSel.value; });
-        actGroup.appendChild(actSel);
-
-        row.appendChild(urlGroup);
-        row.appendChild(actGroup);
-        formFieldsSlot.appendChild(row);
+        const domains = el('div', 'mcpw-browser-domains');
+        domains.id = 'mcpw-browser-domains';
+        formFieldsSlot.appendChild(domains);
+        const card = el('section', 'mcpw-browser-allow-card');
+        card.id = 'mcpw-browser-allow-card';
+        formFieldsSlot.appendChild(card);
+        renderBrowserDomains();
+        renderAllowCard();
         return;
       }
 
@@ -3650,6 +3854,9 @@
         query: out.query || '',
         language: out.language || '',
       }) : null;
+      const browserData = state.activeApp === 'browser' && out.tool === 'browser_snapshot' && rawText && !out.failed
+        ? extractBrowserCaptureData(rawText, { url: out.url || '', screenshotUrl: out.screenshotUrl || '' })
+        : null;
       const images = extractMCPImages(rawText);
       let a2uiCards = Array.isArray(out.a2uiCards) ? out.a2uiCards : [];
       let a2uiSummary = typeof out.summaryMarkdown === 'string' ? out.summaryMarkdown : '';
@@ -3667,7 +3874,7 @@
       const tab = emailData || docsData || a2uiCards.length > 0 ? null : extractTabularRows(rawText);
       const prettyText = formatPrettyOutput(rawText) || '';
       const isRichMarkdown = !emailData && !docsData && a2uiCards.length === 0 && !tab && images.length === 0 && prettyText !== '' && prettyText[0] !== '{' && prettyText[0] !== '[';
-      const hasRichView = Boolean(emailData || docsData || a2uiCards.length > 0 || tab || images.length > 0 || isRichMarkdown);
+      const hasRichView = Boolean(browserData || emailData || docsData || a2uiCards.length > 0 || tab || images.length > 0 || isRichMarkdown);
       if (hasRichView) {
         viewToggleBtn.hidden = false;
         viewToggleBtn.textContent = state.outputMode === 'table'
@@ -3678,7 +3885,16 @@
       }
 
       outputSlot.replaceChildren();
-      if (state.outputMode === 'table' && emailData) {
+      if (state.outputMode === 'table' && browserData) {
+        renderBrowserCaptureToDOM(outputSlot, browserData, doc, {
+          onNavigate: navigateBrowser,
+          onCopyRef: (ref) => {
+            if (win.navigator && win.navigator.clipboard && win.navigator.clipboard.writeText) {
+              win.navigator.clipboard.writeText(ref).catch(() => {});
+            }
+          },
+        });
+      } else if (state.outputMode === 'table' && emailData) {
         renderEmailResultsToDOM(outputSlot, emailData, doc);
       } else if (state.outputMode === 'table' && docsData) {
         renderDocsResultsToDOM(outputSlot, docsData, doc, win);
@@ -3801,6 +4017,7 @@
         durationMS: run.duration_ms,
         query: '',
         language: '',
+        screenshotUrl: (outputs.find(o => o && /^image\//.test(String(o.mime_type || ''))) || {}).download_url || '',
         runRef,
         studioRef,
         downloadUrl: outFile ? outFile.download_url : '',
@@ -3808,9 +4025,15 @@
         downloadMdUrl: mdFile ? mdFile.download_url : '',
         downloadMdName: mdFile ? mdFile.name : '',
         outputSHA256: outFile ? (outFile.sha256 || '') : '',
+        failed: run.status === 'error',
         previewJSON: run.preview_json || run.error || '',
         response: run.preview_json || run.error || '',
       };
+      if (run.status === 'error') {
+        state.noticeTone = 'error';
+        state.noticeText = run.error || 'Connector call failed';
+        renderNotice();
+      }
       renderOutput();
       renderRecentRuns();
     };
@@ -3833,6 +4056,7 @@
           state.connectorsByName = map;
           state.connectorsLoaded = true;
           renderHeaderAndSetup();
+          renderBrowserDomains();
         }
       } catch (_) {}
     };
@@ -3962,11 +4186,21 @@
         if (data.run && data.run.status === 'error') {
           state.noticeTone = 'error';
           state.noticeText = data.error || data.run.error || 'Connector call returned an error';
+          const blockedHost = slug === 'browser' ? extractBlockedBrowserHost(data, state.forms.browser.url) : '';
+          if (blockedHost) {
+            state.noticeText = '';
+            openAllowCard(blockedHost, true);
+          }
           renderNotice();
+          await loadConnectors();
           await loadRecentRuns(slug);
           return;
         }
 
+        if (slug === 'browser') {
+          state.browserAllow.open = false;
+          renderAllowCard();
+        }
         const outputs = (data.run && Array.isArray(data.run.outputs)) ? data.run.outputs : [];
         const outArt = outputs.find(o => o && o.name && /\.json$/i.test(o.name)) || outputs[0] || null;
         const mdArt = outputs.find(o => o && o.name && /\.md$/i.test(o.name)) || null;
@@ -3984,6 +4218,7 @@
           durationMS: data.run ? data.run.duration_ms : 0,
           query: String(callArgs.query || callArgs.chunk_id || '').trim(),
           language: String(callArgs.language || '').trim(),
+          url: String(callArgs.url || '').trim(),
           runRef,
           studioRef,
           downloadUrl: outArt ? outArt.download_url : '',
@@ -4014,6 +4249,14 @@
 
     // ── Wire Events ──
     planBtn.addEventListener('click', handlePlanClick);
+    browserConsoleBtn.addEventListener('click', async () => {
+      state.forms.browser.tool = 'browser_console_messages';
+      try {
+        await handleRunSubmit();
+      } finally {
+        state.forms.browser.tool = 'browser_snapshot';
+      }
+    });
     formCard.addEventListener('submit', handleRunSubmit);
     recheckBtn.addEventListener('click', () => loadConnectors());
     refreshRunsBtn.addEventListener('click', () => loadRecentRuns(state.activeApp));
@@ -4134,6 +4377,10 @@
     connectorStatusInfo,
     buildAILRequest,
     buildConnectorCallRequest,
+    normalizeBrowserAddressInput,
+    extractBlockedBrowserHost,
+    parseAccessibilitySnapshot,
+    extractBrowserCaptureData,
     unwrapConnectorEnvelope,
     extractConnectorProvenance,
     formatEmailDate,

@@ -32,6 +32,8 @@ type daemonConnectors struct {
 	now          func() int64
 	errLog       io.Writer
 
+	reloadMu sync.Mutex
+
 	mu       sync.Mutex
 	configs  []*connector.Config
 	dirSig   string
@@ -51,7 +53,7 @@ func connectorDirSignature(dir string) string {
 	}
 	var names []string
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasSuffix(e.Name(), ".proposed.json") {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") || !strings.HasSuffix(e.Name(), ".json") || strings.HasSuffix(e.Name(), ".proposed.json") {
 			continue
 		}
 		names = append(names, e.Name())
@@ -82,7 +84,7 @@ func loadConnectorConfigs(dir string, errLog io.Writer) []*connector.Config {
 	}
 	var names []string
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasSuffix(e.Name(), ".proposed.json") {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") || !strings.HasSuffix(e.Name(), ".json") || strings.HasSuffix(e.Name(), ".proposed.json") {
 			continue
 		}
 		names = append(names, e.Name())
@@ -133,7 +135,7 @@ func (dc *daemonConnectors) Reload() bool {
 	if dc == nil || dc.dir == "" {
 		return false
 	}
-	return dc.reloadLocked(true)
+	return dc.reload(true)
 }
 
 // reloadIfChanged re-reads ConnectorsDir only when file metadata has changed,
@@ -142,10 +144,13 @@ func (dc *daemonConnectors) reloadIfChanged() bool {
 	if dc == nil || dc.dir == "" {
 		return false
 	}
-	return dc.reloadLocked(false)
+	return dc.reload(false)
 }
 
-func (dc *daemonConnectors) reloadLocked(force bool) bool {
+func (dc *daemonConnectors) reload(force bool) bool {
+	// One reload at a time, so an older read of the directory never replaces a newer one.
+	dc.reloadMu.Lock()
+	defer dc.reloadMu.Unlock()
 	sig := connectorDirSignature(dc.dir)
 	dc.mu.Lock()
 	if !force && sig == dc.dirSig {

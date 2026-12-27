@@ -38,21 +38,6 @@ func (e *DomainBlockedError) Error() string {
 	return fmt.Sprintf("browser url host %q is not in allowed_domains", e.Host)
 }
 
-// ValidateAllowedDomainPattern validates one entry in Config.AllowedDomains.
-// Accepts exact hostnames (e.g. "example.com", "localhost", "127.0.0.1") or
-// subdomain wildcards of the form "*.example.com". Rejects schemes, paths,
-// ports, userinfo, control chars, whitespace, bare "*", TLD wildcards like
-// "*.com", and cloud metadata hosts.
-func ValidateAllowedDomainPattern(raw string) error {
-	return validateAllowedDomainPattern(raw)
-}
-
-// DomainMatchesPattern reports whether host matches one validated allowed_domains
-// pattern (exact match or leading "*." subdomain wildcard).
-func DomainMatchesPattern(host, pattern string) bool {
-	return domainMatchesPattern(host, pattern)
-}
-
 // validateAllowedDomainPattern validates one entry in Config.AllowedDomains.
 // Accepts exact hostnames (e.g. "example.com", "localhost", "127.0.0.1") or
 // subdomain wildcards of the form "*.example.com". Rejects schemes, paths,
@@ -689,6 +674,9 @@ func (s *stdioSession) callTool(
 	}
 	if len(callResp.Result) == 0 {
 		return "", errors.New("connector returned empty result")
+	}
+	if err := checkMCPToolResultError(connName, toolName, callResp.Result, secrets); err != nil {
+		return "", err
 	}
 	return Redact(string(callResp.Result), secrets), nil
 }

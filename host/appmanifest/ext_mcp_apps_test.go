@@ -92,7 +92,7 @@ func TestExternalMCPConnectorConfigsValidAndReadOnly(t *testing.T) {
 			wantTransport: connector.TransportStdio,
 			wantSecretEnv: "GOOGLE_APPLICATION_CREDENTIALS",
 			wantProvider:  connector.SecretProviderFile0600Path,
-			wantTools:     []string{"list_dataset_ids", "list_table_ids", "get_dataset_info", "get_table_info", "execute_sql", "execute_sql_readonly"},
+			wantTools:     []string{"list_dataset_ids", "list_table_ids", "get_dataset_info", "get_table_info", "execute_sql"},
 		},
 		{
 			slug:          "sentry",
@@ -100,7 +100,7 @@ func TestExternalMCPConnectorConfigsValidAndReadOnly(t *testing.T) {
 			wantTransport: connector.TransportHTTP,
 			wantSecretEnv: "SENTRY_AUTH_TOKEN",
 			wantProvider:  connector.SecretProviderFile0600,
-			wantTools:     []string{"find_organizations", "find_projects", "list_issues", "search_issues", "get_issue_details"},
+			wantTools:     []string{"whoami", "find_organizations", "find_projects", "search_issues", "get_issue_details"},
 		},
 		{
 			slug:          "email",

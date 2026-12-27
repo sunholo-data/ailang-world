@@ -491,6 +491,19 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 		}, nil
 	}
 
+	// Enforce shared readiness check before resolving secrets or making any
+	// upstream call (detects empty/placeholder values in secrets, env, headers,
+	// URLs, and command args without ever revealing secret contents).
+	if cfg.Transport == TransportStdio || cfg.Transport == TransportHTTP {
+		rep, rerr := EvaluateReadiness(cfg, ReadinessOptions{RepoRoot: epCtx.RepoRoot})
+		if rerr != nil {
+			return nil, fmt.Errorf("connector %s: readiness check failed: %w", cfg.Name, rerr)
+		}
+		if !rep.Ready {
+			return nil, rep.NotReadyError()
+		}
+	}
+
 	secrets, err := cfg.ResolveSecrets(epCtx.RepoRoot)
 	if err != nil {
 		return nil, err
@@ -522,6 +535,9 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	}
 	durMS := time.Since(start).Milliseconds()
 	if err != nil {
+		return nil, err
+	}
+	if err := validateBrowserPage(cfg, toolName, resp); err != nil {
 		return nil, err
 	}
 

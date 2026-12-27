@@ -38,10 +38,6 @@
     "execute_sql": {
       "mode": "read",
       "description": "Execute a single-statement read-only SELECT/WITH BigQuery query verified by apps/bigquery/app.ail (Google MCP Toolbox, grant scope: connector:bigquery:read)."
-    },
-    "execute_sql_readonly": {
-      "mode": "read",
-      "description": "Execute a read-only SELECT/WITH BigQuery query when backed by a read-only toolset (grant scope: connector:bigquery:read)."
     }
   }
 }
