@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/procbound"
@@ -64,8 +65,15 @@ func TestDaemonBindsExecLongAndShutsItDown(t *testing.T) {
 				err = d.Shutdown()
 			}
 			if got := read(); err != nil || got.Status != broker.ExecLongStatusAbandoned ||
-				!procbound.GroupEmpty(live.PGID) || m.ActiveCount() != 0 {
+				m.ActiveCount() != 0 {
 				t.Fatalf("daemon teardown = %+v, %v, active=%d", got, err, m.ActiveCount())
+			}
+			// Teardown SIGKILLs the group and reaps its own child; init reaps the
+			// child's orphans a moment later, and a zombie still counts as a member.
+			for deadline := time.Now().Add(2 * time.Second); !procbound.GroupEmpty(live.PGID); time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("process group %d outlived daemon teardown", live.PGID)
+				}
 			}
 		})
 	}

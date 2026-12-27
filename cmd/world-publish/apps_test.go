@@ -191,18 +191,18 @@ func (r *slowReader) Read(p []byte) (int, error) {
 }
 
 // TestAppsVerbSlowConfirmation pins that no store budget runs across the typed
-// confirmation: with each phase capped at 500 ms and the phrase arriving after 650 ms,
+// confirmation: with each phase capped at 3 s and the phrase arriving after 3.3 s,
 // the publish still succeeds (a single context created before the gate would expire
-// during the confirmation pause, while 500 ms gives SQLite fsyncs headroom under CI load).
+// during the confirmation pause, while 3 s gives SQLite fsyncs headroom under CI load).
 func TestAppsVerbSlowConfirmation(t *testing.T) {
 	saved := appsStepBudget
-	appsStepBudget = 500 * time.Millisecond
+	appsStepBudget = 3 * time.Second
 	t.Cleanup(func() { appsStepBudget = saved })
 	dir := t.TempDir()
 	storePath := filepath.Join(dir, "world.db")
 	flags := map[string]string{"store": storePath, "manifest": appsExample(t, dir)}
 	var out, errw bytes.Buffer
-	in := &slowReader{line: appsPublishPhrase("docparse-convert", 1, storePath) + "\n", pause: 650 * time.Millisecond}
+	in := &slowReader{line: appsPublishPhrase("docparse-convert", 1, storePath) + "\n", pause: 3300 * time.Millisecond}
 	code := run(invocation{verb: "apps", flags: flags}.args(t), in, &out, &errw,
 		environment{getenv: noEnv, probe: func() ttyProbe { return satisfiedProbe(t) }})
 	if code != exitOK || !strings.Contains(out.String(), "published app docparse-convert version 1") {
