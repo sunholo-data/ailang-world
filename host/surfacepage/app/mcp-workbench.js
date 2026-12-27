@@ -150,8 +150,9 @@
   function normalizeBrowserAddressInput(raw) {
     const s = String(raw || '').trim();
     if (!s) return '';
-    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) return s;
-    if (/^(localhost|127\.0\.0\.1)([:/]|$)/i.test(s)) return 'http://' + s;
+    if (/^(localhost|127\.0\.0\.1)([:/?#]|$)/i.test(s)) return 'http://' + s;
+    // "example.com:8443" is a host and port; any other "word:" is a scheme, left for the policy to judge.
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s) && !/^[a-zA-Z0-9.-]+:\d+([/?#]|$)/.test(s)) return s;
     return 'https://' + s;
   }
 

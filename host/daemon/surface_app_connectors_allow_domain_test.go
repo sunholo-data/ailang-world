@@ -189,4 +189,8 @@ func TestBrowserCaptureKeepsOneImageAndTheText(t *testing.T) {
 	if strings.Contains(preview, "iVBORw0KGgo=") || !strings.Contains(preview, "tree") {
 		t.Errorf("preview = %s, want the text without the image", preview)
 	}
+	long := mergeBrowserSnapshotAndScreenshot("", `{"content":[{"type":"text","text":"`+strings.Repeat("é", maxAppRunPreviewBytes)+`"}]}`, "", nil)
+	if p := withoutMCPImageData([]byte(long)); len(p) > maxAppRunPreviewBytes || !json.Valid(p) {
+		t.Errorf("a long page's preview is %d bytes, valid JSON %v", len(p), json.Valid(p))
+	}
 }

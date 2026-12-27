@@ -140,6 +140,17 @@ assert.equal(api.safeBlobHref('/surface/app-runs/blob?app=bigquery&run=run-1-abc
 assert.equal(api.safeBlobHref('javascript:alert(1)'), '');
 assert.equal(api.formatAppRunRef('bigquery', 'run-1-abcdef', 'output.json'), 'app-run:bigquery/run-1-abcdef/output.json');
 
+for (const [typed, url] of [
+  ['sunholo.com', 'https://sunholo.com'],
+  ['localhost:7644/surface', 'http://localhost:7644/surface'],
+  ['127.0.0.1', 'http://127.0.0.1'],
+  ['example.com:8443/a', 'https://example.com:8443/a'],
+  ['http://example.com', 'http://example.com'],
+  ['javascript:alert(1)', 'javascript:alert(1)'],
+  ['file:///etc/passwd', 'file:///etc/passwd'],
+  ['', ''],
+]) assert.equal(api.normalizeBrowserAddressInput(typed), url);
+
 // 3. Minimal strict Fake DOM (throws on innerHTML/outerHTML/insertBefore)
 class FakeNode {
   constructor(tag) {

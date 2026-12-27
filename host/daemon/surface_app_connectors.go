@@ -1122,6 +1122,22 @@ func withoutMCPImageData(raw []byte) []byte {
 	}
 	doc["content"] = kept
 	out, err := json.Marshal(doc)
+	// Shorten the text rather than the JSON, so a long page's preview still parses.
+	for err == nil && len(out) > maxAppRunPreviewBytes {
+		shortened := false
+		for _, b := range kept {
+			if bm, ok := b.(map[string]any); ok {
+				if text, ok := bm["text"].(string); ok && len(text) > 256 {
+					bm["text"] = strings.ToValidUTF8(text[:len(text)*3/4], "")
+					shortened = true
+				}
+			}
+		}
+		if !shortened {
+			break
+		}
+		out, err = json.Marshal(doc)
+	}
 	if err != nil {
 		return raw
 	}
