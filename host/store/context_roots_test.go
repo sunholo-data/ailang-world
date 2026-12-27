@@ -126,6 +126,14 @@ var contextRootPins = map[string]int{
 	// inside the ctx-less BinderFor or by a call that found no copy; one
 	// attempt is bounded by execSeedBindBudget (60 s) fed directly from this
 	// root. /bin/cp only, no Store call.
+	// Landed 2026-12-25/26: each is bounded by a WithTimeout fed directly from
+	// the root, and none makes a Store call from host/ailworker or host/connector.
+	"cmd/ailang-worldd/episode_finish.go|finishSandboxLongCheck|Background":   1,
+	"cmd/ailang-worldd/operator_runner_init.go|runnerInitPresets|Background":  1,
+	"cmd/world-publish/genesis.go|runGenesis|Background":                      2,
+	"host/ailworker/worker.go|startLocked|Background":                         1,
+	"host/connector/op.go|ReadOnePasswordSecret|Background":                   1,
+	"host/connector/secretpolicy.go|callSecretPolicyJSON|Background":          1,
 	"host/broker/exec_seed.go|runSeedAttempt|Background":                      1,
 	"host/replay/replay.go|runPinnedTransition|Background":                    1,
 	"host/store/lookup_index.go|provisionLookupIndex|Background":              1,
@@ -271,6 +279,9 @@ func TestProductionGoSurface(t *testing.T) {
 		// Row 231: the phone predicate, `marketingcheck phone`, ported from the banked phonecheck oracle.
 		"scripts/marketingcheck/phone.go": false,
 	}
+	// apps/embed.go only embeds the built-in World App sources: no context, no
+	// subprocess and no Store call. go:embed cannot reach apps/ from host/.
+	allowed["apps/embed.go"] = false
 	scanned, reproducers := 0, 0
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {

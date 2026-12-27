@@ -20,6 +20,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/sunholo-data/ailang-world/host/pins"
 )
 
 const (
@@ -42,7 +44,7 @@ func SetDefaultBin(bin string) {
 }
 
 // ResolveAilangBin resolves the pinned `ailang` executable: configured default
-// first, then AILANG_BIN, then ~/.pinned-ailang/(v1.6.3/)?ailang, then PATH.
+// first, then AILANG_BIN, then ~/.pinned-ailang/(<interpreter release>/)?ailang, then PATH.
 func ResolveAilangBin() (string, error) {
 	defaultBinMu.RLock()
 	cfg := defaultBin
@@ -59,7 +61,7 @@ func ResolveAilangBin() (string, error) {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		for _, rel := range []string{
 			filepath.Join(".pinned-ailang", "ailang"),
-			filepath.Join(".pinned-ailang", "v1.6.3", "ailang"),
+			filepath.Join(".pinned-ailang", pins.ReleaseFor(pins.RoleInterpreter).Release, "ailang"),
 			filepath.Join(".local", "bin", "ailang"),
 		} {
 			cand := filepath.Join(home, rel)
@@ -95,7 +97,7 @@ type Worker struct {
 	cmd     *exec.Cmd
 	stdin   io.WriteCloser
 	reader  *bufio.Reader
-	stderr  *bytes.Buffer
+	stderr  *syncBuffer
 	tmpDir  string
 	nextID  atomic.Int64
 	started bool
@@ -256,6 +258,25 @@ func (w *Worker) callLocked(ctx context.Context, fnName string, args map[string]
 	return text, nil
 }
 
+// syncBuffer is the worker's stderr sink. os/exec's copier goroutine writes it
+// until Wait returns, while a failed initialize reads it for the diagnostic.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.String()
+}
+
 func (w *Worker) startLocked() error {
 	bin := w.ailangBin
 	if bin != "" {
@@ -308,7 +329,7 @@ func (w *Worker) startLocked() error {
 		_ = os.RemoveAll(tmpDir)
 		return fmt.Errorf("ailworker: stdout pipe: %w", err)
 	}
-	stderr := &bytes.Buffer{}
+	stderr := &syncBuffer{}
 	cmd.Stderr = stderr
 
 	if err := cmd.Start(); err != nil {

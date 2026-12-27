@@ -25,6 +25,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/agentrun"
 	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/store"
+	"github.com/sunholo-data/ailang-world/host/toolprobe"
 	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
@@ -286,6 +287,9 @@ type surfaceUpgradePostBody struct {
 	WebAuthn  json.RawMessage `json:"webauthn,omitempty"`
 }
 
+// upgradeBuildTimeout is a ceiling; the request's own deadline may be shorter.
+const upgradeBuildTimeout = 10 * time.Minute
+
 func (d *Daemon) resolveUpgradeGoBinary() string {
 	// Prefer the verified `go` binary from the daemon's exec tool probe or common macOS locations.
 	if d.workspace.exec != nil && d.workspace.exec.tools != nil {
@@ -308,9 +312,7 @@ func (d *Daemon) resolveUpgradeGoBinary() string {
 
 func probeCandidateVersion(ctx context.Context, binary string) (toolRel, interpRel, execSHA string, err error) {
 	home, _ := os.UserHomeDir()
-	cmd := exec.CommandContext(ctx, binary, "version", "--json")
-	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + home}
-	out, err := cmd.Output()
+	out, err := toolprobe.OutputEnv(ctx, binary, "", []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=" + home}, "version", "--json")
 	if err != nil {
 		return "", "", "", fmt.Errorf("candidate version probe failed: %w", err)
 	}
@@ -457,12 +459,15 @@ func (d *Daemon) handleSurfaceUpgradePrepare(w http.ResponseWriter, r *http.Requ
 	_, _ = rand.Read(suffix[:])
 	candidate := filepath.Join(stageDir, "ailang-worldd-"+hex.EncodeToString(suffix[:]))
 
-	buildCmd := exec.CommandContext(ctx, goBin, "build", "-o", candidate, "./cmd/ailang-worldd")
-	buildCmd.Dir = repo
-	buildCmd.Env = append(os.Environ(), "PATH="+filepath.Dir(goBin)+":/usr/bin:/bin")
-	if out, err := buildCmd.CombinedOutput(); err != nil {
+	// toolprobe removes registry credentials from the build's environment.
+	buildEnv := append(os.Environ(), "PATH="+filepath.Dir(goBin)+":/usr/bin:/bin")
+	if stdout, stderr, err := toolprobe.OutputEnvBoundedTimeout(ctx, upgradeBuildTimeout, goBin, repo, buildEnv, 1<<20, 1<<20,
+		"build", "-o", candidate, "./cmd/ailang-worldd"); err != nil {
 		_ = os.Remove(candidate)
-		tail := strings.TrimSpace(string(out))
+		tail := strings.TrimSpace(string(stdout) + string(stderr))
+		if tail == "" {
+			tail = err.Error()
+		}
 		if len(tail) > 400 {
 			tail = tail[len(tail)-400:]
 		}

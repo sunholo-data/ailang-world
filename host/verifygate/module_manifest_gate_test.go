@@ -50,6 +50,14 @@ func newIsolatedGateRoot(t *testing.T) string {
 	return root
 }
 
+// isolatedGateModules pins the size of LEG1_MODULES in scripts/verify_ail.sh. Adding or removing a
+// swept .ail module changes this one number; a module outside the copy patterns reds the control.
+// The copy also holds the script and the observed-releases file.
+const (
+	isolatedGateModules = 58
+	isolatedGateFiles   = isolatedGateModules + 2
+)
+
 // buildIsolatedGateRoot is newIsolatedGateRoot without a *testing.T, so the ONE shared pristine
 // control (sharedPristineControl) can build its own root outside any single test's lifetime.
 func buildIsolatedGateRoot(root string) error {
@@ -59,7 +67,7 @@ func buildIsolatedGateRoot(root string) error {
 	if err := copyGateFileErr(root, "scripts/testdata/ailang_release_observed.txt", 0o644); err != nil {
 		return err
 	}
-	for _, pattern := range []string{"world/*.ail", "design_docs/sketches/*.ail", "packages/se-tools/se_tools/*.ail", "host/assistantail/*.ail", "apps/files/*.ail", "apps/bigquery/*.ail", "apps/sentry/*.ail", "apps/browser/*.ail"} {
+	for _, pattern := range []string{"world/*.ail", "design_docs/sketches/*.ail", "packages/se-tools/se_tools/*.ail", "host/assistantail/*.ail", "apps/*/*.ail", "host/connector/*.ail"} {
 		matches, err := filepath.Glob(filepath.Join(repoRoot, filepath.FromSlash(pattern)))
 		if err != nil {
 			return err
@@ -93,8 +101,8 @@ func buildIsolatedGateRoot(root string) error {
 	if err != nil {
 		return err
 	}
-	if files != 55 || ailFiles != 53 {
-		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want 55 / 53", files, ailFiles)
+	if files != isolatedGateFiles || ailFiles != isolatedGateModules {
+		return fmt.Errorf("isolated copy landed %d files / %d .ail files, want %d / %d", files, ailFiles, isolatedGateFiles, isolatedGateModules)
 	}
 	return nil
 }
@@ -218,7 +226,7 @@ func requirePristineControl(t *testing.T, root string) string {
 	return out
 }
 
-const pristineMarker = "✓ 16/16 required world/ identities verified across 46 module(s)"
+var pristineMarker = fmt.Sprintf("✓ 16/16 required world/ identities verified across %d module(s)", isolatedGateModules)
 
 // pristineControlCovers is requirePristineControl's contract as a predicate: it returns the shared
 // control's output only when that run carries the marker AND root is digest-identical to the root
@@ -228,8 +236,8 @@ func pristineControlCovers(root string) (string, string, error) {
 	if err != nil {
 		return "", "", fmt.Errorf("shared pristine control could not run: %v", err)
 	}
-	if files != 48 {
-		return "", "", fmt.Errorf("shared pristine control digested %d files, want 48", files)
+	if files != isolatedGateFiles {
+		return "", "", fmt.Errorf("shared pristine control digested %d files, want %d", files, isolatedGateFiles)
 	}
 	mine, mineFiles, err := isolatedTreeDigest(root)
 	if err != nil {
@@ -332,8 +340,8 @@ func TestModuleManifestRejectsStrayModule(t *testing.T) {
 	t.Parallel()
 	root := newIsolatedGateRoot(t)
 	control := requirePristineControl(t, root)
-	if got := strings.Count(control, "\n   ai-check "); got != 46 {
-		t.Fatalf("pristine control emitted %d ai-check lines, want 46", got)
+	if got := strings.Count(control, "\n   ai-check "); got != isolatedGateModules {
+		t.Fatalf("pristine control emitted %d ai-check lines, want %d", got, isolatedGateModules)
 	}
 	probe := filepath.Join(root, "world", "_stray_manifest_probe.ail")
 	const source = "module world/_stray_manifest_probe\n\nexport func strayId(x: int) -> int = x\n"
@@ -588,56 +596,17 @@ func TestModuleManifestEmptyAllowlistFailsLoudly(t *testing.T) {
 	t.Parallel()
 	root := newIsolatedGateRoot(t)
 	requirePristineControl(t, root)
-	const old = `LEG1_MODULES=(
-  design_docs/sketches/appevolution.ail
-  design_docs/sketches/appmanifest.ail
-  design_docs/sketches/appregistry.ail
-  design_docs/sketches/approvallaw.ail
-  design_docs/sketches/decisionpacket.ail
-  design_docs/sketches/effectbroker.ail
-  design_docs/sketches/effectplan.ail
-  design_docs/sketches/execargs.ail
-  design_docs/sketches/filesstudio.ail
-  design_docs/sketches/logepoch.ail
-  design_docs/sketches/messagesauthority.ail
-  design_docs/sketches/narrow.ail
-  design_docs/sketches/onboarding.ail
-  design_docs/sketches/operatoraction.ail
-  design_docs/sketches/policylaw.ail
-  design_docs/sketches/scheduleblock.ail
-  design_docs/sketches/scheduleoutcome.ail
-  design_docs/sketches/storejournal.ail
-  design_docs/sketches/transitions.ail
-  design_docs/sketches/worlddapi.ail
-  design_docs/sketches/worldkernel.ail
-  design_docs/sketches/worldtypes.ail
-  packages/se-tools/se_tools/builtins_search.ail
-  packages/se-tools/se_tools/check.ail
-  packages/se-tools/se_tools/cli.ail
-  packages/se-tools/se_tools/delete.ail
-  packages/se-tools/se_tools/edit.ail
-  packages/se-tools/se_tools/episode_status.ail
-  packages/se-tools/se_tools/examples_search.ail
-  packages/se-tools/se_tools/exec.ail
-  packages/se-tools/se_tools/exec_start.ail
-  packages/se-tools/se_tools/exec_collect.ail
-  packages/se-tools/se_tools/list.ail
-  packages/se-tools/se_tools/package_scope.ail
-  packages/se-tools/se_tools/read.ail
-  packages/se-tools/se_tools/run.ail
-  packages/se-tools/se_tools/search.ail
-  packages/se-tools/se_tools/skill_list.ail
-  packages/se-tools/se_tools/skill_read.ail
-  packages/se-tools/se_tools/status.ail
-  packages/se-tools/se_tools/verify.ail
-  packages/se-tools/se_tools/workspace_diff.ail
-  packages/se-tools/se_tools/world_history.ail
-  packages/se-tools/se_tools/write.ail
-  world/contracts.ail
-  world/logepoch.ail
-  world/transitions.ail
-  world/types.ail
-)`
+	// Read the block from the copied script, so a new module cannot leave a stale literal here.
+	script, err := os.ReadFile(filepath.Join(root, "scripts", "verify_ail.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, found := strings.Cut(string(script), "\nLEG1_MODULES=(\n")
+	body, _, closed := strings.Cut(rest, "\n)\n")
+	if got := len(strings.Fields(body)); !found || !closed || got != isolatedGateModules {
+		t.Fatalf("LEG1_MODULES block: found=%v closed=%v entries=%d, want %d", found, closed, got, isolatedGateModules)
+	}
+	old := "LEG1_MODULES=(\n" + body + "\n)"
 	mutateCopiedScript(t, root, old, "LEG1_MODULES=()")
 	rc, out := runGateAt(t, root, map[string]string{
 		"AILANG_BIN": pinned, "WORLD_PKG_AILANG_BIN": pinned,

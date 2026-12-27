@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/ailworker"
 )
@@ -26,14 +27,20 @@ func getSecretPolicyWorker() *ailworker.Worker {
 	return secretPolicyWorker
 }
 
+// secretPolicyCallTimeout bounds one policy decision, including the worker's
+// first start (15 s) and one restart after a crash.
+const secretPolicyCallTimeout = 45 * time.Second
+
 type ailPolicyDecision struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
 }
 
 func callSecretPolicyJSON(fnName string, args map[string]any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), secretPolicyCallTimeout)
+	defer cancel()
 	var dec ailPolicyDecision
-	if err := getSecretPolicyWorker().CallJSONString(context.Background(), fnName, args, &dec); err != nil {
+	if err := getSecretPolicyWorker().CallJSONString(ctx, fnName, args, &dec); err != nil {
 		return err
 	}
 	if !dec.OK {

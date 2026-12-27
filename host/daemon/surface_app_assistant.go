@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sunholo-data/ailang-world/host/assistantail"
+	"github.com/sunholo-data/ailang-world/host/pins"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/toolprobe"
@@ -885,7 +886,7 @@ func (d *Daemon) resolveAssistantAilangBin() string {
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		for _, rel := range []string{
-			filepath.Join(".pinned-ailang", "v1.6.3", "ailang"),
+			filepath.Join(".pinned-ailang", pins.ReleaseFor(pins.RoleInterpreter).Release, "ailang"),
 			filepath.Join(".pinned-ailang", "ailang"),
 		} {
 			p := filepath.Join(home, rel)
