@@ -81,7 +81,7 @@ fi
 ( cd "$out" && "${sum[@]}" "${assets[@]}" > SHA256SUMS )
 
 digest() { awk -v f="$1" '$2 == f || $2 == "*" f { print $1 }' "$out/SHA256SUMS"; }
-sed -e "s/@VERSION@/$bare/g" \
+sed -e "s/__VERSION__/$bare/g" \
   -e "s/@SHA256_DARWIN_ARM64@/$(digest "ailang-world-$bare-darwin-arm64.tar.gz")/g" \
   -e "s/@SHA256_LINUX_AMD64@/$(digest "ailang-world-$bare-linux-amd64.tar.gz")/g" \
   "$here/ailang-world.rb.tmpl" > "$out/ailang-world.rb"

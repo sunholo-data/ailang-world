@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/agentrun"
+	"github.com/sunholo-data/ailang-world/host/ailworker"
 	"github.com/sunholo-data/ailang-world/host/archive"
 	"github.com/sunholo-data/ailang-world/host/capsule"
 	"github.com/sunholo-data/ailang-world/host/checkrun"
@@ -1240,6 +1241,12 @@ func TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential(t *testing.T)
 		// Row 277 M1: host/connector's stdio MCP gateway launches external MCP
 		// servers in a minimal allowlisted environment.
 		"host/connector/stdio.go": {driveConnectorStdio},
+		// Session-scoped stdio connectors keep one child alive across calls.
+		"host/connector/stdio_session.go": {driveConnectorStdioSession},
+		// op:// secrets are resolved by the 1Password CLI.
+		"host/connector/op.go": {driveOnePasswordRead},
+		// The warm AILANG policy worker.
+		"host/ailworker/worker.go": {driveAilworker},
 	}
 	if len(drivers) != len(files) {
 		t.Fatalf("AC10(a): %d files carry subprocess sites %v but %d have drivers; "+
@@ -1407,11 +1414,47 @@ func driveSSHSign(t *testing.T, probe string) {
 
 func driveConnectorStdio(t *testing.T, probe string) {
 	t.Helper()
+	driveConnectorProbe(t, probe, false)
+}
+
+func driveConnectorStdioSession(t *testing.T, probe string) {
+	t.Helper()
+	driveConnectorProbe(t, probe, true)
+}
+
+// driveOnePasswordRead puts the probe on PATH as `op`. The version banner it
+// prints comes back as the "secret".
+func driveOnePasswordRead(t *testing.T, probe string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Symlink(probe, filepath.Join(dir, "op")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, err := connector.ReadOnePasswordSecret("op://vault/item/field", ""); err != nil {
+		t.Fatalf("connector.ReadOnePasswordSecret via the probe: %v", err)
+	}
+}
+
+// driveAilworker starts the policy worker with the probe standing in for
+// ailang. The probe speaks no JSON-RPC, so the call must fail after the launch.
+func driveAilworker(t *testing.T, probe string) {
+	t.Helper()
+	w := ailworker.NewWithBin(probe, "probe/policy.ail", []byte("module probe/policy\n"))
+	defer func() { _ = w.Close() }()
+	if _, err := w.Call(boundedTestContext(t), "noop", nil); err == nil {
+		t.Fatal("the env-dumping probe answered as an AILANG worker")
+	}
+}
+
+func driveConnectorProbe(t *testing.T, probe string, sessionScoped bool) {
+	t.Helper()
 	cfgJSON, err := json.Marshal(map[string]any{
-		"schema":    connector.SchemaV1,
-		"name":      "probe-conn",
-		"transport": connector.TransportStdio,
-		"command":   []string{probe},
+		"schema":         connector.SchemaV1,
+		"name":           "probe-conn",
+		"session_scoped": sessionScoped,
+		"transport":      connector.TransportStdio,
+		"command":        []string{probe},
 		"tools": map[string]any{
 			"ping": map[string]any{"mode": connector.ModeRead},
 		},
@@ -1429,6 +1472,7 @@ func driveConnectorStdio(t *testing.T, probe string) {
 	if err != nil {
 		t.Fatalf("connector.NewGateway: %v", err)
 	}
+	defer func() { _ = gw.Close() }()
 	// The probe exits after dumping its environment without speaking MCP JSON-RPC,
 	// so Call returns a read error after the subprocess has run and written the dump.
 	_, _ = gw.Call(boundedTestContext(t), connector.EpisodeContext{EpisodeID: "ac10"}, "probe-conn", "ping", nil)
