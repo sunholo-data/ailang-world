@@ -1357,6 +1357,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /surface/apps/run-ail", d.approvalRoute(d.handleSurfaceAppAILRun))
 	mux.HandleFunc("GET /surface/apps/connectors.json", d.approvalRoute(d.handleSurfaceAppConnectors))
 	mux.HandleFunc("POST /surface/apps/connectors/call", d.approvalRoute(d.handleSurfaceAppConnectorCall))
+	mux.HandleFunc("POST /surface/apps/connectors/allow-domain", d.approvalRoute(d.handleSurfaceAppConnectorAllowDomain))
 	mux.HandleFunc("POST /surface/apps/docparse/run", d.approvalRoute(d.handleSurfaceDocparseRun))
 	mux.HandleFunc("POST /surface/apps/files/open", d.approvalRoute(d.handleSurfaceFilesOpen))
 	mux.HandleFunc("POST /surface/apps/files/run", d.approvalRoute(d.handleSurfaceFilesRun))

@@ -21,10 +21,11 @@ import (
 // EffectMcpCall is the Row 277 grant effect name authorizing connector calls.
 const EffectMcpCall = "Mcp.Call"
 
-// daemonConnectors loads pinned world/connector/v1 configs from ConnectorsDir
-// at daemon startup and implements projection.ConnectorProvider per session.
+// daemonConnectors loads world/connector/v1 configs from ConnectorsDir and
+// implements projection.ConnectorProvider per session. Changes on disk (such
+// as updated allowed_domains) are picked up automatically with zero restart.
 type daemonConnectors struct {
-	configs      []*connector.Config
+	dir          string
 	workspace    *workspaceTools
 	store        messagesLedgerStore
 	commitBudget time.Duration
@@ -32,27 +33,52 @@ type daemonConnectors struct {
 	errLog       io.Writer
 
 	mu       sync.Mutex
+	configs  []*connector.Config
+	dirSig   string
 	gateways map[string]*connector.Gateway
 	epCtxs   map[string]connector.EpisodeContext
 	ghRunner connector.GHRunner // test override
 }
 
-func newDaemonConnectors(dir string, ws *workspaceTools, errLog io.Writer) *daemonConnectors {
-	dc := &daemonConnectors{
-		workspace: ws,
-		errLog:    errLog,
-		gateways:  map[string]*connector.Gateway{},
-		epCtxs:    map[string]connector.EpisodeContext{},
-	}
+func connectorDirSignature(dir string) string {
+	dir = strings.TrimSpace(dir)
 	if dir == "" {
-		return dc
+		return ""
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasSuffix(e.Name(), ".proposed.json") {
+			continue
+		}
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	for _, name := range names {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(&b, "%s:%d:%d;", name, info.Size(), info.ModTime().UnixNano())
+	}
+	return b.String()
+}
+
+func loadConnectorConfigs(dir string, errLog io.Writer) []*connector.Config {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return nil
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if !os.IsNotExist(err) && errLog != nil {
 			fmt.Fprintf(errLog, "ailang-worldd: connectors dir %q unreadable: %v\n", dir, err)
 		}
-		return dc
+		return nil
 	}
 	var names []string
 	for _, e := range entries {
@@ -63,6 +89,7 @@ func newDaemonConnectors(dir string, ws *workspaceTools, errLog io.Writer) *daem
 	}
 	sort.Strings(names)
 	seen := map[string]bool{}
+	var configs []*connector.Config
 	for _, name := range names {
 		full := filepath.Join(dir, name)
 		cfg, err := connector.LoadConfig(full, "")
@@ -79,9 +106,68 @@ func newDaemonConnectors(dir string, ws *workspaceTools, errLog io.Writer) *daem
 			continue
 		}
 		seen[cfg.Name] = true
-		dc.configs = append(dc.configs, cfg)
+		configs = append(configs, cfg)
 	}
+	return configs
+}
+
+func newDaemonConnectors(dir string, ws *workspaceTools, errLog io.Writer) *daemonConnectors {
+	dc := &daemonConnectors{
+		dir:       strings.TrimSpace(dir),
+		workspace: ws,
+		errLog:    errLog,
+		gateways:  map[string]*connector.Gateway{},
+		epCtxs:    map[string]connector.EpisodeContext{},
+	}
+	if dc.dir == "" {
+		return dc
+	}
+	dc.dirSig = connectorDirSignature(dc.dir)
+	dc.configs = loadConnectorConfigs(dc.dir, errLog)
 	return dc
+}
+
+// Reload forces a zero-restart reload of connector configs from ConnectorsDir
+// and propagates the updated configs to all active session gateways.
+func (dc *daemonConnectors) Reload() bool {
+	if dc == nil || dc.dir == "" {
+		return false
+	}
+	return dc.reloadLocked(true)
+}
+
+// reloadIfChanged re-reads ConnectorsDir only when file metadata has changed,
+// propagating updated configs to all live session gateways without restart.
+func (dc *daemonConnectors) reloadIfChanged() bool {
+	if dc == nil || dc.dir == "" {
+		return false
+	}
+	return dc.reloadLocked(false)
+}
+
+func (dc *daemonConnectors) reloadLocked(force bool) bool {
+	sig := connectorDirSignature(dc.dir)
+	dc.mu.Lock()
+	if !force && sig == dc.dirSig {
+		dc.mu.Unlock()
+		return false
+	}
+	dc.mu.Unlock()
+
+	configs := loadConnectorConfigs(dc.dir, dc.errLog)
+	dc.mu.Lock()
+	dc.dirSig = sig
+	dc.configs = configs
+	gws := make([]*connector.Gateway, 0, len(dc.gateways))
+	for _, gw := range dc.gateways {
+		gws = append(gws, gw)
+	}
+	dc.mu.Unlock()
+
+	for _, gw := range gws {
+		gw.UpdateConfigs(configs)
+	}
+	return true
 }
 
 func (dc *daemonConnectors) setGHRunner(r connector.GHRunner) {
@@ -94,7 +180,14 @@ func (dc *daemonConnectors) setGHRunner(r connector.GHRunner) {
 }
 
 func (dc *daemonConnectors) gatewayFor(binding *authority.SessionBinding) *connector.Gateway {
-	if dc == nil || binding == nil || len(dc.configs) == 0 {
+	if dc == nil || binding == nil {
+		return nil
+	}
+	dc.reloadIfChanged()
+	dc.mu.Lock()
+	hasConfigs := len(dc.configs) > 0
+	dc.mu.Unlock()
+	if !hasConfigs {
 		return nil
 	}
 	var grants []connector.Grant

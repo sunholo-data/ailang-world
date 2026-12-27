@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -57,14 +58,15 @@ type surfaceAppConnectorTool struct {
 // returned by GET /surface/apps/connectors.json. Never includes secret contents,
 // secret paths, headers, or command arguments.
 type surfaceAppConnectorEntry struct {
-	Name         string                    `json:"name"`
-	Installed    bool                      `json:"installed"`
-	Transport    string                    `json:"transport,omitempty"`
-	Tools        []surfaceAppConnectorTool `json:"tools"`
-	SecretStatus string                    `json:"secret_status,omitempty"`
-	Digest       string                    `json:"digest,omitempty"`
-	Error        string                    `json:"error,omitempty"`
-	SetupHint    string                    `json:"setup_hint,omitempty"`
+	Name           string                    `json:"name"`
+	Installed      bool                      `json:"installed"`
+	Transport      string                    `json:"transport,omitempty"`
+	Tools          []surfaceAppConnectorTool `json:"tools"`
+	AllowedDomains []string                  `json:"allowed_domains,omitempty"`
+	SecretStatus   string                    `json:"secret_status,omitempty"`
+	Digest         string                    `json:"digest,omitempty"`
+	Error          string                    `json:"error,omitempty"`
+	SetupHint      string                    `json:"setup_hint,omitempty"`
 }
 
 type surfaceAppConnectorsResponse struct {
@@ -91,6 +93,8 @@ type surfaceAppConnectorCallReply struct {
 	SummaryMarkdown string            `json:"summary_markdown,omitempty"`
 	AILSource       string            `json:"ail_source,omitempty"`
 	AILSourceSHA256 string            `json:"ail_source_sha256,omitempty"`
+	BlockedHost     string            `json:"blocked_host,omitempty"`
+	AllowedDomains  []string          `json:"allowed_domains,omitempty"`
 	Error           string            `json:"error,omitempty"`
 }
 
@@ -113,11 +117,12 @@ type surfaceConnectorOutputEnvelope struct {
 }
 
 type builtinConnectorTemplate struct {
-	Name         string
-	Transport    string
-	SecretStatus string
-	SetupHint    string
-	Tools        []surfaceAppConnectorTool
+	Name           string
+	Transport      string
+	SecretStatus   string
+	SetupHint      string
+	AllowedDomains []string
+	Tools          []surfaceAppConnectorTool
 }
 
 var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
@@ -135,10 +140,11 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		},
 	},
 	{
-		Name:         "browser",
-		Transport:    connector.TransportStdio,
-		SecretStatus: secretStatusReady,
-		SetupHint:    "mkdir -p ~/.ailang-world/connectors\npython3 -c 'import json,shutil; d=json.load(open(\"apps/browser/browser.connector.json\")); d[\"command\"]=[shutil.which(\"npx\") or \"/opt/homebrew/bin/npx\",\"-y\",\"@playwright/mcp@latest\",\"--headless\",\"--isolated\"]; open(\"'\"$HOME\"'/.ailang-world/connectors/browser.connector.json\",\"w\").write(json.dumps(d,indent=2)+\"\\n\")'",
+		Name:           "browser",
+		Transport:      connector.TransportStdio,
+		SecretStatus:   secretStatusReady,
+		AllowedDomains: []string{"localhost", "127.0.0.1"},
+		SetupHint:      "mkdir -p ~/.ailang-world/connectors\npython3 -c 'import json,shutil; d=json.load(open(\"apps/browser/browser.connector.json\")); d[\"command\"]=[shutil.which(\"npx\") or \"/opt/homebrew/bin/npx\",\"-y\",\"@playwright/mcp@latest\",\"--headless\",\"--isolated\"]; open(\"'\"$HOME\"'/.ailang-world/connectors/browser.connector.json\",\"w\").write(json.dumps(d,indent=2)+\"\\n\")'",
 		Tools: []surfaceAppConnectorTool{
 			{Name: "browser_console_messages", Mode: connector.ModeRead, Description: "Read browser console messages"},
 			{Name: "browser_navigate", Mode: connector.ModeRead, Description: "Navigate confined browser to an allowlisted URL"},
@@ -356,6 +362,10 @@ func (d *Daemon) handleSurfaceAppConnectors(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if d.connectors != nil {
+		d.connectors.reloadIfChanged()
+	}
+
 	dir := strings.TrimSpace(d.cfg.ConnectorsDir)
 	files, err := listConnectorJSONFiles(dir)
 	if err != nil {
@@ -383,19 +393,27 @@ func (d *Daemon) handleSurfaceAppConnectors(w http.ResponseWriter, r *http.Reque
 			}
 			continue
 		}
+		if _, exists := byName[cfg.Name]; exists {
+			continue
+		}
 		status := checkConnectorSecretsStatus(cfg)
 		hint := ""
 		if status != secretStatusReady {
 			hint = builtinSetupHintFor(cfg.Name)
 		}
+		var allowedDomains []string
+		if len(cfg.AllowedDomains) > 0 {
+			allowedDomains = append([]string(nil), cfg.AllowedDomains...)
+		}
 		byName[cfg.Name] = surfaceAppConnectorEntry{
-			Name:         cfg.Name,
-			Installed:    true,
-			Transport:    cfg.Transport,
-			Tools:        sortedConnectorTools(cfg),
-			SecretStatus: status,
-			Digest:       cfg.Digest,
-			SetupHint:    hint,
+			Name:           cfg.Name,
+			Installed:      true,
+			Transport:      cfg.Transport,
+			Tools:          sortedConnectorTools(cfg),
+			AllowedDomains: allowedDomains,
+			SecretStatus:   status,
+			Digest:         cfg.Digest,
+			SetupHint:      hint,
 		}
 	}
 
@@ -405,13 +423,18 @@ func (d *Daemon) handleSurfaceAppConnectors(w http.ResponseWriter, r *http.Reque
 		}
 		toolsCopy := make([]surfaceAppConnectorTool, len(tpl.Tools))
 		copy(toolsCopy, tpl.Tools)
+		var domainsCopy []string
+		if len(tpl.AllowedDomains) > 0 {
+			domainsCopy = append([]string(nil), tpl.AllowedDomains...)
+		}
 		byName[tpl.Name] = surfaceAppConnectorEntry{
-			Name:         tpl.Name,
-			Installed:    false,
-			Transport:    tpl.Transport,
-			Tools:        toolsCopy,
-			SecretStatus: tpl.SecretStatus,
-			SetupHint:    tpl.SetupHint,
+			Name:           tpl.Name,
+			Installed:      false,
+			Transport:      tpl.Transport,
+			Tools:          toolsCopy,
+			AllowedDomains: domainsCopy,
+			SecretStatus:   tpl.SecretStatus,
+			SetupHint:      tpl.SetupHint,
 		}
 	}
 
@@ -440,26 +463,28 @@ func sanitizeConnectorLoadError(err error, fullPath string) string {
 	return msg
 }
 
-func (d *Daemon) loadInstalledSurfaceConnector(name string) (*connector.Config, bool, error) {
+func (d *Daemon) findInstalledSurfaceConnector(name string) (string, *connector.Config, bool, error) {
 	dir := strings.TrimSpace(d.cfg.ConnectorsDir)
 	if dir == "" {
-		return nil, false, nil
+		return "", nil, false, nil
 	}
 	files, err := listConnectorJSONFiles(dir)
 	if err != nil {
-		return nil, false, err
+		return "", nil, false, err
 	}
-	// First check exact filename matches (<name>.json or <name>.connector.json)
-	preferred := []string{name + ".json", name + ".connector.json"}
+	// Check canonical filenames in the same sorted order as listConnectorJSONFiles
+	// (<name>.connector.json before <name>.json) so listing, execution, and
+	// allow-domain updates always target the exact same file.
+	preferred := []string{name + ".connector.json", name + ".json"}
 	for _, cand := range preferred {
 		full := filepath.Join(dir, cand)
 		if info, statErr := os.Lstat(full); statErr == nil && info.Mode().IsRegular() {
 			cfg, loadErr := connector.LoadConfig(full, "")
 			if loadErr != nil {
-				return nil, true, loadErr
+				return full, nil, true, loadErr
 			}
 			if cfg.Name == name {
-				return cfg, true, nil
+				return full, cfg, true, nil
 			}
 		}
 	}
@@ -471,10 +496,15 @@ func (d *Daemon) loadInstalledSurfaceConnector(name string) (*connector.Config, 
 			continue
 		}
 		if cfg.Name == name {
-			return cfg, true, nil
+			return full, cfg, true, nil
 		}
 	}
-	return nil, false, nil
+	return "", nil, false, nil
+}
+
+func (d *Daemon) loadInstalledSurfaceConnector(name string) (*connector.Config, bool, error) {
+	_, cfg, found, err := d.findInstalledSurfaceConnector(name)
+	return cfg, found, err
 }
 
 // handleSurfaceAppConnectorCall serves POST /surface/apps/connectors/call behind approvalRoute.
@@ -544,6 +574,10 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 	if !safeConnectorToolRe.MatchString(toolName) {
 		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid tool name")
 		return
+	}
+
+	if d.connectors != nil {
+		d.connectors.reloadIfChanged()
 	}
 
 	cfg, found, err := d.loadInstalledSurfaceConnector(connName)
@@ -638,6 +672,10 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 		// follow-up inspection tool (browser_snapshot / browser_take_screenshot /
 		// browser_console_messages) and browser_navigate is allowlisted read-only,
 		// run browser_navigate first on the same warm session before inspecting.
+		// When browser_snapshot also requests include_screenshot=true and
+		// browser_take_screenshot is allowlisted read-only, capture both snapshot
+		// and screenshot on the exact same warm session and return a unified
+		// MCP content payload.
 		navURL := ""
 		if cfg.SessionScoped && toolName != "browser_navigate" {
 			if navSpec, ok := cfg.Tools["browser_navigate"]; ok && navSpec.Mode == connector.ModeRead {
@@ -646,9 +684,20 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 				}
 			}
 		}
+		wantScreenshot := false
+		if cfg.SessionScoped && toolName == "browser_snapshot" {
+			if rawInc, ok := args["include_screenshot"].(bool); ok && rawInc {
+				if shotSpec, ok := cfg.Tools["browser_take_screenshot"]; ok && shotSpec.Mode == connector.ModeRead {
+					wantScreenshot = true
+				}
+			}
+		}
 		budget := 1
 		if navURL != "" {
-			budget = 2
+			budget++
+		}
+		if wantScreenshot {
+			budget++
 		}
 		var gw *connector.Gateway
 		gw, callErr = connector.NewGateway([]*connector.Config{cfg}, []connector.Grant{
@@ -664,16 +713,30 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 			}
 			if callErr == nil {
 				callArgs := args
-				if navURL != "" {
+				if navURL != "" || wantScreenshot {
 					callArgs = make(map[string]any, len(args))
 					for k, v := range args {
-						if k == "url" {
+						if k == "url" || k == "include_screenshot" {
 							continue
 						}
 						callArgs[k] = v
 					}
 				}
 				callRec, callErr = gw.Call(callCtx, epCtx, cfg.Name, toolName, callArgs)
+			}
+			if callErr == nil && wantScreenshot && callRec != nil {
+				shotRec, shotErr := gw.Call(callCtx, epCtx, cfg.Name, "browser_take_screenshot", map[string]any{})
+				shotResp := ""
+				if shotRec != nil {
+					shotResp = shotRec.Response
+					callRec.DurationMS += shotRec.DurationMS
+				}
+				merged := mergeBrowserSnapshotAndScreenshot(navURL, callRec.Response, shotResp, shotErr)
+				if merged != "" {
+					callRec.Response = merged
+					sum := sha256.Sum256([]byte(merged))
+					callRec.ResponseSHA256 = "sha256:" + hex.EncodeToString(sum[:])
+				}
 			}
 		}
 	}
@@ -715,7 +778,20 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 	var summaryMD, ailSource, ailSourceSHA string
 	truth := connector.TruthClaimed
 
+	var blockedHost string
+	var allowedDomains []string
+	if len(cfg.AllowedDomains) > 0 {
+		allowedDomains = append([]string(nil), cfg.AllowedDomains...)
+	}
+
 	if callErr != nil {
+		var dbe *connector.DomainBlockedError
+		if errors.As(callErr, &dbe) {
+			blockedHost = dbe.Host
+			if len(dbe.AllowedDomains) > 0 {
+				allowedDomains = append([]string(nil), dbe.AllowedDomains...)
+			}
+		}
 		msg := strings.TrimSpace(connector.Redact(callErr.Error(), resolvedSecrets))
 		if len(msg) > maxAppRunErrorBytes {
 			msg = msg[:maxAppRunErrorBytes] + "…"
@@ -789,6 +865,22 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 		rec.PreviewJSON = boundedUTF8Preview(outBytes, maxAppRunPreviewBytes)
 		runRef = formatAppRunRef(cfg.Name, runID, "output.json")
 
+		if cfg.Name == "browser" {
+			if imgBytes, imgExt, ok := extractFirstMCPImageBytes(redactedResp); ok {
+				imgName := "screenshot" + imgExt
+				if wErr := os.WriteFile(filepath.Join(outputsDir, imgName), imgBytes, 0o600); wErr == nil {
+					imgSum := sha256.Sum256(imgBytes)
+					rec.Outputs = append(rec.Outputs, AppRunArtifact{
+						Name:        imgName,
+						Bytes:       int64(len(imgBytes)),
+						SHA256:      hex.EncodeToString(imgSum[:]),
+						MimeType:    detectArtifactMimeType(imgName),
+						DownloadURL: appRunBlobURL(cfg.Name, runID, imgName, true),
+					})
+				}
+			}
+		}
+
 		// For the Gemini & Dev Docs app, also emit a structured Markdown artifact
 		// formatted via apps/docs/app.ail so Document Studio receives readable
 		// headings, metadata, sections, and citations instead of the raw envelope.
@@ -838,9 +930,123 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 		SummaryMarkdown: summaryMD,
 		AILSource:       ailSource,
 		AILSourceSHA256: ailSourceSHA,
+		BlockedHost:     blockedHost,
+		AllowedDomains:  allowedDomains,
 		Error:           rec.Error,
 	}
 	writeApprovalJSON(w, http.StatusOK, reply)
+}
+
+// mergeBrowserSnapshotAndScreenshot combines the MCP results of browser_snapshot
+// and browser_take_screenshot captured in one warm Playwright session into a
+// single MCP-compatible JSON payload containing both image and text content blocks.
+func mergeBrowserSnapshotAndScreenshot(navURL, snapResp, shotResp string, shotErr error) string {
+	var snapObj any
+	if trimmed := strings.TrimSpace(snapResp); trimmed != "" {
+		if err := json.Unmarshal([]byte(trimmed), &snapObj); err != nil {
+			snapObj = trimmed
+		}
+	}
+	var shotObj any
+	if trimmed := strings.TrimSpace(shotResp); trimmed != "" {
+		if err := json.Unmarshal([]byte(trimmed), &shotObj); err != nil {
+			shotObj = trimmed
+		}
+	}
+
+	var content []any
+	if snapMap, ok := snapObj.(map[string]any); ok {
+		if blocks, ok := snapMap["content"].([]any); ok {
+			content = append(content, blocks...)
+		} else if trimmed := strings.TrimSpace(snapResp); trimmed != "" {
+			content = append(content, map[string]any{"type": "text", "text": trimmed})
+		}
+	} else if trimmed := strings.TrimSpace(snapResp); trimmed != "" {
+		content = append(content, map[string]any{"type": "text", "text": trimmed})
+	}
+	if shotMap, ok := shotObj.(map[string]any); ok {
+		if blocks, ok := shotMap["content"].([]any); ok {
+			for _, b := range blocks {
+				if bm, ok := b.(map[string]any); ok && bm["type"] == "image" {
+					content = append(content, bm)
+				}
+			}
+		}
+	}
+
+	out := map[string]any{
+		"bundle":  "snapshot_and_screenshot",
+		"content": content,
+	}
+	if navURL != "" {
+		out["url"] = navURL
+	}
+	if snapObj != nil {
+		out["snapshot"] = snapObj
+	}
+	if shotObj != nil {
+		out["screenshot"] = shotObj
+	}
+	if shotErr != nil {
+		out["screenshot_error"] = strings.TrimSpace(shotErr.Error())
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return snapResp
+	}
+	return string(b)
+}
+
+func extractFirstMCPImageBytes(raw string) ([]byte, string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed[0] != '{' {
+		return nil, "", false
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+		return nil, "", false
+	}
+	blocks, ok := parsed["content"].([]any)
+	if !ok {
+		return nil, "", false
+	}
+	for _, b := range blocks {
+		bm, ok := b.(map[string]any)
+		if !ok || bm["type"] != "image" {
+			continue
+		}
+		mimeStr, _ := bm["mimeType"].(string)
+		if mimeStr == "" {
+			mimeStr, _ = bm["mime_type"].(string)
+		}
+		var ext string
+		switch strings.ToLower(strings.TrimSpace(mimeStr)) {
+		case "image/png":
+			ext = ".png"
+		case "image/jpeg":
+			ext = ".jpg"
+		case "image/webp":
+			ext = ".webp"
+		default:
+			continue
+		}
+		dataStr, _ := bm["data"].(string)
+		clean := strings.Map(func(r rune) rune {
+			if r == ' ' || r == '\n' || r == '\r' || r == '\t' {
+				return -1
+			}
+			return r
+		}, dataStr)
+		if clean == "" || len(clean) > 8*1024*1024 {
+			continue
+		}
+		decoded, err := base64.StdEncoding.DecodeString(clean)
+		if err != nil || len(decoded) == 0 {
+			continue
+		}
+		return decoded, ext, true
+	}
+	return nil, "", false
 }
 
 // extractConnectorItems unwraps common MCP result shapes (content[0].text JSON,
