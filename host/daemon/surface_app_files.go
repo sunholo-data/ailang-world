@@ -467,6 +467,33 @@ func (d *Daemon) handleSurfaceFilesOpen(w http.ResponseWriter, r *http.Request, 
 			if len(parentTrail) == 0 && parentRec.App != "" {
 				parentTrail = append(parentTrail, parentRec.App)
 			}
+			// Opening a raw docs connector envelope (.json) in Studio hands over a
+			// structured Markdown document instead of raw world/connector-output/v1 JSON.
+			if strings.EqualFold(parentRec.App, "docs") && strings.EqualFold(filepath.Ext(safeName), ".json") {
+				rawSum := sha256.Sum256(rawBytes)
+				rawSHA := hex.EncodeToString(rawSum[:])
+				mdContent := d.formatDocsConnectorMarkdown(r.Context(), rawBytes, parentRec.Action, nil)
+				mdName := deriveFilesSavedName(safeName, ".md")
+				trail := append([]string(nil), parentTrail...)
+				writeApprovalJSON(w, http.StatusOK, surfaceFilesOpenResponse{
+					Schema:           SurfaceFilesOpenSchema,
+					Filename:         mdName,
+					Ext:              ".md",
+					FormatMode:       filesFormatDirect,
+					FormatLabel:      "Gemini Docs (Markdown)",
+					Editable:         true,
+					DefaultExportExt: ".md",
+					Content:          mdContent,
+					Bytes:            int64(len(mdContent)),
+					SHA256:           rawSHA,
+					SourceKind:       sourceKind,
+					SourceRepo:       sourceRepo,
+					SourcePath:       sourcePath,
+					ParentRunRef:     parentRunRef,
+					ChainTrail:       trail,
+				})
+				return
+			}
 		}
 
 	default:

@@ -1117,3 +1117,210 @@
   word-break: break-all;
   color: var(--sub);
 }
+
+/* Structured Gemini & Dev Docs Reader (scannable cards, chunk IDs, safe links, copyable code) */
+.mcpw-docs-results {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mcpw-docs-warn {
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, #d97706 40%, var(--line));
+  background: color-mix(in srgb, #d97706 10%, var(--panel));
+  color: var(--ink, var(--text));
+  font: 500 12.5px/1.45 var(--font);
+}
+
+.mcpw-docs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mcpw-docs-card,
+.mcpw-docs-article {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 15px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.mcpw-docs-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mcpw-docs-card-title,
+.mcpw-docs-article-title {
+  margin: 0;
+  font: 680 14.5px/1.35 var(--font);
+  letter-spacing: -0.01em;
+  color: var(--ink, var(--text));
+  overflow-wrap: anywhere;
+}
+
+.mcpw-docs-article-title {
+  font-size: 16px;
+}
+
+.mcpw-docs-title-link,
+.mcpw-docs-inline-link {
+  color: var(--app, #0f766e);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mcpw-docs-title-link:hover,
+.mcpw-docs-inline-link:hover {
+  opacity: 0.85;
+}
+
+.mcpw-docs-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mcpw-docs-chunk-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.mcpw-docs-chunk-pill {
+  font: 500 11px/1.35 var(--mono);
+  color: var(--ink, var(--text));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 340px;
+}
+
+.mcpw-docs-copy-btn,
+.mcpw-copy-code-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--sub);
+  font: 600 10.5px/1 var(--mono);
+  cursor: pointer;
+}
+
+.mcpw-docs-copy-btn:hover,
+.mcpw-copy-code-btn:hover {
+  color: var(--ink, var(--text));
+  border-color: var(--appEdge, var(--line));
+}
+
+.mcpw-docs-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--sub);
+  font: 500 11px/1 var(--mono);
+}
+
+.mcpw-docs-link {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--appEdge, var(--line));
+  background: var(--appBand, var(--panel));
+  color: var(--app, #0f766e);
+  font: 600 11px/1 var(--mono);
+  text-decoration: none;
+}
+
+.mcpw-docs-link:hover {
+  text-decoration: underline;
+}
+
+.mcpw-docs-card-body,
+.mcpw-docs-article-body {
+  font: 400 13px/1.55 var(--font);
+  color: var(--ink, var(--text));
+  overflow-wrap: anywhere;
+}
+
+.mcpw-docs-md > *:first-child {
+  margin-top: 0;
+}
+
+.mcpw-docs-md > *:last-child {
+  margin-bottom: 0;
+}
+
+.mcpw-docs-md-h {
+  font-size: 13.5px;
+}
+
+.mcpw-docs-hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 10px 0;
+}
+
+.mcpw-docs-subhead {
+  margin: 6px 0 0;
+  font: 650 11.5px/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--sub);
+}
+
+.mcpw-code-block {
+  margin: 8px 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.mcpw-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--card) 55%, var(--panel));
+}
+
+.mcpw-code-lang {
+  font: 600 10.5px/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--sub);
+}
+
+.mcpw-code-pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
