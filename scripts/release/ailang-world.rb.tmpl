@@ -2,18 +2,18 @@
 class AilangWorld < Formula
   desc "Local daemon where AI agents work through typed, verified state transitions"
   homepage "https://www.sunholo.com/ailang-world/"
-  version "@VERSION@"
+  version "__VERSION__"
   license "Apache-2.0"
 
   on_macos do
     depends_on arch: :arm64
-    url "https://github.com/sunholo-data/ailang-world/releases/download/v@VERSION@/ailang-world-@VERSION@-darwin-arm64.tar.gz"
+    url "https://github.com/sunholo-data/ailang-world/releases/download/v__VERSION__/ailang-world-__VERSION__-darwin-arm64.tar.gz"
     sha256 "@SHA256_DARWIN_ARM64@"
   end
 
   on_linux do
     depends_on arch: :x86_64
-    url "https://github.com/sunholo-data/ailang-world/releases/download/v@VERSION@/ailang-world-@VERSION@-linux-amd64.tar.gz"
+    url "https://github.com/sunholo-data/ailang-world/releases/download/v__VERSION__/ailang-world-__VERSION__-linux-amd64.tar.gz"
     sha256 "@SHA256_LINUX_AMD64@"
   end
 
