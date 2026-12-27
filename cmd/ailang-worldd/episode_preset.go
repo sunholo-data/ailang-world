@@ -14,9 +14,14 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/daemon"
+	"github.com/sunholo-data/ailang-world/host/episodeguard"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/worktree"
 )
+
+// episodeGuardCheck is the shared duplicate-launch guard invoked by CLI and
+// operator-runner episode starts; tests may wrap it without bypassing production wiring.
+var episodeGuardCheck = episodeguard.CheckAndReserve
 
 func derivePresetEpisode(name, root, sessions string, now int64) (string, error) {
 	base := name + "-" + time.Unix(now, 0).Local().Format("0601021504")
@@ -339,7 +344,7 @@ func readPresetStartTask(task string) (string, []byte, error) {
 	return path, data, err
 }
 
-func runPresetEpisodeStart(fs *flag.FlagSet, pos []string, name, dir, profilesDir, task string, specs []string, fromAllowance bool, out, errOut io.Writer, env sessionEnv) int {
+func runPresetEpisodeStart(fs *flag.FlagSet, pos []string, name, dir, profilesDir, task string, specs []string, fromAllowance, confirmDuplicate bool, launchID string, out, errOut io.Writer, env sessionEnv) int {
 	fail := func(err error) int {
 		fmt.Fprintln(errOut, "ailang-worldd episode start: "+err.Error())
 		return exitUsage
@@ -368,6 +373,13 @@ func runPresetEpisodeStart(fs *flag.FlagSet, pos []string, name, dir, profilesDi
 	}
 	read, err := resolvePresetStart(ctx, name, dir, profilesDir, input, env.now)
 	if err != nil {
+		if launchID != "" {
+			if p, pErr := loadLaunchPreset(ctx, name, dir, profilesDir, input.workspaceRoot); pErr == nil {
+				if credPath, cErr := credentialsFor(p.Daemon.DB, p.Daemon.CredentialsDB); cErr == nil {
+					_ = episodeguard.MarkFailed(credPath, launchID, err.Error(), env.now())
+				}
+			}
+		}
 		return fail(err)
 	}
 	req, p := read.mint, read.preset
@@ -380,6 +392,52 @@ func runPresetEpisodeStart(fs *flag.FlagSet, pos []string, name, dir, profilesDi
 		}
 	}
 	ep := req.episode
+
+	// Shared duplicate-launch guard: runs BEFORE worktree creation, session mint,
+	// or standing-allowance draw across every start route.
+	var guardRes episodeguard.Reservation
+	if req.start != nil && req.start.Task != nil && strings.TrimSpace(req.start.Task.SHA256) != "" {
+		exactDigest, altDigest := episodeguard.TaskBytesDigests(read.task)
+		if exactDigest == "" {
+			exactDigest = req.start.Task.SHA256
+		}
+		var guardErr error
+		guardRes, guardErr = episodeGuardCheck(ctx, episodeguard.Request{
+			CredentialsPath:  req.credPath,
+			WorldDBPath:      req.db,
+			Preset:           name,
+			EpisodeID:        ep,
+			TaskSHA256:       exactDigest,
+			AltTaskSHA256:    altDigest,
+			ConfirmDuplicate: confirmDuplicate,
+			ExistingLaunchID: launchID,
+			Source:           "cli",
+			Now:              env.now(),
+		})
+		if guardErr != nil {
+			if launchID != "" {
+				_ = episodeguard.MarkFailed(req.credPath, launchID, guardErr.Error(), env.now())
+			}
+			var dupErr *episodeguard.DuplicateError
+			if errors.As(guardErr, &dupErr) {
+				return fail(presetRefusal(dupErr.Error(), "an identical preset+task episode is already running", "pass --confirm-duplicate to start another episode anyway"))
+			}
+			fmt.Fprintln(errOut, "ailang-worldd episode start: "+guardErr.Error())
+			return exitFatal
+		}
+	}
+	provisioned := false
+	defer func() {
+		if provisioned {
+			return
+		}
+		if launchID != "" {
+			_ = guardRes.MarkFailed("episode start did not complete", env.now())
+		} else {
+			_ = guardRes.Release(env.now())
+		}
+	}()
+
 	effectLock, err := terminalEpisodeLock(req.credPath, ep, nil)
 	if err != nil {
 		return fail(err)
@@ -414,8 +472,14 @@ func runPresetEpisodeStart(fs *flag.FlagSet, pos []string, name, dir, profilesDi
 	if code := provisionEpisode(req, effectLock, out, errOut, env); code != exitOK {
 		return code
 	}
+	provisioned = true
+	_ = guardRes.BindEpisode(ep, input.launching, env.now())
 	if input.launching {
-		return launchEpisode(ep, name, dir, input.headless, input.interactive, out, errOut, effectLock, input.hostsDir, acpLaunchOptions{enabled: input.acp, cmd: input.acpCmd})
+		code := launchEpisode(ep, name, dir, input.headless, input.interactive, out, errOut, effectLock, input.hostsDir, acpLaunchOptions{enabled: input.acp, cmd: input.acpCmd})
+		if code != exitOK {
+			_ = guardRes.MarkFailed(fmt.Sprintf("episode launch exited %d", code), env.now())
+		}
+		return code
 	}
 	taskPath := ""
 	if taskRecord != nil {

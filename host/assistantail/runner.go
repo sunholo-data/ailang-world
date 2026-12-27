@@ -12,7 +12,6 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -24,7 +23,14 @@ import (
 //go:embed policy.ail
 var policySource []byte
 
-const evalTimeout = 10 * time.Second
+const evalTimeout = 30 * time.Second
+
+func resolvePolicyBin(ailangBin string) (string, error) {
+	if bin := strings.TrimSpace(ailangBin); bin != "" {
+		return bin, nil
+	}
+	return ailworker.ResolveAilangBin()
+}
 
 var (
 	policyWorkersMu sync.Mutex
@@ -66,34 +72,58 @@ type NoteSummary struct {
 	Note   string `json:"note"`
 }
 
+// RelatedEpisodeCandidate is one classified episode summary passed to AILANG
+// policy to detect running or awaiting_review overlap on the same app or preset.
+type RelatedEpisodeCandidate struct {
+	ID        string `json:"id"`
+	Preset    string `json:"preset,omitempty"`
+	App       string `json:"app,omitempty"`
+	Status    string `json:"status"`
+	TaskTitle string `json:"task_title,omitempty"`
+}
+
+// RelatedEpisode is one overlapping running/awaiting_review episode emitted by
+// AILANG policy for assistant overlap warnings and launch cards.
+type RelatedEpisode struct {
+	ID        string `json:"id"`
+	Preset    string `json:"preset,omitempty"`
+	App       string `json:"app,omitempty"`
+	Status    string `json:"status"`
+	TaskTitle string `json:"task_title,omitempty"`
+	URL       string `json:"url"`
+}
+
 // Envelope is the JSON input passed into assistantail/policy.ail.
 type Envelope struct {
-	Proposals   []json.RawMessage `json:"proposals"`
-	A2UICards   []json.RawMessage `json:"a2ui_cards,omitempty"`
-	Presets     []PresetSummary   `json:"presets"`
-	Schedules   []ScheduleSummary `json:"schedules"`
-	ActiveApp   string            `json:"active_app,omitempty"`
-	AppTitle    string            `json:"app_title,omitempty"`
-	SourceFiles []string          `json:"source_files,omitempty"`
-	AppRunRefs  []string          `json:"app_run_refs,omitempty"`
-	Commits     []CommitSummary   `json:"commits,omitempty"`
-	Notes       []NoteSummary     `json:"notes,omitempty"`
-	UserPrompt  string            `json:"user_prompt,omitempty"`
+	Proposals   []json.RawMessage         `json:"proposals"`
+	A2UICards   []json.RawMessage         `json:"a2ui_cards,omitempty"`
+	Presets     []PresetSummary           `json:"presets"`
+	Schedules   []ScheduleSummary         `json:"schedules"`
+	Episodes    []RelatedEpisodeCandidate `json:"episodes,omitempty"`
+	ActiveApp   string                    `json:"active_app,omitempty"`
+	AppTitle    string                    `json:"app_title,omitempty"`
+	SourceFiles []string                  `json:"source_files,omitempty"`
+	AppRunRefs  []string                  `json:"app_run_refs,omitempty"`
+	Commits     []CommitSummary           `json:"commits,omitempty"`
+	Notes       []NoteSummary             `json:"notes,omitempty"`
+	UserPrompt  string                    `json:"user_prompt,omitempty"`
 }
 
 // ValidatedAction is one Action Card approved and constructed by AILANG.
 type ValidatedAction struct {
-	Kind        string `json:"kind"`
-	Label       string `json:"label"`
-	Description string `json:"description,omitempty"`
-	HowTo       string `json:"how_to,omitempty"`
-	Preset      string `json:"preset,omitempty"`
-	Task        string `json:"task,omitempty"`
-	ScheduleID  string `json:"schedule_id,omitempty"`
-	Command     string `json:"command,omitempty"`
-	Arg         string `json:"arg,omitempty"`
-	URL         string `json:"url,omitempty"`
-	Hash        string `json:"hash,omitempty"`
+	Kind            string           `json:"kind"`
+	Label           string           `json:"label"`
+	Description     string           `json:"description,omitempty"`
+	HowTo           string           `json:"how_to,omitempty"`
+	Preset          string           `json:"preset,omitempty"`
+	App             string           `json:"app,omitempty"`
+	Task            string           `json:"task,omitempty"`
+	RelatedEpisodes []RelatedEpisode `json:"related_episodes,omitempty"`
+	ScheduleID      string           `json:"schedule_id,omitempty"`
+	Command         string           `json:"command,omitempty"`
+	Arg             string           `json:"arg,omitempty"`
+	URL             string           `json:"url,omitempty"`
+	Hash            string           `json:"hash,omitempty"`
 }
 
 // RejectedProposal records why AILANG refused one AI-proposed action.
@@ -116,12 +146,12 @@ type Result struct {
 // `ailang serve-api --mcp --verify-contracts` worker (~1ms per warm call) and
 // returns the validated actions and A2UI cards.
 func EvaluateProposals(ctx context.Context, ailangBin string, env Envelope) (Result, error) {
-	bin := strings.TrimSpace(ailangBin)
-	if bin == "" {
-		return Result{}, errors.New("assistantail: ailang binary path is empty")
-	}
 	if len(env.Proposals) == 0 && len(env.A2UICards) == 0 {
 		return Result{OK: true}, nil
+	}
+	bin, err := resolvePolicyBin(ailangBin)
+	if err != nil {
+		return Result{}, fmt.Errorf("assistantail: resolve ailang binary: %w", err)
 	}
 
 	rawEnv, err := json.Marshal(env)
@@ -276,86 +306,196 @@ func DuplicateLaunchAllowed(hasRunningDuplicate, confirmDuplicate bool) bool {
 }
 
 // EvaluateEpisodeStatuses classifies a batch of episodes via live AILANG
-// assistantail/policy.ail when ailangBin is available, falling back to the
-// drift-bound pure mirror when no pinned binary is configured.
+// assistantail/policy.ail. Fails closed (returns an error) if AILANG is
+// unavailable or returns an error; there is no Go fallback.
 func EvaluateEpisodeStatuses(ctx context.Context, ailangBin string, inputs []EpisodeStateInput) ([]EpisodeStatusResult, error) {
 	if len(inputs) == 0 {
 		return nil, nil
 	}
-	bin := strings.TrimSpace(ailangBin)
-	if bin != "" {
-		rawEnv, err := json.Marshal(evaluateEpisodesEnvelope{Episodes: inputs})
-		if err != nil {
-			return nil, fmt.Errorf("assistantail: marshal episodes: %w", err)
-		}
-		callCtx, cancel := context.WithTimeout(ctx, evalTimeout)
-		defer cancel()
-		var res evaluateEpisodesResponse
-		if err := getPolicyWorker(bin).CallJSONString(callCtx, "evaluateEpisodes", map[string]any{
-			"raw": string(rawEnv),
-		}, &res); err == nil && res.OK && len(res.Episodes) == len(inputs) {
-			return res.Episodes, nil
-		}
+	bin, err := resolvePolicyBin(ailangBin)
+	if err != nil {
+		return nil, fmt.Errorf("assistantail: resolve ailang binary: %w", err)
 	}
-	out := make([]EpisodeStatusResult, len(inputs))
-	for i, in := range inputs {
-		finishFailed := in.FinishFailed || FinishOutcomeFailed(in.FinishOutcome)
-		st := ClassifyEpisodeStatus(
-			in.HasFinish,
-			finishFailed,
-			in.InFlight,
-			in.LaunchInProgress,
-			in.RecentActivity,
-			in.SessionUnexpired,
-			in.HasLaunchEnded,
-			in.ExitUnproven,
-			in.LaunchExitZero,
-			in.LaunchReasonExit,
-		)
-		out[i] = EpisodeStatusResult{
-			ID:      in.ID,
-			Status:  st,
-			Running: EpisodeIsRunning(st),
-		}
+	rawEnv, err := json.Marshal(evaluateEpisodesEnvelope{Episodes: inputs})
+	if err != nil {
+		return nil, fmt.Errorf("assistantail: marshal episodes: %w", err)
 	}
-	return out, nil
+	callCtx, cancel := context.WithTimeout(ctx, evalTimeout)
+	defer cancel()
+	var res evaluateEpisodesResponse
+	if err := getPolicyWorker(bin).CallJSONString(callCtx, "evaluateEpisodes", map[string]any{
+		"raw": string(rawEnv),
+	}, &res); err != nil {
+		return nil, fmt.Errorf("assistantail: evaluateEpisodes failed: %w", err)
+	}
+	if !res.OK {
+		return nil, fmt.Errorf("assistantail: evaluateEpisodes policy error: %s", res.Error)
+	}
+	if len(res.Episodes) != len(inputs) {
+		return nil, fmt.Errorf("assistantail: evaluateEpisodes returned %d results for %d inputs", len(res.Episodes), len(inputs))
+	}
+	return res.Episodes, nil
 }
 
 // EvaluateDuplicateLaunch decides whether a launch request conflicts with a
-// currently running episode on the same preset and task digest, via live
-// AILANG assistantail/policy.ail when ailangBin is available, falling back to
-// the drift-bound pure mirror otherwise.
+// currently running episode on the same preset and task digest via live AILANG
+// assistantail/policy.ail. Fails closed (returns an error) if AILANG is
+// unavailable or returns an error; there is no Go fallback.
 func EvaluateDuplicateLaunch(ctx context.Context, ailangBin string, input DuplicateLaunchInput) (DuplicateLaunchResult, error) {
-	bin := strings.TrimSpace(ailangBin)
-	if bin != "" {
-		rawEnv, err := json.Marshal(input)
-		if err != nil {
-			return DuplicateLaunchResult{}, fmt.Errorf("assistantail: marshal duplicate launch: %w", err)
-		}
-		callCtx, cancel := context.WithTimeout(ctx, evalTimeout)
-		defer cancel()
-		var res DuplicateLaunchResult
-		if err := getPolicyWorker(bin).CallJSONString(callCtx, "evaluateDuplicateLaunch", map[string]any{
-			"raw": string(rawEnv),
-		}, &res); err == nil && res.OK {
-			return res, nil
-		}
+	bin, err := resolvePolicyBin(ailangBin)
+	if err != nil {
+		return DuplicateLaunchResult{}, fmt.Errorf("assistantail: resolve ailang binary: %w", err)
 	}
-	hasDup := false
-	runningID := ""
-	for _, ep := range input.Episodes {
-		matchesPrimary := EpisodeMatchesDuplicate(input.Preset, input.TaskSHA256, ep.Preset, ep.TaskSHA256, ep.Status)
-		matchesAlt := input.AltTaskSHA256 != "" && EpisodeMatchesDuplicate(input.Preset, input.AltTaskSHA256, ep.Preset, ep.TaskSHA256, ep.Status)
-		if matchesPrimary || matchesAlt {
-			hasDup = true
-			runningID = ep.ID
-			break
-		}
+	rawEnv, err := json.Marshal(input)
+	if err != nil {
+		return DuplicateLaunchResult{}, fmt.Errorf("assistantail: marshal duplicate launch: %w", err)
 	}
-	return DuplicateLaunchResult{
-		OK:             true,
-		Allowed:        DuplicateLaunchAllowed(hasDup, input.ConfirmDuplicate),
-		Duplicate:      hasDup,
-		RunningEpisode: runningID,
-	}, nil
+	callCtx, cancel := context.WithTimeout(ctx, evalTimeout)
+	defer cancel()
+	var res DuplicateLaunchResult
+	if err := getPolicyWorker(bin).CallJSONString(callCtx, "evaluateDuplicateLaunch", map[string]any{
+		"raw": string(rawEnv),
+	}, &res); err != nil {
+		return DuplicateLaunchResult{}, fmt.Errorf("assistantail: evaluateDuplicateLaunch failed: %w", err)
+	}
+	if !res.OK {
+		return res, fmt.Errorf("assistantail: evaluateDuplicateLaunch policy error: %s", res.Error)
+	}
+	return res, nil
+}
+
+// RelatedEpisodesInput is the JSON envelope passed to evaluateRelatedEpisodes.
+type RelatedEpisodesInput struct {
+	TargetPreset string                    `json:"target_preset,omitempty"`
+	TargetApp    string                    `json:"target_app,omitempty"`
+	Episodes     []RelatedEpisodeCandidate `json:"episodes"`
+}
+
+// RelatedEpisodesResult is the output of evaluateRelatedEpisodes.
+type RelatedEpisodesResult struct {
+	OK              bool             `json:"ok"`
+	Error           string           `json:"error,omitempty"`
+	RelatedEpisodes []RelatedEpisode `json:"related_episodes"`
+}
+
+// EvaluateRelatedEpisodes selects running or awaiting_review episodes that
+// overlap the target preset or app via live AILANG assistantail/policy.ail.
+func EvaluateRelatedEpisodes(ctx context.Context, ailangBin string, input RelatedEpisodesInput) ([]RelatedEpisode, error) {
+	if len(input.Episodes) == 0 || (strings.TrimSpace(input.TargetPreset) == "" && strings.TrimSpace(input.TargetApp) == "") {
+		return nil, nil
+	}
+	bin, err := resolvePolicyBin(ailangBin)
+	if err != nil {
+		return nil, fmt.Errorf("assistantail: resolve ailang binary: %w", err)
+	}
+	rawEnv, err := json.Marshal(input)
+	if err != nil {
+		return nil, fmt.Errorf("assistantail: marshal related episodes: %w", err)
+	}
+	callCtx, cancel := context.WithTimeout(ctx, evalTimeout)
+	defer cancel()
+	var res RelatedEpisodesResult
+	if err := getPolicyWorker(bin).CallJSONString(callCtx, "evaluateRelatedEpisodes", map[string]any{
+		"raw": string(rawEnv),
+	}, &res); err != nil {
+		return nil, fmt.Errorf("assistantail: evaluateRelatedEpisodes failed: %w", err)
+	}
+	if !res.OK {
+		return nil, fmt.Errorf("assistantail: evaluateRelatedEpisodes policy error: %s", res.Error)
+	}
+	return res.RelatedEpisodes, nil
+}
+
+// UINoteCandidate is one UI feedback note projected for AILANG selection and
+// resolution decisions.
+type UINoteCandidate struct {
+	ID                   string `json:"id"`
+	Status               string `json:"status"`
+	Sentiment            string `json:"sentiment,omitempty"`
+	ClaimedEpisode       string `json:"claimed_episode,omitempty"`
+	ClaimedEpisodeStatus string `json:"claimed_episode_status,omitempty"`
+}
+
+// UINotesSelectInput is the JSON envelope passed to evaluateUINotesSelect.
+type UINotesSelectInput struct {
+	TargetsSurfaceUI   bool              `json:"targets_surface_ui"`
+	SkipWithoutOpenBad bool              `json:"skip_without_open_bad"`
+	Notes              []UINoteCandidate `json:"notes"`
+}
+
+// UINotesSelectResult is the decision returned by evaluateUINotesSelect.
+type UINotesSelectResult struct {
+	OK                 bool     `json:"ok"`
+	Error              string   `json:"error,omitempty"`
+	SelectableIDs      []string `json:"selectable_ids"`
+	ActionableBadCount int      `json:"actionable_bad_count"`
+	ShouldRun          bool     `json:"should_run"`
+	SkipReason         string   `json:"skip_reason"`
+}
+
+// EvaluateUINotesSelect selects actionable open "bad" UI feedback notes and
+// decides whether a UI-notes schedule should run via live AILANG policy.
+func EvaluateUINotesSelect(ctx context.Context, ailangBin string, input UINotesSelectInput) (UINotesSelectResult, error) {
+	bin, err := resolvePolicyBin(ailangBin)
+	if err != nil {
+		return UINotesSelectResult{}, fmt.Errorf("assistantail: resolve ailang binary: %w", err)
+	}
+	rawEnv, err := json.Marshal(input)
+	if err != nil {
+		return UINotesSelectResult{}, fmt.Errorf("assistantail: marshal ui notes select: %w", err)
+	}
+	callCtx, cancel := context.WithTimeout(ctx, evalTimeout)
+	defer cancel()
+	var res UINotesSelectResult
+	if err := getPolicyWorker(bin).CallJSONString(callCtx, "evaluateUINotesSelect", map[string]any{
+		"raw": string(rawEnv),
+	}, &res); err != nil {
+		return UINotesSelectResult{}, fmt.Errorf("assistantail: evaluateUINotesSelect failed: %w", err)
+	}
+	if !res.OK {
+		return res, fmt.Errorf("assistantail: evaluateUINotesSelect policy error: %s", res.Error)
+	}
+	return res, nil
+}
+
+// UINotesResolutionInput is the JSON envelope passed to evaluateUINotesResolution.
+type UINotesResolutionInput struct {
+	EpisodeID        string            `json:"episode_id"`
+	PRMerged         bool              `json:"pr_merged"`
+	GivenNoteIDs     []string          `json:"given_note_ids"`
+	AddressedNoteIDs []string          `json:"addressed_note_ids"`
+	Notes            []UINoteCandidate `json:"notes"`
+}
+
+// UINotesResolutionResult is the decision returned by evaluateUINotesResolution.
+type UINotesResolutionResult struct {
+	OK              bool     `json:"ok"`
+	Error           string   `json:"error,omitempty"`
+	ResolveIDs      []string `json:"resolve_ids"`
+	ReleaseClaimIDs []string `json:"release_claim_ids"`
+}
+
+// EvaluateUINotesResolution decides which UI feedback notes to mark resolved
+// and which episode claims to release upon PR confirmation via live AILANG policy.
+func EvaluateUINotesResolution(ctx context.Context, ailangBin string, input UINotesResolutionInput) (UINotesResolutionResult, error) {
+	bin, err := resolvePolicyBin(ailangBin)
+	if err != nil {
+		return UINotesResolutionResult{}, fmt.Errorf("assistantail: resolve ailang binary: %w", err)
+	}
+	rawEnv, err := json.Marshal(input)
+	if err != nil {
+		return UINotesResolutionResult{}, fmt.Errorf("assistantail: marshal ui notes resolution: %w", err)
+	}
+	callCtx, cancel := context.WithTimeout(ctx, evalTimeout)
+	defer cancel()
+	var res UINotesResolutionResult
+	if err := getPolicyWorker(bin).CallJSONString(callCtx, "evaluateUINotesResolution", map[string]any{
+		"raw": string(rawEnv),
+	}, &res); err != nil {
+		return UINotesResolutionResult{}, fmt.Errorf("assistantail: evaluateUINotesResolution failed: %w", err)
+	}
+	if !res.OK {
+		return res, fmt.Errorf("assistantail: evaluateUINotesResolution policy error: %s", res.Error)
+	}
+	return res, nil
 }

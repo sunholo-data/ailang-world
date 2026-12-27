@@ -18,7 +18,7 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/agentrun"
 	"github.com/sunholo-data/ailang-world/host/approval"
-	"github.com/sunholo-data/ailang-world/host/assistantail"
+	"github.com/sunholo-data/ailang-world/host/episodeguard"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
 
@@ -26,13 +26,15 @@ const (
 	// SurfaceEpisodeLaunchSchema is the response schema for POST /surface/episode-launch.
 	SurfaceEpisodeLaunchSchema = "world/surface-episode-launch/v1"
 
+	// SurfaceEpisodeLaunchesSchema is the response schema for GET /surface/episode-launches.json.
+	SurfaceEpisodeLaunchesSchema = "world/surface-episode-launches/v1"
+
 	// DuplicateEpisodeRunningClass is the refusal error class returned when an
 	// episode on the same preset with an identical task digest is still running.
 	DuplicateEpisodeRunningClass = "DuplicateEpisodeRunning"
 
-	maxEpisodeLaunchBodyBytes   = 64 * 1024 // 64 KiB
-	maxEpisodeLaunchModelBytes  = 128
-	pendingEpisodeLaunchWindowS = 60
+	maxEpisodeLaunchBodyBytes  = 64 * 1024 // 64 KiB
+	maxEpisodeLaunchModelBytes = 128
 )
 
 type surfaceEpisodeLaunchRequest struct {
@@ -52,18 +54,34 @@ type duplicateEpisodeLaunchRefusal struct {
 	TaskSHA256     string `json:"task_sha256,omitempty"`
 }
 
-type pendingEpisodeLaunch struct {
-	Seq        uint64
-	Preset     string
-	TaskSHA256 string
-	StartedAt  int64
+type surfaceEpisodeLaunchResponse struct {
+	Schema     string `json:"schema"`
+	Status     string `json:"status"`
+	LaunchID   string `json:"launch_id"`
+	Episode    string `json:"episode,omitempty"`
+	Preset     string `json:"preset"`
+	TaskFile   string `json:"task_file"`
+	TaskSHA256 string `json:"task_sha256,omitempty"`
 }
 
-type surfaceEpisodeLaunchResponse struct {
-	Schema   string `json:"schema"`
-	Status   string `json:"status"`
-	Preset   string `json:"preset"`
-	TaskFile string `json:"task_file"`
+type surfaceEpisodeLaunchStatusItem struct {
+	LaunchID   string `json:"launch_id"`
+	EpisodeID  string `json:"episode_id,omitempty"`
+	Preset     string `json:"preset"`
+	TaskSHA256 string `json:"task_sha256,omitempty"`
+	Source     string `json:"source,omitempty"`
+	Status     string `json:"status"` // "launching" | "running" | "awaiting_review" | "finished" | "failed" | "unknown"
+	Running    bool   `json:"running"`
+	StartedAt  string `json:"started_at,omitempty"`
+	EndedAt    string `json:"ended_at,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+type surfaceEpisodeLaunchesResponse struct {
+	Schema   string                           `json:"schema"`
+	Now      int64                            `json:"now"`
+	Launches []surfaceEpisodeLaunchStatusItem `json:"launches"`
+	Episodes []AssistantEpisodeSummary        `json:"episodes"`
 }
 
 type episodeLaunchExec struct {
@@ -120,100 +138,80 @@ func isValidLaunchModel(model string) bool {
 	return true
 }
 
-func pendingEpisodeLaunchKey(preset, taskDigest string) string {
-	return preset + "\x00" + taskDigest
+func (d *Daemon) episodeFinishReader() episodeguard.FinishReader {
+	if d == nil || d.store == nil {
+		return nil
+	}
+	return func(ctx context.Context, episode string) (bool, string, error) {
+		fin, err := d.readEpisodeFinish(ctx, episode)
+		if err != nil || fin == nil {
+			return false, "", err
+		}
+		return true, strings.TrimSpace(fin.Outcome), nil
+	}
 }
 
-// checkAndReserveEpisodeLaunch serializes duplicate detection and reservation
-// across concurrent POST /surface/episode-launch requests so two near-simultaneous
-// launches for the same preset + task digest cannot both slip past before the
-// spawned child writes episode_starts.
+// checkAndReserveEpisodeLaunch delegates duplicate detection and cross-process
+// launch reservation to the single shared episodeguard package.
 func (d *Daemon) checkAndReserveEpisodeLaunch(
 	ctx context.Context,
-	preset, trimmedTask string,
+	preset, episodeID, trimmedTask string,
 	now int64,
 	confirmDuplicate bool,
-) (allowed bool, runningEpisode, taskDigest string, release func()) {
-	fileDigest, rawDigest := surfaceTaskDigests(trimmedTask)
-	key := pendingEpisodeLaunchKey(preset, fileDigest)
-
-	d.episodeLaunchMu.Lock()
-	defer d.episodeLaunchMu.Unlock()
-
-	episodes, _, _ := d.collectAssistantEpisodes(ctx)
-
-	// Prune expired pending launches or ones that have already materialized in
-	// credentials.db (whether running or already ended).
-	for k, p := range d.pendingEpisodeLaunches {
-		if now-p.StartedAt > pendingEpisodeLaunchWindowS || p.StartedAt > now+5 {
-			delete(d.pendingEpisodeLaunches, k)
-			continue
-		}
-		for _, ep := range episodes {
-			if ep.Preset != p.Preset {
-				continue
-			}
-			epDigest := normalizeTaskDigest(ep.TaskSHA256)
-			if epDigest == "" || (epDigest != p.TaskSHA256 && !(p.Preset == preset && p.TaskSHA256 == fileDigest && epDigest == rawDigest)) {
-				continue
-			}
-			if ep.StartedAt != "" {
-				if ts, err := time.Parse(time.RFC3339, ep.StartedAt); err == nil && ts.Unix() >= p.StartedAt-2 {
-					delete(d.pendingEpisodeLaunches, k)
-					break
-				}
-			}
-		}
+	source string,
+) (episodeguard.Reservation, error) {
+	fileDigest, rawDigest := episodeguard.TaskTextDigests(trimmedTask)
+	check := d.episodeGuardCheck
+	if check == nil {
+		check = episodeguard.CheckAndReserve
 	}
-
-	candidates := make([]assistantail.DuplicateCandidate, 0, len(episodes)+1)
-	for _, ep := range episodes {
-		candidates = append(candidates, assistantail.DuplicateCandidate{
-			ID:         ep.ID,
-			Preset:     ep.Preset,
-			TaskSHA256: normalizeTaskDigest(ep.TaskSHA256),
-			Status:     ep.Status,
-		})
-	}
-	if p, ok := d.pendingEpisodeLaunches[key]; ok {
-		candidates = append(candidates, assistantail.DuplicateCandidate{
-			ID:         "",
-			Preset:     p.Preset,
-			TaskSHA256: p.TaskSHA256,
-			Status:     "running",
-		})
-	}
-
-	decision, _ := assistantail.EvaluateDuplicateLaunch(ctx, d.resolveAssistantAilangBin(), assistantail.DuplicateLaunchInput{
+	return check(ctx, episodeguard.Request{
+		CredentialsPath:  d.credentialsPath,
+		WorldDBPath:      d.cfg.DBPath,
+		AilangBin:        d.resolveAssistantAilangBin(),
 		Preset:           preset,
+		EpisodeID:        episodeID,
 		TaskSHA256:       fileDigest,
 		AltTaskSHA256:    rawDigest,
 		ConfirmDuplicate: confirmDuplicate,
-		Episodes:         candidates,
+		Source:           source,
+		Now:              now,
+		Activity:         d.activity.episodeActivity,
+		ReadFinish:       d.episodeFinishReader(),
 	})
-	if !decision.Allowed {
-		return false, decision.RunningEpisode, fileDigest, nil
-	}
+}
 
-	if d.pendingEpisodeLaunches == nil {
-		d.pendingEpisodeLaunches = make(map[string]pendingEpisodeLaunch)
+func (d *Daemon) checkEpisodeDuplicateOnly(ctx context.Context, preset, trimmedTask string, now int64) error {
+	fileDigest, rawDigest := episodeguard.TaskTextDigests(trimmedTask)
+	check := d.episodeGuardCheck
+	if check == nil {
+		check = episodeguard.CheckAndReserve
 	}
-	d.pendingEpisodeLaunchSeq++
-	seq := d.pendingEpisodeLaunchSeq
-	d.pendingEpisodeLaunches[key] = pendingEpisodeLaunch{
-		Seq:        seq,
-		Preset:     preset,
-		TaskSHA256: fileDigest,
-		StartedAt:  now,
-	}
-	release = func() {
-		d.episodeLaunchMu.Lock()
-		defer d.episodeLaunchMu.Unlock()
-		if cur, ok := d.pendingEpisodeLaunches[key]; ok && cur.Seq == seq {
-			delete(d.pendingEpisodeLaunches, key)
-		}
-	}
-	return true, "", fileDigest, release
+	_, err := check(ctx, episodeguard.Request{
+		CredentialsPath: d.credentialsPath,
+		WorldDBPath:     d.cfg.DBPath,
+		AilangBin:       d.resolveAssistantAilangBin(),
+		Preset:          preset,
+		TaskSHA256:      fileDigest,
+		AltTaskSHA256:   rawDigest,
+		DryRun:          true,
+		Source:          "operator",
+		Now:             now,
+		Activity:        d.activity.episodeActivity,
+		ReadFinish:      d.episodeFinishReader(),
+	})
+	return err
+}
+
+func writeDuplicateEpisodeRefusal(w http.ResponseWriter, dupErr *episodeguard.DuplicateError) {
+	writeApprovalJSON(w, http.StatusConflict, duplicateEpisodeLaunchRefusal{
+		V:              1,
+		Error:          DuplicateEpisodeRunningClass,
+		Reason:         dupErr.Error(),
+		RunningEpisode: dupErr.RunningEpisode,
+		Preset:         dupErr.Preset,
+		TaskSHA256:     dupErr.TaskSHA256,
+	})
 }
 
 // handleSurfaceEpisodeLaunch serves POST /surface/episode-launch behind approvalRoute.
@@ -388,28 +386,20 @@ func (d *Daemon) handleSurfaceEpisodeLaunch(w http.ResponseWriter, r *http.Reque
 	}
 	_ = ro.Close()
 
-	allowed, runningEp, taskDigest, releasePending := d.checkAndReserveEpisodeLaunch(ctx, preset, task, now, body.ConfirmDuplicate)
-	if !allowed {
-		reason := fmt.Sprintf("an episode for preset %q with the same task is already running", preset)
-		if runningEp != "" {
-			reason = fmt.Sprintf("episode %s for preset %q with the same task is already running", runningEp, preset)
-		} else {
-			reason = fmt.Sprintf("a launch for preset %q with the same task was just started and is already running", preset)
+	guardRes, guardErr := d.checkAndReserveEpisodeLaunch(ctx, preset, "", task, now, body.ConfirmDuplicate, "surface")
+	if guardErr != nil {
+		var dupErr *episodeguard.DuplicateError
+		if errors.As(guardErr, &dupErr) {
+			writeDuplicateEpisodeRefusal(w, dupErr)
+			return
 		}
-		writeApprovalJSON(w, http.StatusConflict, duplicateEpisodeLaunchRefusal{
-			V:              1,
-			Error:          DuplicateEpisodeRunningClass,
-			Reason:         reason,
-			RunningEpisode: runningEp,
-			Preset:         preset,
-			TaskSHA256:     taskDigest,
-		})
+		d.approvalInternal(w, r, guardErr)
 		return
 	}
 	launched := false
 	defer func() {
-		if !launched && releasePending != nil {
-			releasePending()
+		if !launched {
+			_ = guardRes.Release(now)
 		}
 	}()
 
@@ -469,6 +459,12 @@ func (d *Daemon) handleSurfaceEpisodeLaunch(w http.ResponseWriter, r *http.Reque
 		bin = "ailang-worldd"
 	}
 	args := []string{"run", preset, "--headless", "--task", taskPath}
+	if guardRes.LaunchID != "" {
+		args = append(args, "--launch-id", guardRes.LaunchID)
+	}
+	if body.ConfirmDuplicate {
+		args = append(args, "--confirm-duplicate")
+	}
 	if agent != "" {
 		args = append(args, "--agent", agent)
 	}
@@ -495,15 +491,142 @@ func (d *Daemon) handleSurfaceEpisodeLaunch(w http.ResponseWriter, r *http.Reque
 		Preset:   preset,
 	}); err != nil {
 		_ = os.Remove(taskPath)
+		_ = guardRes.MarkFailed(err.Error(), now)
+		launched = true // already marked failed; don't overwrite with released
 		d.approvalInternal(w, r, err)
 		return
 	}
 
 	launched = true
 	writeApprovalJSON(w, http.StatusAccepted, surfaceEpisodeLaunchResponse{
-		Schema:   SurfaceEpisodeLaunchSchema,
-		Status:   "launched",
-		Preset:   preset,
-		TaskFile: taskPath,
+		Schema:     SurfaceEpisodeLaunchSchema,
+		Status:     "launched",
+		LaunchID:   guardRes.LaunchID,
+		Preset:     preset,
+		TaskFile:   taskPath,
+		TaskSHA256: guardRes.TaskSHA256,
+	})
+}
+
+// handleSurfaceEpisodeLaunches serves GET /surface/episode-launches.json behind
+// approvalRoute. It returns server-owned status for every durable launch_id
+// (resolving each to its real episode_id once materialized) alongside the
+// classified episode list from the single AILANG status classifier.
+func (d *Daemon) handleSurfaceEpisodeLaunches(w http.ResponseWriter, r *http.Request, _ []string) {
+	setSurfaceInputHeaders(w)
+	if r.URL.RawQuery != "" {
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", unknownSurfaceKeyMessage)
+		return
+	}
+	if len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0 {
+		writeApprovalRefusal(w, http.StatusForbidden, "Forbidden", "episode launches endpoint does not accept cookies or authorization headers")
+		return
+	}
+
+	ctx, cancel := d.readCtx(r)
+	defer cancel()
+	now := d.approveNow()
+
+	episodes, _, _, err := d.collectAssistantEpisodesStrict(ctx)
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+	epByID := make(map[string]AssistantEpisodeSummary, len(episodes))
+	for _, ep := range episodes {
+		epByID[ep.ID] = ep
+	}
+
+	records, err := episodeguard.ListLaunches(d.credentialsPath)
+	if err != nil {
+		d.approvalInternal(w, r, err)
+		return
+	}
+
+	items := make([]surfaceEpisodeLaunchStatusItem, 0, len(records))
+	for _, rec := range records {
+		if rec.State == "released" {
+			continue
+		}
+		item := surfaceEpisodeLaunchStatusItem{
+			LaunchID:   rec.LaunchID,
+			EpisodeID:  rec.EpisodeID,
+			Preset:     rec.Preset,
+			TaskSHA256: rec.TaskSHA256,
+			Source:     rec.Source,
+			StartedAt:  time.Unix(rec.StartedAt, 0).UTC().Format(time.RFC3339),
+			Error:      rec.Error,
+		}
+
+		// Resolve to a real episode either by bound EpisodeID or by exact
+		// preset + exact task digest started at/after the launch timestamp
+		// (never by preset prefix).
+		var matched *AssistantEpisodeSummary
+		if rec.EpisodeID != "" {
+			if ep, ok := epByID[rec.EpisodeID]; ok {
+				cp := ep
+				matched = &cp
+			}
+		} else if rec.State == "launching" {
+			for i := range episodes {
+				ep := episodes[i]
+				if ep.Preset != rec.Preset || ep.TaskSHA256 == "" {
+					continue
+				}
+				epDigest := episodeguard.NormalizeDigest(ep.TaskSHA256)
+				if epDigest != rec.TaskSHA256 && (rec.AltTaskSHA256 == "" || epDigest != rec.AltTaskSHA256) {
+					continue
+				}
+				if ts, parseErr := time.Parse(time.RFC3339, ep.StartedAt); parseErr == nil && ts.Unix() >= rec.StartedAt-2 {
+					cp := ep
+					matched = &cp
+					_ = episodeguard.BindEpisode(d.credentialsPath, rec.LaunchID, ep.ID, ep.Status == "running", now)
+					break
+				}
+			}
+		}
+
+		switch {
+		case matched != nil:
+			item.EpisodeID = matched.ID
+			item.Status = matched.Status
+			item.Running = matched.Status == "running"
+			if matched.StartedAt != "" {
+				item.StartedAt = matched.StartedAt
+			}
+			item.EndedAt = matched.EndedAt
+			// During the brief startup handoff between session mint and
+			// BeginEpisodeLaunch, an episode's status is "unknown" while its
+			// launch record is still "launching" inside the startup window.
+			if rec.State == "launching" && matched.Status == "unknown" && now-rec.StartedAt <= episodeguard.PendingWindowSeconds {
+				item.Status = "launching"
+				item.Running = true
+			}
+		case rec.State == "failed":
+			item.Status = "failed"
+			item.Running = false
+		case rec.State == "launching":
+			if now-rec.StartedAt <= episodeguard.PendingWindowSeconds {
+				item.Status = "launching"
+				item.Running = true
+			} else {
+				item.Status = "failed"
+				item.Running = false
+				if item.Error == "" {
+					item.Error = "launch did not materialize"
+				}
+			}
+		default:
+			item.Status = "unknown"
+			item.Running = false
+		}
+		items = append(items, item)
+	}
+
+	writeApprovalJSON(w, http.StatusOK, surfaceEpisodeLaunchesResponse{
+		Schema:   SurfaceEpisodeLaunchesSchema,
+		Now:      now,
+		Launches: items,
+		Episodes: episodes,
 	})
 }

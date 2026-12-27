@@ -446,7 +446,10 @@ REQUIRED_VERIFIED = {
     "host/assistantail/policy.ail": {
         "actionKindAllowed", "cliCommandAllowed", "finishOutcomeFailed",
         "classifyEpisodeStatus", "episodeIsRunning", "episodeMatchesDuplicate",
-        "duplicateLaunchAllowed", "actionTaskBoundsOk",
+        "duplicateLaunchAllowed", "episodeOverlapsTarget",
+        "uiNotesScheduleShouldRun", "uiNoteClaimActive",
+        "uiNoteSelectableForEpisode", "uiNoteShouldResolveOnPR",
+        "actionTaskBoundsOk",
         "actionLabelBoundsOk", "actionProposalCap", "safeSurfaceUrl",
         "safeHashTarget", "a2uiToneAllowed", "a2uiCheckStatusAllowed",
         "a2uiCardCap"},
@@ -1044,7 +1047,10 @@ import json, sys
 
 rows = {"actionKindAllowed": 9, "cliCommandAllowed": 12, "finishOutcomeFailed": 8,
         "classifyEpisodeStatus": 13, "episodeIsRunning": 6, "episodeMatchesDuplicate": 8,
-        "duplicateLaunchAllowed": 4, "actionTaskBoundsOk": 5,
+        "duplicateLaunchAllowed": 4, "episodeOverlapsTarget": 9,
+        "uiNotesScheduleShouldRun": 6, "uiNoteClaimActive": 6,
+        "uiNoteSelectableForEpisode": 8, "uiNoteShouldResolveOnPR": 7,
+        "actionTaskBoundsOk": 5,
         "actionLabelBoundsOk": 5, "actionProposalCap": 5, "safeSurfaceUrl": 7,
         "safeHashTarget": 6, "a2uiToneAllowed": 6, "a2uiCheckStatusAllowed": 6,
         "a2uiCardCap": 5}

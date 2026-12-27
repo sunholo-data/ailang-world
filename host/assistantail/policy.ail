@@ -218,6 +218,128 @@ tests [
 ]
 { !(hasRunningDuplicate) || confirmDuplicate }
 
+export func episodeOverlapsTarget(
+  targetPreset: string,
+  targetApp: string,
+  epPreset: string,
+  epApp: string,
+  epStatus: string
+) -> bool ! {}
+ensures {
+  result == (
+    (epStatus == "running" || epStatus == "awaiting_review")
+    && (
+      (targetPreset != "" && targetPreset == epPreset)
+      || (targetApp != "" && targetApp == epApp)
+    )
+  )
+}
+tests [
+  (("ailang-world", "", "ailang-world", "", "running"), true),
+  (("ailang-world", "", "ailang-world", "", "awaiting_review"), true),
+  (("", "files", "other-preset", "files", "running"), true),
+  (("", "files", "other-preset", "files", "awaiting_review"), true),
+  (("ailang-world", "files", "ailang-world", "files", "finished"), false),
+  (("ailang-world", "files", "ailang-world", "files", "failed"), false),
+  (("ailang-world", "files", "ailang-world", "files", "unknown"), false),
+  (("ailang-world", "files", "other-preset", "other-app", "running"), false),
+  (("", "", "ailang-world", "files", "running"), false)
+]
+{
+  (epStatus == "running" || epStatus == "awaiting_review")
+    && (
+      (targetPreset != "" && targetPreset == epPreset)
+      || (targetApp != "" && targetApp == epApp)
+    )
+}
+
+export func uiNotesScheduleShouldRun(
+  targetsSurfaceUI: bool,
+  skipWithoutOpenBad: bool,
+  actionableBadCount: int
+) -> bool ! {}
+ensures {
+  result == (!(targetsSurfaceUI && skipWithoutOpenBad) || actionableBadCount > 0)
+}
+tests [
+  ((true, true, 0), false),
+  ((true, true, 1), true),
+  ((true, true, 3), true),
+  ((true, false, 0), true),
+  ((false, true, 0), true),
+  ((false, false, 0), true)
+]
+{ !(targetsSurfaceUI && skipWithoutOpenBad) || actionableBadCount > 0 }
+
+export func uiNoteClaimActive(claimedEpisode: string, claimedEpisodeStatus: string) -> bool ! {}
+ensures {
+  result == (
+    claimedEpisode != ""
+    && (claimedEpisodeStatus == "running" || claimedEpisodeStatus == "awaiting_review")
+  )
+}
+tests [
+  (("ep-1", "running"), true),
+  (("ep-1", "awaiting_review"), true),
+  (("ep-1", "finished"), false),
+  (("ep-1", "failed"), false),
+  (("ep-1", "unknown"), false),
+  (("", "running"), false)
+]
+{
+  claimedEpisode != ""
+    && (claimedEpisodeStatus == "running" || claimedEpisodeStatus == "awaiting_review")
+}
+
+export func uiNoteSelectableForEpisode(
+  noteStatus: string,
+  noteSentiment: string,
+  claimedEpisode: string,
+  claimedEpisodeStatus: string
+) -> bool ! {}
+ensures {
+  result == (
+    noteStatus == "open"
+    && noteSentiment == "bad"
+    && !(claimedEpisode != "" && (claimedEpisodeStatus == "running" || claimedEpisodeStatus == "awaiting_review"))
+  )
+}
+tests [
+  (("open", "bad", "", ""), true),
+  (("open", "bad", "ep-1", "running"), false),
+  (("open", "bad", "ep-1", "awaiting_review"), false),
+  (("open", "bad", "ep-1", "failed"), true),
+  (("open", "bad", "ep-1", "finished"), true),
+  (("open", "good", "", ""), false),
+  (("resolved", "bad", "", ""), false),
+  (("open", "bad", "ep-1", "unknown"), true)
+]
+{
+  noteStatus == "open"
+    && noteSentiment == "bad"
+    && !(uiNoteClaimActive(claimedEpisode, claimedEpisodeStatus))
+}
+
+export func uiNoteShouldResolveOnPR(
+  noteStatus: string,
+  prMerged: bool,
+  wasGivenToEpisode: bool,
+  wasAddressedByEpisode: bool
+) -> bool ! {}
+ensures {
+  result == (noteStatus == "open" && prMerged && wasGivenToEpisode && wasAddressedByEpisode)
+}
+tests [
+  (("open", true, true, true), true),
+  (("open", false, true, true), false),
+  (("open", true, true, false), false),
+  (("open", true, false, true), false),
+  (("resolved", true, true, true), false),
+  (("open", false, false, false), false),
+  (("", true, true, true), false)
+]
+{ noteStatus == "open" && prMerged && wasGivenToEpisode && wasAddressedByEpisode }
+
 export func actionTaskBoundsOk(n: int) -> bool ! {}
 ensures { result == (n >= 1 && n <= 3500) }
 tests [(0, false), (1, true), (3500, true), (3501, false), (-1, false)]
@@ -521,10 +643,47 @@ func enrichEvolutionTask(baseTask: string, appTitle: string, activeApp: string, 
   if strLength(combined) <= 3500 then combined else prefixed
 }
 
+func strMember(xs: list[string], target: string) -> bool ! {} {
+  foldl(\acc x. acc || x == target, false, xs)
+}
+
+func selectRelatedEpisodes(targetPreset: string, targetApp: string, episodes: list[Json]) -> list[Json] ! {} {
+  let matched = filter(
+    \ep. {
+      let id = strOr(ep, "id", "");
+      let epPreset = strOr(ep, "preset", "");
+      let epApp = strOr(ep, "app", "");
+      let epStatus = strOr(ep, "status", "");
+      id != "" && episodeOverlapsTarget(targetPreset, targetApp, epPreset, epApp, epStatus)
+    },
+    episodes
+  );
+  map(
+    \ep. {
+      let id = strOr(ep, "id", "");
+      let epPreset = strOr(ep, "preset", "");
+      let epApp = strOr(ep, "app", "");
+      let epStatus = strOr(ep, "status", "");
+      let epTitle = truncStr(strOr(ep, "task_title", ""), 140);
+      let base = [
+        kv("id", js(id)),
+        kv("status", js(epStatus)),
+        kv("url", js("#review/${id}"))
+      ];
+      let withPreset = if epPreset != "" then concat(base, [kv("preset", js(epPreset))]) else base;
+      let withApp = if epApp != "" then concat(withPreset, [kv("app", js(epApp))]) else withPreset;
+      let withTitle = if epTitle != "" then concat(withApp, [kv("task_title", js(epTitle))]) else withApp;
+      jo(withTitle)
+    },
+    take(5, matched)
+  )
+}
+
 func evalOneProposal(
   p: Json,
   presets: list[Json],
   schedules: list[Json],
+  episodes: list[Json],
   activeApp: string,
   appTitle: string,
   sourceFiles: list[string],
@@ -549,6 +708,7 @@ func evalOneProposal(
       else {
         let propApp = strOr(p, "app", "");
         let targetsActiveApp = activeApp != "" && (propApp == activeApp || propApp == "");
+        let targetApp = if propApp != "" then propApp else activeApp;
         let finalTask = if targetsActiveApp then
           enrichEvolutionTask(baseTask, appTitle, activeApp, sourceFiles, runRefs)
         else baseTask;
@@ -560,14 +720,18 @@ func evalOneProposal(
         let statusTag = if allowanceActive then "Active standing allowance" else "Standing allowance or Touch ID required";
         let desc = if rawDesc != "" then "${rawDesc} · ${statusTag}" else "Confined ${preset} episode · ${statusTag}";
         let howTo = strOr(p, "how_to", "Click Launch to start this confined episode");
-        let card = jo([
+        let related = selectRelatedEpisodes(preset, targetApp, episodes);
+        let baseCard = [
           kv("kind", js("episode_launch")),
           kv("label", js(label)),
           kv("description", js(desc)),
           kv("how_to", js(howTo)),
           kv("preset", js(preset)),
           kv("task", js(finalTask))
-        ]);
+        ];
+        let withApp = if targetApp != "" then concat(baseCard, [kv("app", js(targetApp))]) else baseCard;
+        let cardFields = if listLength(related) > 0 then concat(withApp, [kv("related_episodes", ja(related))]) else withApp;
+        let card = jo(cardFields);
         (true, card, targetsActiveApp, if targetsActiveApp then activeApp else "")
       }
     }
@@ -660,6 +824,7 @@ export func evaluateEnvelope(raw: string) -> string ! {} {
       let bounded = take(cap, proposals);
       let presets = arrOr(env, "presets");
       let schedules = arrOr(env, "schedules");
+      let episodes = arrOr(env, "episodes");
       let activeApp = strOr(env, "active_app", "");
       let appTitle = strOr(env, "app_title", activeApp);
       let sourceFiles = getStringArrayOrEmpty(env, "source_files");
@@ -670,7 +835,7 @@ export func evaluateEnvelope(raw: string) -> string ! {} {
       let notes = arrOr(env, "notes");
 
       let results = map(
-        \p. evalOneProposal(p, presets, schedules, activeApp, appTitle, sourceFiles, runRefs, userPrompt),
+        \p. evalOneProposal(p, presets, schedules, episodes, activeApp, appTitle, sourceFiles, runRefs, userPrompt),
         bounded
       );
       let accepted = map(
@@ -809,6 +974,105 @@ export func evaluateDuplicateLaunch(raw: string) -> string ! {} {
         kv("allowed", jb(allowed)),
         kv("duplicate", jb(hasDup)),
         kv("running_episode", js(runningId))
+      ]))
+    }
+  }
+}
+
+export func evaluateRelatedEpisodes(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(err) => encode(jo([
+      kv("ok", jb(false)),
+      kv("error", js(err)),
+      kv("related_episodes", ja([]))
+    ])),
+    Ok(env) => {
+      let targetPreset = strOr(env, "target_preset", "");
+      let targetApp = strOr(env, "target_app", "");
+      let episodes = arrOr(env, "episodes");
+      let related = selectRelatedEpisodes(targetPreset, targetApp, episodes);
+      encode(jo([
+        kv("ok", jb(true)),
+        kv("related_episodes", ja(related))
+      ]))
+    }
+  }
+}
+
+export func evaluateUINotesSelect(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(err) => encode(jo([
+      kv("ok", jb(false)),
+      kv("error", js(err)),
+      kv("selectable_ids", ja([])),
+      kv("actionable_bad_count", jint(0)),
+      kv("should_run", jb(false)),
+      kv("skip_reason", js(""))
+    ])),
+    Ok(env) => {
+      let targetsUI = boolOr(env, "targets_surface_ui", false);
+      let skipWithout = boolOr(env, "skip_without_open_bad", false);
+      let notes = arrOr(env, "notes");
+      let selectable = filter(
+        \n. {
+          let id = strOr(n, "id", "");
+          let st = strOr(n, "status", "");
+          let sent = strOr(n, "sentiment", "");
+          let clEp = strOr(n, "claimed_episode", "");
+          let clSt = strOr(n, "claimed_episode_status", "");
+          id != "" && uiNoteSelectableForEpisode(st, sent, clEp, clSt)
+        },
+        notes
+      );
+      let selIds = map(\n. js(strOr(n, "id", "")), selectable);
+      let count = listLength(selectable);
+      let shouldRun = uiNotesScheduleShouldRun(targetsUI, skipWithout, count);
+      let reason = if shouldRun then "" else "no open bad UI feedback notes";
+      encode(jo([
+        kv("ok", jb(true)),
+        kv("selectable_ids", ja(selIds)),
+        kv("actionable_bad_count", jint(count)),
+        kv("should_run", jb(shouldRun)),
+        kv("skip_reason", js(reason))
+      ]))
+    }
+  }
+}
+
+export func evaluateUINotesResolution(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(err) => encode(jo([
+      kv("ok", jb(false)),
+      kv("error", js(err)),
+      kv("resolve_ids", ja([])),
+      kv("release_claim_ids", ja([]))
+    ])),
+    Ok(env) => {
+      let epId = strOr(env, "episode_id", "");
+      let prMerged = boolOr(env, "pr_merged", false);
+      let givenIds = getStringArrayOrEmpty(env, "given_note_ids");
+      let addressedIds = getStringArrayOrEmpty(env, "addressed_note_ids");
+      let notes = arrOr(env, "notes");
+      let toResolve = filter(
+        \n. {
+          let id = strOr(n, "id", "");
+          let st = strOr(n, "status", "");
+          id != "" && uiNoteShouldResolveOnPR(st, prMerged, strMember(givenIds, id), strMember(addressedIds, id))
+        },
+        notes
+      );
+      let toRelease = filter(
+        \n. {
+          let id = strOr(n, "id", "");
+          let clEp = strOr(n, "claimed_episode", "");
+          id != "" && ((epId != "" && clEp == epId) || strMember(givenIds, id))
+        },
+        notes
+      );
+      encode(jo([
+        kv("ok", jb(true)),
+        kv("resolve_ids", ja(map(\n. js(strOr(n, "id", "")), toResolve))),
+        kv("release_claim_ids", ja(map(\n. js(strOr(n, "id", "")), toRelease)))
       ]))
     }
   }

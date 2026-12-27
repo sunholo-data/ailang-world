@@ -191,9 +191,109 @@ func TestEvaluateEpisodeStatusesAndDuplicateLaunch(t *testing.T) {
 		}
 	}
 
-	t.Run("mirror", func(t *testing.T) { runCases(t, "") })
+	t.Run("fails_closed_without_ailang", func(t *testing.T) {
+		badBin := filepath.Join(t.TempDir(), "nonexistent-ailang")
+		if _, err := EvaluateEpisodeStatuses(ctx, badBin, []EpisodeStateInput{{ID: "ep-1", LaunchInProgress: true, SessionUnexpired: true}}); err == nil {
+			t.Fatal("EvaluateEpisodeStatuses must fail closed when ailang binary is unavailable, got nil")
+		}
+		if _, err := EvaluateDuplicateLaunch(ctx, badBin, DuplicateLaunchInput{Preset: "p", TaskSHA256: "sha256:abc"}); err == nil {
+			t.Fatal("EvaluateDuplicateLaunch must fail closed when ailang binary is unavailable, got nil")
+		}
+		if _, err := EvaluateRelatedEpisodes(ctx, badBin, RelatedEpisodesInput{
+			TargetPreset: "p",
+			Episodes:     []RelatedEpisodeCandidate{{ID: "ep-1", Preset: "p", Status: "running"}},
+		}); err == nil {
+			t.Fatal("EvaluateRelatedEpisodes must fail closed when ailang binary is unavailable, got nil")
+		}
+		if _, err := EvaluateUINotesSelect(ctx, badBin, UINotesSelectInput{TargetsSurfaceUI: true, SkipWithoutOpenBad: true}); err == nil {
+			t.Fatal("EvaluateUINotesSelect must fail closed when ailang binary is unavailable, got nil")
+		}
+		if _, err := EvaluateUINotesResolution(ctx, badBin, UINotesResolutionInput{EpisodeID: "ep-1", PRMerged: true}); err == nil {
+			t.Fatal("EvaluateUINotesResolution must fail closed when ailang binary is unavailable, got nil")
+		}
+	})
 	t.Run("live_ailang", func(t *testing.T) {
 		bin := resolvePinnedAilangForTest(t)
 		runCases(t, bin)
+
+		// Related episodes overlap (warning, not refusal)
+		rel, err := EvaluateRelatedEpisodes(ctx, bin, RelatedEpisodesInput{
+			TargetPreset: "ailang-world",
+			TargetApp:    "files",
+			Episodes: []RelatedEpisodeCandidate{
+				{ID: "ep-run", Preset: "ailang-world", App: "files", Status: "running", TaskTitle: "Running work"},
+				{ID: "ep-rev", Preset: "other", App: "files", Status: "awaiting_review", TaskTitle: "Waiting review"},
+				{ID: "ep-done", Preset: "ailang-world", App: "files", Status: "finished", TaskTitle: "Old"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("EvaluateRelatedEpisodes: %v", err)
+		}
+		if len(rel) != 2 || rel[0].ID != "ep-run" || rel[1].ID != "ep-rev" || rel[0].URL != "#review/ep-run" {
+			t.Fatalf("unexpected related episodes: %+v", rel)
+		}
+
+		// UI notes select + opt-in skip gate
+		selSkip, err := EvaluateUINotesSelect(ctx, bin, UINotesSelectInput{
+			TargetsSurfaceUI:   true,
+			SkipWithoutOpenBad: true,
+			Notes: []UINoteCandidate{
+				{ID: "fb-good", Status: "open", Sentiment: "good"},
+				{ID: "fb-claimed", Status: "open", Sentiment: "bad", ClaimedEpisode: "ep-1", ClaimedEpisodeStatus: "running"},
+				{ID: "fb-resolved", Status: "resolved", Sentiment: "bad"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("EvaluateUINotesSelect skip: %v", err)
+		}
+		if selSkip.ShouldRun || selSkip.ActionableBadCount != 0 || selSkip.SkipReason == "" {
+			t.Fatalf("expected skip with 0 actionable bad notes, got %+v", selSkip)
+		}
+		selRun, err := EvaluateUINotesSelect(ctx, bin, UINotesSelectInput{
+			TargetsSurfaceUI:   true,
+			SkipWithoutOpenBad: true,
+			Notes: []UINoteCandidate{
+				{ID: "fb-open-bad", Status: "open", Sentiment: "bad"},
+				{ID: "fb-failed-claim", Status: "open", Sentiment: "bad", ClaimedEpisode: "ep-old", ClaimedEpisodeStatus: "failed"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("EvaluateUINotesSelect run: %v", err)
+		}
+		if !selRun.ShouldRun || selRun.ActionableBadCount != 2 || len(selRun.SelectableIDs) != 2 {
+			t.Fatalf("expected run with 2 selectable bad notes, got %+v", selRun)
+		}
+
+		// UI notes resolution: only addressed + given notes resolve when PR merged
+		resMerged, err := EvaluateUINotesResolution(ctx, bin, UINotesResolutionInput{
+			EpisodeID:        "ep-1",
+			PRMerged:         true,
+			GivenNoteIDs:     []string{"fb-1", "fb-2"},
+			AddressedNoteIDs: []string{"fb-1", "fb-unassigned"},
+			Notes: []UINoteCandidate{
+				{ID: "fb-1", Status: "open", ClaimedEpisode: "ep-1"},
+				{ID: "fb-2", Status: "open", ClaimedEpisode: "ep-1"},
+				{ID: "fb-unassigned", Status: "open"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("EvaluateUINotesResolution merged: %v", err)
+		}
+		if len(resMerged.ResolveIDs) != 1 || resMerged.ResolveIDs[0] != "fb-1" {
+			t.Fatalf("expected only fb-1 resolved, got %+v", resMerged)
+		}
+		resUnmerged, err := EvaluateUINotesResolution(ctx, bin, UINotesResolutionInput{
+			EpisodeID:        "ep-1",
+			PRMerged:         false,
+			GivenNoteIDs:     []string{"fb-1"},
+			AddressedNoteIDs: []string{"fb-1"},
+			Notes:            []UINoteCandidate{{ID: "fb-1", Status: "open", ClaimedEpisode: "ep-1"}},
+		})
+		if err != nil {
+			t.Fatalf("EvaluateUINotesResolution unmerged: %v", err)
+		}
+		if len(resUnmerged.ResolveIDs) != 0 || len(resUnmerged.ReleaseClaimIDs) != 1 {
+			t.Fatalf("unmerged PR must resolve 0 notes and release claim, got %+v", resUnmerged)
+		}
 	})
 }

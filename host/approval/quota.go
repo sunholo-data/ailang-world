@@ -656,9 +656,10 @@ type ScheduleSpec struct {
 	EventSource        string               `json:"event_source,omitempty"`
 	Agent              string               `json:"agent,omitempty"`
 	Model              string               `json:"model,omitempty"`
-	AllowAutonomous    bool                 `json:"allow_autonomous,omitempty"`
-	PauseUntilFinished bool                 `json:"pause_until_finished,omitempty"`
-	BranchMode         string               `json:"branch_mode,omitempty"`         // "" | "fresh" | "continue"
+	AllowAutonomous           bool                 `json:"allow_autonomous,omitempty"`
+	PauseUntilFinished        bool                 `json:"pause_until_finished,omitempty"`
+	SkipWithoutOpenBadUINotes bool                 `json:"skip_without_open_bad_ui_notes,omitempty"`
+	BranchMode                string               `json:"branch_mode,omitempty"` // "" | "fresh" | "continue"
 	MissionBranch      string               `json:"mission_branch,omitempty"`      // optional explicit branch; defaults to "world/mission/" + ID
 	DeliveryMode       string               `json:"delivery_mode,omitempty"`       // "" | "worktree_only" | "auto_draft_pr" | "auto_merge_on_green_ci"
 	DeliveryGuardrails DeliveryGuardrails   `json:"delivery_guardrails,omitempty"` // guardrails for autonomous delivery
