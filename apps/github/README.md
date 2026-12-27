@@ -1,27 +1,16 @@
 # GitHub Triage (`github`)
 
-Read-only GitHub issue & pull-request triage powered by live-executed AILANG planning (`apps/github/app.ail`) and GitHub's official hosted Streamable HTTP MCP (`https://api.githubcopilot.com/mcp/`) with Row 294 blind `file0600` credentials.
+Read-only GitHub issue & pull-request triage powered by live-executed AILANG planning (`apps/github/app.ail`) and GitHub's official hosted Streamable HTTP MCP (`https://api.githubcopilot.com/mcp/`) with Row 294 blind credentials (1Password `op://` or `file0600`).
 
-## Install the `github` MCP Connector
-
-**Recommended (1Password — zero plaintext token on disk):** Store a fine-grained read-only GitHub PAT (`issues:read`, `pull_requests:read`, `contents:read`) in 1Password and set `"secrets"` in `~/.ailang-world/connectors/github.connector.json` to:
-
-```json
-"secrets": {
-  "GITHUB_TOKEN": {
-    "provider": "op",
-    "ref": "op://Private/GitHub/token"
-  }
-}
-```
-
-**Alternative (`file0600` file):** Store the token outside any repo with mode `0600`:
+## Install the `github` MCP Connector (1Password First)
 
 ```bash
-mkdir -p ~/.ailang-world/connectors && mkdir -p -m 700 ~/.ailang-world/secrets
-sed "s|/Users/operator|$HOME|g" apps/github/github.connector.json > ~/.ailang-world/connectors/github.connector.json
-printf '%s\n' '<GITHUB_READ_ONLY_TOKEN>' > ~/.ailang-world/secrets/github.token && chmod 600 ~/.ailang-world/secrets/github.token ~/.ailang-world/connectors/github.connector.json
+ailang-worldd connector setup github
 ```
+
+- **Recommended (1Password — zero plaintext token on disk):** When the `op` CLI is installed, setup lists matching 1Password item titles only (never reading secret values), lets you pick your read-only GitHub PAT (`issues:read`, `pull_requests:read`, `contents:read`), and writes an `op://<vault>/<item>/<field>` reference.
+- **Fallback (`file0600` file):** Setup reads the token via a hidden TTY prompt (never in shell history or process arguments) and writes `~/.ailang-world/secrets/github.token` with mode `0600`.
+- **Verify live:** `ailang-worldd connector verify github` or `ailang-worldd doctor --online`.
 
 Allowlisted tools (all `mode: "read"`):
 - `list_issues`, `get_issue`, `list_pull_requests`, `get_pull_request`, `search_issues`, `search_code`

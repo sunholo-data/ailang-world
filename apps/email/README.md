@@ -7,9 +7,8 @@ Read-only MailMate email archive search, attachment lookup, and thread inspectio
 Requires `eparse` installed (`ailang install sunholo/eparse`) and the `email-parse` checkout containing `scripts/eparse_mcp_serve.sh`. No secret file is needed; optional `--scope FILE` can further confine which mail is visible.
 
 ```bash
-mkdir -p ~/.ailang-world/connectors
-sed "s|/Users/operator|$HOME|g" apps/email/email.connector.json > ~/.ailang-world/connectors/email.connector.json
-chmod 600 ~/.ailang-world/connectors/email.connector.json
+ailang-worldd connector setup email
+ailang-worldd connector verify email
 ```
 
 Allowlisted tools (all `mode: "read"`):

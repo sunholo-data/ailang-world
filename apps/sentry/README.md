@@ -2,47 +2,37 @@
 
 Read-only Sentry World App powered by live-executed AILANG triage planning and fix-brief generation (`apps/sentry/app.ail`) plus a Row 294 blind-credential Streamable HTTP MCP connector (`apps/sentry/sentry.connector.json`).
 
-## 1. Configure Read-Only Auth Token (1Password or `chmod 600` file)
+## 1. Set Up the `sentry` Connector (1Password First)
 
-**Recommended (1Password — zero plaintext token on disk):** Store your read-only Sentry token (`project:read`, `event:read`, `org:read`) in 1Password and reference it via `provider: "op"`:
-
-```json
-"secrets": {
-  "SENTRY_AUTH_TOKEN": {
-    "provider": "op",
-    "ref": "op://Private/Sentry/token"
-  }
-}
-```
-
-For unattended scheduled runs, optionally store a dedicated 1Password Service Account token at `~/.ailang-world/secrets/op-service-account.token` (`chmod 600`).
-
-**Alternative (`file0600` file):** Store the token outside any repository worktree with mode `0600`:
+Run the interactive setup command:
 
 ```bash
-mkdir -p ~/.ailang-world/secrets
-chmod 700 ~/.ailang-world/secrets
-printf '%s\n' 'sntrys_YOUR_READ_ONLY_TOKEN' > ~/.ailang-world/secrets/sentry.token
-chmod 600 ~/.ailang-world/secrets/sentry.token
+ailang-worldd connector setup sentry
 ```
 
-The World host injects `Authorization: Bearer ${secret.SENTRY_AUTH_TOKEN}` on outbound HTTPS calls to `https://mcp.sentry.dev/mcp` and redacts any echoed token from responses and errors. Agents never see the token file.
+What setup does:
+- **1Password first (recommended — zero plaintext token on disk):** When the `op` CLI is installed, setup lists matching 1Password item titles only (never reading secret values during discovery), lets you pick your Sentry token item (for example `SENTRY_ACCESS_TOKEN`, field `credential`), and writes an `op://<vault>/<item>/<field>` reference with `provider: "op"`.
+- **Mode-`0600` file fallback:** If `op` is not installed or you choose a local file, setup reads the token via a hidden TTY prompt (never in shell history or process arguments) and writes `~/.ailang-world/secrets/sentry.token` with mode `0600`.
+- **No placeholders left behind, no unasked overwrites:** Setup validates readiness before finishing and asks before overwriting an existing working connector or token.
 
-## 2. Install the `sentry` MCP Connector
+The World host injects `Authorization: Sentry-Bearer ${secret.SENTRY_AUTH_TOKEN}` on outbound HTTPS calls to `https://mcp.sentry.dev/mcp` (required by `mcp.sentry.dev` for Sentry API tokens; `Authorization: Bearer` is reserved for OAuth access tokens) and redacts any echoed token from responses, errors, and run records. Agents never see the token.
+
+For unattended scheduled runs with 1Password, optionally store a dedicated 1Password Service Account token at `~/.ailang-world/secrets/op-service-account.token` (`chmod 600`).
+
+## 2. Verify Live Against Upstream `tools/list`
 
 ```bash
-mkdir -p ~/.ailang-world/connectors
-sed "s|/Users/operator|$HOME|g" apps/sentry/sentry.connector.json \
-  > ~/.ailang-world/connectors/sentry.json
-chmod 600 ~/.ailang-world/connectors/sentry.json
+ailang-worldd connector verify sentry
+# or verify all installed connectors read-only:
+ailang-worldd doctor --online
 ```
 
-Allowlisted tools (all `mode: "read"`, matching `https://mcp.sentry.dev/mcp`):
-- `find_organizations` — list organizations visible to the read-only token
-- `find_projects` — list projects visible to the read-only token
-- `list_issues` — list unresolved or filtered issues for an org/project
-- `search_issues` — search issues with Sentry query syntax
-- `get_issue_details` — inspect metadata, counts, and latest event details for one issue
+Allowlisted tools (all `mode: "read"`, verified against `https://mcp.sentry.dev/mcp`):
+- `whoami` — verify authentication and identify the token owner
+- `find_organizations` — list organizations visible to the read-only token (used automatically if no organization slug is supplied)
+- `find_projects` — list projects in an organization
+- `search_issues` — search issues (`organizationSlug`, `projectSlugOrId`, `query`, `limit`, `period`, `sort`, `regionUrl`, `fresh`; severity levels are folded into `query` as `level:<level>`)
+- `get_issue_details` — inspect metadata, tags, stack trace, and breadcrumbs for one issue (`organizationSlug` + `issueId` or `issueUrl`)
 
 ## 3. Publish the World App Manifest
 

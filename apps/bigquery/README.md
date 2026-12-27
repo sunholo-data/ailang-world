@@ -2,34 +2,30 @@
 
 Read-only BigQuery World App powered by live-executed AILANG planning (`apps/bigquery/app.ail`) and a Row 294 blind-credential MCP connector (`apps/bigquery/bigquery.connector.json`) backed by Google's official [MCP Toolbox for Databases](https://github.com/googleapis/mcp-toolbox) (`toolbox --prebuilt bigquery --stdio`).
 
-## 1. Install Google MCP Toolbox & Configure Read-Only Credentials (`chmod 600`)
+## 1. Install Google MCP Toolbox & Set Up the Connector
 
-Install Google's official published BigQuery MCP server:
+Install Google's official published BigQuery MCP server and run interactive connector setup:
 
 ```bash
 brew install mcp-toolbox
+ailang-worldd connector setup bigquery
 ```
 
-Use either your existing `0600` gcloud Application Default Credentials (`~/.config/gcloud/application_default_credentials.json`) or a read-only GCP service account JSON (`roles/bigquery.dataViewer` + `roles/bigquery.jobUser`) stored outside any repository worktree with mode `0600`:
+What setup does:
+- Resolves the installed `toolbox` binary path.
+- Detects your default `gcloud` project (`gcloud config get-value project`), warns that **BigQuery queries will be billed to that GCP project**, and refuses to leave `your-gcp-project-id` or any placeholder behind.
+- Verifies your read-only credential file (`~/.config/gcloud/application_default_credentials.json` or a read-only service account JSON with `roles/bigquery.dataViewer` + `roles/bigquery.jobUser`) exists outside the repo with exact mode `0600`.
+- Asks before overwriting any existing working connector config.
+
+The World host injects the resolved credential path into `GOOGLE_APPLICATION_CREDENTIALS` via `provider: "file0600_path"` strictly for the connector child process at call time, and redacts both the path and file contents from any leaked output or errors. Agents never see the secret file.
+
+## 2. Verify Live Against Upstream `tools/list`
 
 ```bash
-chmod 600 ~/.config/gcloud/application_default_credentials.json
+ailang-worldd connector verify bigquery
+# or verify all installed connectors read-only:
+ailang-worldd doctor --online
 ```
-
-The World host verifies the file is a regular `0600` file outside the repo tree, injects its resolved path into `GOOGLE_APPLICATION_CREDENTIALS` via `provider: "file0600_path"` strictly for the connector child process at call time, and redacts both the path and file contents from any leaked output or errors. Agents never see the secret file.
-
-## 2. Install the `bigquery` MCP Connector
-
-Replace `YOUR_GCP_PROJECT_ID` with your GCP project ID:
-
-```bash
-mkdir -p ~/.ailang-world/connectors
-sed -e "s|/Users/operator|$HOME|g" -e "s|your-gcp-project-id|YOUR_GCP_PROJECT_ID|g" \
-  apps/bigquery/bigquery.connector.json > ~/.ailang-world/connectors/bigquery.json
-chmod 600 ~/.ailang-world/connectors/bigquery.json
-```
-
-If `toolbox` is installed elsewhere (check `which toolbox`), update `command[0]` in `~/.ailang-world/connectors/bigquery.json` to that absolute path.
 
 Allowlisted tools (all `mode: "read"`, matching `toolbox --prebuilt bigquery`):
 - `list_dataset_ids` — list accessible datasets
@@ -37,7 +33,6 @@ Allowlisted tools (all `mode: "read"`, matching `toolbox --prebuilt bigquery`):
 - `get_dataset_info` — inspect dataset metadata
 - `get_table_info` — inspect table schema and metadata
 - `execute_sql` — run a single-statement `SELECT`/`WITH` query validated by Z3-verified `apps/bigquery/app.ail`
-- `execute_sql_readonly` — read-only SQL execution alias
 
 ## 3. Publish the World App Manifest
 

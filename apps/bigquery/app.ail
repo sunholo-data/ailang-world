@@ -34,7 +34,6 @@ ensures {
     || tool == "get_dataset_info"
     || tool == "get_table_info"
     || tool == "execute_sql"
-    || tool == "execute_sql_readonly"
   )
 }
 tests [
@@ -43,7 +42,7 @@ tests [
   ("get_dataset_info", true),
   ("get_table_info", true),
   ("execute_sql", true),
-  ("execute_sql_readonly", true),
+  ("execute_sql_readonly", false),
   ("delete_table", false),
   ("drop_dataset", false),
   ("", false)
@@ -54,7 +53,6 @@ tests [
     || tool == "get_dataset_info"
     || tool == "get_table_info"
     || tool == "execute_sql"
-    || tool == "execute_sql_readonly"
 }
 
 -- Expects whitespace-normalized, lowercased SQL (see normalizeSql).

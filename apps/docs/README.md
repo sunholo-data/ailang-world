@@ -5,9 +5,8 @@ Grounded read-only documentation search powered by live-executed AILANG validati
 ## Install the `docs` MCP Connector
 
 ```bash
-mkdir -p ~/.ailang-world/connectors
-cp apps/docs/docs.connector.json ~/.ailang-world/connectors/docs.connector.json
-chmod 600 ~/.ailang-world/connectors/docs.connector.json
+ailang-worldd connector setup docs
+ailang-worldd connector verify docs
 ```
 
 Allowlisted tools (all `mode: "read"`):

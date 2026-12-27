@@ -1,0 +1,35 @@
+{
+  "schema": "world/connector-tool-fixture/v1",
+  "connector": "bigquery",
+  "recorded": true,
+  "source": "mcp-toolbox 1.21.0 --prebuilt bigquery --stdio (observed 2026-12-26)",
+  "recorded_at": "2026-12-26",
+  "notes": "Observed 2026-12-26 against mcp-toolbox 1.21.0 --prebuilt bigquery: offers list_dataset_ids, list_table_ids, get_dataset_info, get_table_info, execute_sql; does NOT offer execute_sql_readonly.",
+  "tools": [
+    {
+      "name": "list_dataset_ids",
+      "properties": ["limit", "prefix", "project"],
+      "required": []
+    },
+    {
+      "name": "list_table_ids",
+      "properties": ["dataset", "limit", "prefix", "project"],
+      "required": ["dataset"]
+    },
+    {
+      "name": "get_dataset_info",
+      "properties": ["dataset", "project"],
+      "required": ["dataset"]
+    },
+    {
+      "name": "get_table_info",
+      "properties": ["dataset", "project", "table"],
+      "required": ["dataset", "table"]
+    },
+    {
+      "name": "execute_sql",
+      "properties": ["dry_run", "sql"],
+      "required": ["sql"]
+    }
+  ]
+}

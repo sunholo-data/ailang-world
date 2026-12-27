@@ -1,0 +1,494 @@
+module connector/readiness
+
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getBool, getArray, getStringArrayOrEmpty)
+import std/string (length as strLength, trim, toLower, startsWith, endsWith, contains)
+import std/list (length as listLength)
+
+-- Connector Readiness & 1Password Policy (host/connector/readiness.ail)
+-- Live-executed, Z3-verified pure AILANG policy for:
+--   1. Placeholder & empty value detection across secrets, env, headers, URLs,
+--      and command arguments (never treating op:// references as placeholders).
+--   2. Shared readiness classification for app status, call path, assistant
+--      context, and `ailang-worldd doctor`.
+--   3. 1Password CLI error classification and title-only item matching.
+-- Executed directly by host/connector via host/ailworker (zero Go mirror logic).
+
+export func isPlaceholderLower(s: string) -> bool ! {}
+ensures {
+  result == (
+    !(startsWith(s, "op://"))
+    && (
+      s == ""
+      || (startsWith(s, "<") && endsWith(s, ">"))
+      || (startsWith(s, "\${") && endsWith(s, "}"))
+      || startsWith(s, "your-")
+      || startsWith(s, "your_")
+      || contains(s, "your-gcp-project")
+      || contains(s, "your_gcp_project")
+      || contains(s, "your-project")
+      || contains(s, "your_project")
+      || contains(s, "your-token")
+      || contains(s, "your_token")
+      || contains(s, "your_read_only_token")
+      || contains(s, "your-api-key")
+      || contains(s, "your_api_key")
+      || contains(s, "/users/operator")
+      || contains(s, "<sentry_token>")
+      || contains(s, "<github_read_only_token>")
+      || contains(s, "<token>")
+      || contains(s, "<api_key>")
+      || contains(s, "replace_me")
+      || contains(s, "replace-me")
+      || contains(s, "changeme")
+      || s == "placeholder"
+      || s == "todo"
+      || s == "fixme"
+      || s == "xxx"
+      || s == "xxxx"
+      || s == "example"
+      || s == "test-token"
+      || s == "fake-token"
+      || s == "dummy"
+    )
+  )
+}
+tests [
+  ("", true),
+  ("<sentry_token>", true),
+  ("<github_read_only_token>", true),
+  ("your-gcp-project-id", true),
+  ("sntrys_your_read_only_token", true),
+  ("/users/operator/.ailang-world/secrets/sentry.token", true),
+  ("placeholder", true),
+  ("changeme", true),
+  ("\${sentry_token}", true),
+  ("replace_me", true),
+  ("op://private/sentry_access_token/credential", false),
+  ("op://vault/example/token", false),
+  ("my-real-gcp-proj-42", false),
+  ("sntrys_real_live_token_abc123", false),
+  ("https://mcp.sentry.dev/mcp", false),
+  ("/opt/homebrew/bin/toolbox", false)
+]
+{
+  !(startsWith(s, "op://"))
+    && (
+      s == ""
+      || (startsWith(s, "<") && endsWith(s, ">"))
+      || (startsWith(s, "\${") && endsWith(s, "}"))
+      || startsWith(s, "your-")
+      || startsWith(s, "your_")
+      || contains(s, "your-gcp-project")
+      || contains(s, "your_gcp_project")
+      || contains(s, "your-project")
+      || contains(s, "your_project")
+      || contains(s, "your-token")
+      || contains(s, "your_token")
+      || contains(s, "your_read_only_token")
+      || contains(s, "your-api-key")
+      || contains(s, "your_api_key")
+      || contains(s, "/users/operator")
+      || contains(s, "<sentry_token>")
+      || contains(s, "<github_read_only_token>")
+      || contains(s, "<token>")
+      || contains(s, "<api_key>")
+      || contains(s, "replace_me")
+      || contains(s, "replace-me")
+      || contains(s, "changeme")
+      || s == "placeholder"
+      || s == "todo"
+      || s == "fixme"
+      || s == "xxx"
+      || s == "xxxx"
+      || s == "example"
+      || s == "test-token"
+      || s == "fake-token"
+      || s == "dummy"
+    )
+}
+
+export func secretSourceKind(provider: string) -> string ! {}
+ensures {
+  (provider == "op" && result == "1password")
+  || (provider == "file0600" && result == "file0600")
+  || (provider == "file0600_path" && result == "file0600_path")
+  || (provider == "" && result == "none")
+  || (provider != "op" && provider != "file0600" && provider != "file0600_path" && provider != "" && result == "unknown")
+}
+tests [
+  ("op", "1password"),
+  ("file0600", "file0600"),
+  ("file0600_path", "file0600_path"),
+  ("", "none"),
+  ("env", "unknown")
+]
+{
+  if provider == "op" then "1password"
+  else if provider == "file0600" then "file0600"
+  else if provider == "file0600_path" then "file0600_path"
+  else if provider == "" then "none"
+  else "unknown"
+}
+
+export func classifyReadinessStatus(installed: bool, hasConfigError: bool, issueCount: int) -> string ! {}
+ensures {
+  (!installed && result == "not_installed")
+  || (installed && hasConfigError && result == "config_error")
+  || (installed && !hasConfigError && issueCount > 0 && result == "not_set_up")
+  || (installed && !hasConfigError && issueCount <= 0 && result == "ready")
+}
+tests [
+  ((false, false, 0), "not_installed"),
+  ((true, true, 0), "config_error"),
+  ((true, false, 2), "not_set_up"),
+  ((true, false, 0), "ready")
+]
+{
+  if !installed then "not_installed"
+  else if hasConfigError then "config_error"
+  else if issueCount > 0 then "not_set_up"
+  else "ready"
+}
+
+export func classifyOpErrorLower(stderrLower: string) -> string ! {}
+ensures {
+  result == "op_not_installed"
+  || result == "op_locked_or_timeout"
+  || result == "op_item_not_found"
+  || result == "op_error"
+}
+tests [
+  ("1password cli (op) not found on path", "op_not_installed"),
+  ("exec: \"op\": executable file not found in $path", "op_not_installed"),
+  ("account is locked; please unlock 1password", "op_locked_or_timeout"),
+  ("context deadline exceeded", "op_locked_or_timeout"),
+  ("biometric authorization cancelled by user", "op_locked_or_timeout"),
+  ("not signed in to any account", "op_locked_or_timeout"),
+  ("[error] \"sentry\" isn't an item in the \"private\" vault", "op_item_not_found"),
+  ("could not find item sentry_access_token", "op_item_not_found"),
+  ("unexpected rpc failure", "op_error")
+]
+{
+  if contains(stderrLower, "not found on path")
+    || contains(stderrLower, "executable file not found")
+    || contains(stderrLower, "no such file or directory")
+  then "op_not_installed"
+  else if contains(stderrLower, "locked")
+    || contains(stderrLower, "timed out")
+    || contains(stderrLower, "timeout")
+    || contains(stderrLower, "deadline exceeded")
+    || contains(stderrLower, "authorization")
+    || contains(stderrLower, "biometric")
+    || contains(stderrLower, "not signed in")
+    || contains(stderrLower, "session expired")
+    || contains(stderrLower, "cancelled")
+    || contains(stderrLower, "canceled")
+    || contains(stderrLower, "user rejected")
+  then "op_locked_or_timeout"
+  else if contains(stderrLower, "isn't an item")
+    || contains(stderrLower, "not an item")
+    || contains(stderrLower, "item not found")
+    || contains(stderrLower, "could not find")
+    || contains(stderrLower, "no item")
+    || contains(stderrLower, "doesn't exist")
+    || contains(stderrLower, "does not exist")
+    || contains(stderrLower, "no vault")
+    || contains(stderrLower, "isn't a vault")
+  then "op_item_not_found"
+  else "op_error"
+}
+
+export func onePasswordTitleMatchScoreLower(connectorLower: string, titleLower: string) -> int ! {}
+ensures { result >= 0 && result <= 3 }
+tests [
+  (("sentry", "sentry_access_token"), 3),
+  (("sentry", "sentry_auth_token"), 3),
+  (("sentry", "my sentry prod"), 2),
+  (("sentry", "github_token"), 0),
+  (("github", "github_token"), 3),
+  (("github", "github pat"), 3),
+  (("github", "my github account"), 2),
+  (("bigquery", "bigquery service account"), 2),
+  (("", "sentry_access_token"), 0)
+]
+{
+  if connectorLower == "" || titleLower == "" then 0
+  else if connectorLower == "sentry" && (
+    contains(titleLower, "sentry_access_token")
+    || contains(titleLower, "sentry_auth_token")
+    || contains(titleLower, "sentry_token")
+    || contains(titleLower, "sentry-token")
+    || contains(titleLower, "sentry api")
+  ) then 3
+  else if connectorLower == "github" && (
+    contains(titleLower, "github_token")
+    || contains(titleLower, "github-token")
+    || contains(titleLower, "github_pat")
+    || contains(titleLower, "github pat")
+    || contains(titleLower, "gh_token")
+  ) then 3
+  else if contains(titleLower, connectorLower) then 2
+  else 0
+}
+
+func strOr(j: Json, key: string, fallback: string) -> string ! {} {
+  match getString(j, key) {
+    Some(s) => trim(s),
+    None => fallback
+  }
+}
+
+func boolOr(j: Json, key: string, fallback: bool) -> bool ! {} {
+  match getBool(j, key) {
+    Some(b) => b,
+    None => fallback
+  }
+}
+
+func arrOr(j: Json, key: string) -> list[Json] ! {} {
+  match getArray(j, key) {
+    Some(xs) => xs,
+    None => []
+  }
+}
+
+func appendAll(xs: list[Json], ys: list[Json]) -> list[Json] ! {} {
+  match xs {
+    [] => ys,
+    x :: rest => x :: appendAll(rest, ys)
+  }
+}
+
+func makeIssue(field: string, kind: string, message: string) -> Json ! {} {
+  jo([
+    kv("field", js(field)),
+    kv("kind", js(kind)),
+    kv("message", js(message))
+  ])
+}
+
+func checkEnvEntries(xs: list[Json]) -> list[Json] ! {} {
+  match xs {
+    [] => [],
+    item :: rest => {
+      let k = strOr(item, "key", "");
+      let rawVal = match getString(item, "value") { Some(v) => v, None => "" };
+      let low = toLower(trim(rawVal));
+      let tail = checkEnvEntries(rest);
+      if low == "" then
+        makeIssue("env.${k}", "empty", "env.${k} is empty") :: tail
+      else if isPlaceholderLower(low) then
+        makeIssue("env.${k}", "placeholder", "env.${k} still has a placeholder value") :: tail
+      else tail
+    }
+  }
+}
+
+func checkHeaderEntries(xs: list[Json]) -> list[Json] ! {} {
+  match xs {
+    [] => [],
+    item :: rest => {
+      let name = strOr(item, "name", "");
+      let rawVal = match getString(item, "value") { Some(v) => v, None => "" };
+      let low = toLower(trim(rawVal));
+      let tail = checkHeaderEntries(rest);
+      if low == "" then
+        makeIssue("headers.${name}", "empty", "headers.${name} is empty") :: tail
+      else if isPlaceholderLower(low) then
+        makeIssue("headers.${name}", "placeholder", "headers.${name} contains a placeholder value") :: tail
+      else tail
+    }
+  }
+}
+
+func checkCommandArgs(xs: list[string], idx: int) -> list[Json] ! {} {
+  match xs {
+    [] => [],
+    arg :: rest => {
+      let low = toLower(trim(arg));
+      let tail = checkCommandArgs(rest, idx + 1);
+      if low == "" then
+        makeIssue("command[${show(idx)}]", "empty", "command[${show(idx)}] is empty") :: tail
+      else if isPlaceholderLower(low) then
+        makeIssue("command[${show(idx)}]", "placeholder", "command[${show(idx)}] contains a placeholder path or value") :: tail
+      else tail
+    }
+  }
+}
+
+func checkSecretEntries(xs: list[Json]) -> list[Json] ! {} {
+  match xs {
+    [] => [],
+    item :: rest => {
+      let envName = strOr(item, "env_name", "");
+      let provider = strOr(item, "provider", "");
+      let state = strOr(item, "state", "ok");
+      let field = "secrets.${envName}";
+      let tail = checkSecretEntries(rest);
+      if state == "ok" then tail
+      else if state == "missing" then
+        makeIssue(field, "missing_secret", "secret ${envName} file is missing (recommended: configure via 1Password op:// or create a mode-0600 file)") :: tail
+      else if state == "invalid_perms" then
+        makeIssue(field, "invalid_perms", "secret ${envName} file must be a regular file with mode 0600 outside the repo") :: tail
+      else if state == "empty" then
+        makeIssue(field, "empty", "secret ${envName} is empty") :: tail
+      else if state == "placeholder" then
+        makeIssue(field, "placeholder", "secret ${envName} still holds a placeholder value (replace with a real token or switch to 1Password op://)") :: tail
+      else if state == "path_placeholder" then
+        makeIssue(field, "placeholder", "secret ${envName} path still contains a template placeholder") :: tail
+      else if state == "op_not_installed" then
+        makeIssue(field, "op_not_installed", "secret ${envName} uses 1Password (op://), but the 1Password CLI (op) is not installed") :: tail
+      else if state == "invalid_ref" then
+        makeIssue(field, "invalid_ref", "secret ${envName} has an invalid 1Password op:// reference (provider=${provider})") :: tail
+      else
+        makeIssue(field, "not_set_up", "secret ${envName} is not configured (${state})") :: tail
+    }
+  }
+}
+
+func computeSecretSource(xs: list[Json], acc: string) -> string ! {} {
+  match xs {
+    [] => if acc == "" then "none" else acc,
+    item :: rest => {
+      let kind = secretSourceKind(strOr(item, "provider", ""));
+      let nextAcc = if acc == "" then kind
+        else if acc == kind then acc
+        else "mixed";
+      computeSecretSource(rest, nextAcc)
+    }
+  }
+}
+
+func computeSecretStatus(xs: list[Json], acc: string) -> string ! {} {
+  match xs {
+    [] => if acc == "" then "ready" else acc,
+    item :: rest => {
+      let state = strOr(item, "state", "ok");
+      let nextAcc = if state == "ok" then acc
+        else if acc == "" then (
+          if state == "missing" then "missing_secret"
+          else if state == "invalid_perms" then "invalid_perms"
+          else if state == "op_not_installed" then "op_not_installed"
+          else "not_set_up"
+        )
+        else acc;
+      computeSecretStatus(rest, nextAcc)
+    }
+  }
+}
+
+export func checkPlaceholder(value: string) -> string ! {} {
+  let low = toLower(trim(value));
+  encode(jo([kv("is_placeholder", jb(isPlaceholderLower(low)))]))
+}
+
+export func classifyOpError(stderr: string) -> string ! {} {
+  let low = toLower(trim(stderr));
+  encode(jo([kv("kind", js(classifyOpErrorLower(low)))]))
+}
+
+func filterMatchingOpItems(connLower: string, xs: list[Json]) -> list[Json] ! {} {
+  match xs {
+    [] => [],
+    item :: rest => {
+      let title = strOr(item, "title", "");
+      let vault = strOr(item, "vault", "");
+      let id = strOr(item, "id", "");
+      let category = strOr(item, "category", "");
+      let score = onePasswordTitleMatchScoreLower(connLower, toLower(title));
+      let tail = filterMatchingOpItems(connLower, rest);
+      if score > 0 && title != "" && vault != "" then
+        jo([
+          kv("id", js(id)),
+          kv("title", js(title)),
+          kv("vault", js(vault)),
+          kv("category", js(category)),
+          kv("score", jint(score)),
+          kv("suggested_field", js("credential")),
+          kv("ref", js("op://${vault}/${title}/credential"))
+        ]) :: tail
+      else tail
+    }
+  }
+}
+
+export func matchOnePasswordItems(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(e) => encode(jo([kv("ok", jb(false)), kv("error", js(e)), kv("matches", ja([]))])),
+    Ok(req) => {
+      let connLower = toLower(strOr(req, "connector", ""));
+      let items = arrOr(req, "items");
+      let matches = filterMatchingOpItems(connLower, items);
+      encode(jo([
+        kv("ok", jb(true)),
+        kv("matches", ja(matches))
+      ]))
+    }
+  }
+}
+
+export func evaluateReadiness(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(e) => encode(jo([kv("ready", jb(false)), kv("status", js("config_error")), kv("error", js(e))])),
+    Ok(req) => {
+      let installed = boolOr(req, "installed", false);
+      let configError = strOr(req, "config_error", "");
+      let transport = strOr(req, "transport", "");
+      let url = strOr(req, "url", "");
+      let cmdMissing = boolOr(req, "command_missing", false);
+      let verifiedLive = boolOr(req, "verified_live", false);
+      let verifiedAt = strOr(req, "verified_at", "");
+      let cmd = getStringArrayOrEmpty(req, "command");
+      let envItems = arrOr(req, "env");
+      let headerItems = arrOr(req, "headers");
+      let secretItems = arrOr(req, "secrets");
+
+      let urlIssues = if transport == "http" then {
+        let lowUrl = toLower(trim(url));
+        if lowUrl == "" then [makeIssue("url", "empty", "url is empty")]
+        else if isPlaceholderLower(lowUrl) then [makeIssue("url", "placeholder", "url contains a placeholder value")]
+        else []
+      } else [];
+
+      let cmdBinIssues = if transport == "stdio" && cmdMissing then
+        [makeIssue("command[0]", "missing_binary", "stdio command executable not found")]
+      else [];
+      let cmdArgIssues = if transport == "stdio" then checkCommandArgs(cmd, 0) else [];
+      let envIssues = checkEnvEntries(envItems);
+      let headerIssues = checkHeaderEntries(headerItems);
+      let secretIssues = checkSecretEntries(secretItems);
+
+      let issues = appendAll(
+        urlIssues,
+        appendAll(
+          cmdBinIssues,
+          appendAll(
+            cmdArgIssues,
+            appendAll(envIssues, appendAll(headerIssues, secretIssues))
+          )
+        )
+      );
+
+      let hasCfgErr = configError != "";
+      let status = classifyReadinessStatus(installed, hasCfgErr, listLength(issues));
+      let ready = status == "ready";
+      let secretSource = computeSecretSource(secretItems, "");
+      let rawSecretStatus = computeSecretStatus(secretItems, "");
+      let secretStatus = if !installed then "not_installed"
+        else if hasCfgErr then "config_error"
+        else if rawSecretStatus != "ready" then rawSecretStatus
+        else if !ready then "not_set_up"
+        else "ready";
+
+      encode(jo([
+        kv("ready", jb(ready)),
+        kv("status", js(status)),
+        kv("secret_status", js(secretStatus)),
+        kv("secret_source", js(secretSource)),
+        kv("issues", ja(issues)),
+        kv("verified_live", jb(verifiedLive)),
+        kv("verified_at", js(verifiedAt))
+      ]))
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "schema": "world/connector-tool-fixture/v1",
+  "connector": "docs",
+  "recorded": false,
+  "source": "",
+  "recorded_at": "",
+  "notes": "Not yet recorded: episode has no network access to query https://gemini-api-docs-mcp.dev tools/list. Run `ailang-worldd doctor --online` on a connected host to verify live and record.",
+  "tools": []
+}

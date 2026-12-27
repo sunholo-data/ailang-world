@@ -13,12 +13,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sunholo-data/ailang-world/host/ailworker"
 	"github.com/sunholo-data/ailang-world/host/connector"
 )
 
 func newSurfaceConnectorTestDaemon(t *testing.T, connectorsDir string) (*Daemon, http.Handler) {
 	t.Helper()
 	db := filepath.Join(t.TempDir(), "world.db")
+	// The policy binary is process-wide: an earlier test's daemon may have set it
+	// to a fake that is gone by now. Production builds one daemon per process.
+	ailworker.SetDefaultBin("")
 	d, err := New(boundedTestContext(t), Config{
 		DBPath:         db,
 		BindHost:       DefaultBindHost,
@@ -192,7 +196,7 @@ func TestSurfaceAppConnectorsListTemplatesAndSecretStatus(t *testing.T) {
 	}
 
 	sentry := byName["sentry"]
-	if !sentry.Installed || sentry.SecretStatus != secretStatusMissingSecret || !strings.Contains(sentry.SetupHint, "chmod 600") {
+	if !sentry.Installed || sentry.SecretStatus != secretStatusMissingSecret || !strings.Contains(sentry.SetupHint, "connector setup sentry") {
 		t.Fatalf("unexpected sentry entry: %+v", sentry)
 	}
 

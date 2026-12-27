@@ -27,9 +27,17 @@ func getSecretPolicyWorker() *ailworker.Worker {
 	return secretPolicyWorker
 }
 
-// secretPolicyCallTimeout bounds one policy decision, including the worker's
-// first start (15 s) and one restart after a crash.
-const secretPolicyCallTimeout = 45 * time.Second
+// policyCallTimeout bounds one policy decision, including the worker's first
+// start (15 s) and one restart after a crash.
+const policyCallTimeout = 45 * time.Second
+
+// callPolicyJSON is the one bounded entry to this package's AILANG policy
+// workers (secretpolicy.ail, readiness.ail, contract.ail).
+func callPolicyJSON(w *ailworker.Worker, fnName string, args map[string]any, dst any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), policyCallTimeout)
+	defer cancel()
+	return w.CallJSONString(ctx, fnName, args, dst)
+}
 
 type ailPolicyDecision struct {
 	OK    bool   `json:"ok"`
@@ -37,10 +45,8 @@ type ailPolicyDecision struct {
 }
 
 func callSecretPolicyJSON(fnName string, args map[string]any) error {
-	ctx, cancel := context.WithTimeout(context.Background(), secretPolicyCallTimeout)
-	defer cancel()
 	var dec ailPolicyDecision
-	if err := getSecretPolicyWorker().CallJSONString(ctx, fnName, args, &dec); err != nil {
+	if err := callPolicyJSON(getSecretPolicyWorker(), fnName, args, &dec); err != nil {
 		return err
 	}
 	if !dec.OK {
