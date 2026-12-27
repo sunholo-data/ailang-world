@@ -1230,6 +1230,839 @@
     return typeof raw === 'string' ? raw : String(raw);
   }
 
+  function formatRawJSONOutput(raw) {
+    if (raw === null || raw === undefined) return '';
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed) return '';
+      if (trimmed[0] === '{' || trimmed[0] === '[') {
+        try {
+          return JSON.stringify(JSON.parse(trimmed), null, 2);
+        } catch (_) {
+          return raw;
+        }
+      }
+      return raw;
+    }
+    try {
+      return JSON.stringify(raw, null, 2);
+    } catch (_) {
+      return String(raw);
+    }
+  }
+
+  function safeExternalDocHref(raw) {
+    const u = String(raw || '').trim();
+    if (!u || u.length > 2048) return '';
+    if (/[\x00-\x20\x7f<>"'`()[\]\\]/.test(u)) return '';
+    if (!/^https?:\/\/[^/\s]+/i.test(u)) return '';
+    try {
+      const parsed = new URL(u);
+      if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname) {
+        return '';
+      }
+      return u;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function cleanDocsInline(raw) {
+    return String(raw || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function normalizeDocsItem(rec) {
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return null;
+    const titleVal = pickFirstField(rec, ['title', 'heading', 'page_title', 'section', 'name', 'Title']);
+    const chunkVal = pickFirstField(rec, ['chunk_id', 'chunkId', 'id', 'doc_id', 'path', 'ChunkID']);
+    const urlVal = pickFirstField(rec, ['url', 'source_url', 'sourceUrl', 'doc_url', 'docUrl', 'link', 'href', 'URL']);
+    const sourceVal = pickFirstField(rec, ['source', 'sdk', 'api', 'product', 'Source']);
+    const langVal = pickFirstField(rec, ['language', 'lang', 'Language']);
+    const scopeVal = pickFirstField(rec, ['scope', 'category', 'Scope']);
+    const scoreVal = pickFirstField(rec, ['score', 'relevance', 'similarity', 'rank']);
+    const snippetVal = pickFirstField(rec, ['snippet', 'excerpt', 'summary', 'preview', 'Snippet']);
+    const contentVal = pickFirstField(rec, ['content', 'markdown', 'body', 'text', 'Content']);
+
+    const title = titleVal !== undefined ? cleanDocsInline(titleVal) : '';
+    const chunkId = chunkVal !== undefined ? cleanDocsInline(chunkVal) : '';
+    const rawUrl = urlVal !== undefined ? String(urlVal).trim() : '';
+    const url = safeExternalDocHref(rawUrl);
+    const source = sourceVal !== undefined ? cleanDocsInline(sourceVal) : '';
+    const language = langVal !== undefined ? cleanDocsInline(langVal) : '';
+    const scope = scopeVal !== undefined ? cleanDocsInline(scopeVal) : '';
+    const score = scoreVal !== undefined && Number.isFinite(Number(scoreVal)) ? Number(scoreVal) : null;
+    const snippet = snippetVal !== undefined ? String(snippetVal).replace(/\r\n/g, '\n').trim() : '';
+    const content = contentVal !== undefined ? String(contentVal).replace(/\r\n/g, '\n').trim() : '';
+
+    if (!title && !chunkId && !url && !snippet && !content) return null;
+    return {
+      title,
+      chunkId,
+      url,
+      source,
+      language,
+      scope,
+      score,
+      snippet,
+      content,
+    };
+  }
+
+  function parseDocsResultsFromText(text, tool) {
+    const clean = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+    if (!clean) return null;
+
+    const metaLineRe = /^(?:[-*•]\s*)?(chunk[-_ ]?id|id|url|source[-_ ]?url|doc[-_ ]?url|link|source|sdk|language|lang|scope|api|title)\s*:\s*(.+)$/i;
+    const headingRe = /^#{1,4}\s+(.+?)\s*#*$/;
+    const numberedRe = /^(?:\d+[.)]|\[#?\d+\])\s+(.+)$/;
+    const mdLinkRe = /\[([^\]]+)\]\(([^)\s]+)\)/;
+    const inlineUrlRe = /https?:\/\/[^\s<>)"'`\]]+/;
+    const inlineChunkRe = /(?:chunk_id|chunk)\s*[:=]\s*`?([A-Za-z0-9._/#-]+)`?/i;
+
+    if (tool === 'gemini_get_doc') {
+      const lines = clean.split('\n');
+      const doc = {
+        title: '', chunkId: '', url: '', source: '', language: '', scope: '', score: null, snippet: '', content: '',
+      };
+      let bodyStart = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (!t) {
+          if (bodyStart > 0) {
+            bodyStart = i + 1;
+            break;
+          }
+          continue;
+        }
+        const mm = t.match(metaLineRe);
+        if (mm) {
+          const k = mm[1].toLowerCase().replace(/[\s-]+/g, '_');
+          const v = mm[2].trim().replace(/^`|`$/g, '');
+          if (k === 'chunk_id' || k === 'id') doc.chunkId = doc.chunkId || cleanDocsInline(v);
+          else if (k === 'url' || k === 'source_url' || k === 'doc_url' || k === 'link') doc.url = doc.url || safeExternalDocHref(v);
+          else if (k === 'source' || k === 'sdk' || k === 'api') doc.source = doc.source || cleanDocsInline(v);
+          else if (k === 'language' || k === 'lang') doc.language = doc.language || cleanDocsInline(v);
+          else if (k === 'scope') doc.scope = doc.scope || cleanDocsInline(v);
+          else if (k === 'title') doc.title = doc.title || cleanDocsInline(v);
+          bodyStart = i + 1;
+          continue;
+        }
+        const hm = t.match(headingRe);
+        if (hm && !doc.title) {
+          doc.title = cleanDocsInline(hm[1]);
+        }
+        break;
+      }
+      doc.content = (bodyStart > 0 && bodyStart < lines.length)
+        ? lines.slice(bodyStart).join('\n').trim()
+        : clean;
+      return { items: [], doc, content: '', sourceFormat: 'text' };
+    }
+
+    const lines = clean.split('\n');
+    const sections = [];
+    let cur = [];
+    let inFence = false;
+    for (const ln of lines) {
+      const t = ln.trim();
+      if (t.startsWith('```')) {
+        inFence = !inFence;
+        cur.push(ln);
+        continue;
+      }
+      if (!inFence && (headingRe.test(t) || numberedRe.test(t))) {
+        if (cur.length > 0) sections.push(cur);
+        cur = [ln];
+        continue;
+      }
+      cur.push(ln);
+    }
+    if (cur.length > 0) sections.push(cur);
+
+    const items = [];
+    for (const sec of sections) {
+      if (items.length >= 20) break;
+      const item = {
+        title: '', chunkId: '', url: '', source: '', language: '', scope: '', score: null, snippet: '', content: '',
+      };
+      const bodyLines = [];
+      let fence = false;
+      for (let i = 0; i < sec.length; i++) {
+        const ln = sec[i];
+        const t = ln.trim();
+        if (t.startsWith('```')) {
+          fence = !fence;
+          bodyLines.push(ln);
+          continue;
+        }
+        if (fence) {
+          bodyLines.push(ln);
+          continue;
+        }
+        if (i === 0) {
+          const hm = t.match(headingRe);
+          const nm = !hm ? t.match(numberedRe) : null;
+          if (hm || nm) {
+            const head = (hm || nm)[1];
+            const lm = head.match(mdLinkRe);
+            if (lm) {
+              item.title = cleanDocsInline(lm[1]);
+              item.url = safeExternalDocHref(lm[2]);
+            } else {
+              item.title = cleanDocsInline(head);
+            }
+            continue;
+          }
+        }
+        const mm = t.match(metaLineRe);
+        if (mm) {
+          const k = mm[1].toLowerCase().replace(/[\s-]+/g, '_');
+          const v = mm[2].trim().replace(/^`|`$/g, '');
+          if (k === 'chunk_id' || k === 'id') item.chunkId = item.chunkId || cleanDocsInline(v);
+          else if (k === 'url' || k === 'source_url' || k === 'doc_url' || k === 'link') item.url = item.url || safeExternalDocHref(v);
+          else if (k === 'source' || k === 'sdk' || k === 'api') item.source = item.source || cleanDocsInline(v);
+          else if (k === 'language' || k === 'lang') item.language = item.language || cleanDocsInline(v);
+          else if (k === 'scope') item.scope = item.scope || cleanDocsInline(v);
+          else if (k === 'title') item.title = item.title || cleanDocsInline(v);
+          continue;
+        }
+        if (!item.chunkId) {
+          const cm = t.match(inlineChunkRe);
+          if (cm) item.chunkId = cleanDocsInline(cm[1]);
+        }
+        if (!item.url) {
+          const um = t.match(inlineUrlRe);
+          if (um) item.url = safeExternalDocHref(um[0]);
+        }
+        bodyLines.push(ln);
+      }
+      item.snippet = bodyLines.join('\n').trim();
+      if (item.title && (item.chunkId || item.url || item.snippet)) {
+        items.push(item);
+      }
+    }
+
+    if (items.length > 0) {
+      return { items, doc: null, content: '', sourceFormat: 'text' };
+    }
+    if (/^no\s+(?:matching\s+)?(?:docs|documents|results|chunks)\b/i.test(clean)) {
+      return { items: [], doc: null, content: '', sourceFormat: 'text' };
+    }
+    return { items: [], doc: null, content: clean, sourceFormat: 'text' };
+  }
+
+  function extractDocsResults(raw, options) {
+    const opts = (options && typeof options === 'object') ? options : {};
+    const optTool = String(opts.tool || '').trim();
+    const optQuery = cleanDocsInline(opts.query || '');
+    const optLang = cleanDocsInline(opts.language || '');
+
+    const emptyBase = (extra) => Object.assign({
+      tool: optTool || 'gemini_search_docs',
+      query: optQuery,
+      language: optLang,
+      title: '',
+      items: [],
+      doc: null,
+      content: '',
+      total: 0,
+      truncated: false,
+      malformed: false,
+      sourceFormat: 'json',
+    }, extra || {});
+
+    if (raw === null || raw === undefined) return emptyBase();
+
+    // Detect truncated or malformed JSON before standard unwrapping.
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed) return emptyBase();
+      if (trimmed[0] === '{' || trimmed[0] === '[') {
+        try {
+          JSON.parse(trimmed);
+        } catch (_) {
+          const isEnvelope = trimmed.includes('"world/connector-output/v1"');
+          let recoveredTool = optTool || 'gemini_search_docs';
+          const toolMatch = trimmed.match(/"tool"\s*:\s*"([^"\\]+)"/);
+          if (toolMatch && toolMatch[1]) recoveredTool = toolMatch[1];
+          // Attempt best-effort text recovery from truncated MCP text field.
+          let recoveredContent = '';
+          const textMatch = trimmed.match(/"(?:result_text|text)"\s*:\s*"((?:[^"\\]|\\.)*)/);
+          if (textMatch && textMatch[1]) {
+            try {
+              recoveredContent = JSON.parse('"' + textMatch[1].replace(/\\$/, '') + '"');
+            } catch (_) {
+              recoveredContent = textMatch[1].replace(/\\n/g, '\n').replace(/\\"/g, '"');
+            }
+          }
+          if (recoveredContent) {
+            const parsedPartial = parseDocsResultsFromText(recoveredContent, recoveredTool);
+            if (parsedPartial && (parsedPartial.items.length > 0 || parsedPartial.doc || parsedPartial.content)) {
+              return emptyBase({
+                tool: recoveredTool,
+                items: parsedPartial.items,
+                doc: parsedPartial.doc,
+                content: parsedPartial.content,
+                total: parsedPartial.items.length,
+                truncated: isEnvelope,
+                malformed: true,
+                sourceFormat: 'text',
+              });
+            }
+          }
+          return emptyBase({
+            tool: recoveredTool,
+            content: isEnvelope ? '' : trimmed.slice(0, 2000),
+            truncated: isEnvelope,
+            malformed: true,
+            sourceFormat: 'raw',
+          });
+        }
+      }
+    }
+
+    const unwrapped = unwrapConnectorEnvelope(raw);
+    let payload = unwrapped.payload;
+    let fallbackText = (payload && typeof payload === 'object') ? '' : unwrapped.text;
+    const tool = String((unwrapped.envelope && unwrapped.envelope.tool) || optTool || 'gemini_search_docs').trim();
+    let malformed = false;
+
+    // Unwrap MCP tools/call result shape (structuredContent or content: [{type: "text", text}])
+    if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+      if (payload.structuredContent && typeof payload.structuredContent === 'object') {
+        payload = payload.structuredContent;
+      } else if (Array.isArray(payload.content)) {
+        const texts = payload.content
+          .filter(c => c && c.type === 'text' && typeof c.text === 'string' && c.text.trim() !== '')
+          .map(c => c.text);
+        if (texts.length > 0) {
+          const joined = texts.join('\n\n').trim();
+          if (joined[0] === '{' || joined[0] === '[') {
+            try {
+              payload = JSON.parse(joined);
+              fallbackText = '';
+            } catch (_) {
+              malformed = true;
+              fallbackText = joined;
+              payload = null;
+            }
+          } else {
+            fallbackText = joined;
+            payload = null;
+          }
+        } else {
+          payload = null;
+        }
+      }
+    }
+
+    let query = optQuery;
+    let language = optLang;
+    let title = '';
+    let total = 0;
+    const items = [];
+    let doc = null;
+
+    if (Array.isArray(payload)) {
+      for (const el of payload.slice(0, 20)) {
+        const norm = normalizeDocsItem(el);
+        if (norm) items.push(norm);
+      }
+      total = payload.length;
+    } else if (payload && typeof payload === 'object') {
+      const pQuery = pickFirstField(payload, ['query', 'chunk_id', 'chunkId']);
+      if (!query && pQuery !== undefined) query = cleanDocsInline(pQuery);
+      const pLang = pickFirstField(payload, ['language', 'lang']);
+      if (!language && pLang !== undefined) language = cleanDocsInline(pLang);
+      const pTitle = pickFirstField(payload, ['title', 'heading']);
+      if (pTitle !== undefined) title = cleanDocsInline(pTitle);
+
+      for (const dk of ['doc', 'document', 'chunk']) {
+        if (payload[dk] && typeof payload[dk] === 'object' && !Array.isArray(payload[dk])) {
+          const normDoc = normalizeDocsItem(payload[dk]);
+          if (normDoc) {
+            doc = normDoc;
+            break;
+          }
+        }
+      }
+
+      for (const lk of ['results', 'hits', 'chunks', 'items', 'documents', 'docs', 'matches', 'adjacent_chunks', 'related']) {
+        if (Array.isArray(payload[lk])) {
+          for (const el of payload[lk].slice(0, 20)) {
+            const norm = normalizeDocsItem(el);
+            if (norm) items.push(norm);
+          }
+          const rawTotal = pickFirstField(payload, ['total', 'total_count', 'count']);
+          total = rawTotal !== undefined && Number.isFinite(Number(rawTotal))
+            ? Math.max(Number(rawTotal), items.length)
+            : payload[lk].length;
+          break;
+        }
+      }
+
+      if (!doc && items.length === 0) {
+        const directDoc = normalizeDocsItem(payload);
+        if (directDoc) {
+          if (tool === 'gemini_get_doc' || directDoc.content) {
+            doc = directDoc;
+            total = 1;
+          } else {
+            items.push(directDoc);
+            total = 1;
+          }
+        }
+      }
+    }
+
+    if (!doc && items.length === 0 && fallbackText) {
+      if (malformed) {
+        return emptyBase({
+          tool,
+          query,
+          language,
+          title,
+          content: fallbackText.slice(0, 2000),
+          malformed: true,
+          sourceFormat: 'raw',
+        });
+      }
+      const fromText = parseDocsResultsFromText(fallbackText, tool);
+      if (fromText) {
+        return emptyBase({
+          tool,
+          query,
+          language,
+          title,
+          items: fromText.items,
+          doc: fromText.doc,
+          content: fromText.content,
+          total: fromText.doc ? 1 : fromText.items.length,
+          sourceFormat: fromText.sourceFormat,
+        });
+      }
+    }
+
+    return emptyBase({
+      tool,
+      query,
+      language,
+      title,
+      items,
+      doc,
+      total: doc ? Math.max(1, total) : Math.max(items.length, total),
+      malformed,
+      sourceFormat: 'json',
+    });
+  }
+
+  function makeSafeTextNode(doc, text) {
+    if (doc && typeof doc.createTextNode === 'function') {
+      return doc.createTextNode(String(text));
+    }
+    const span = doc.createElement('span');
+    span.textContent = String(text);
+    return span;
+  }
+
+  function appendDocsInlineMarkdownDOM(parent, text, doc) {
+    const src = String(text || '');
+    const re = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(src)) !== null) {
+      if (m.index > last) {
+        parent.appendChild(makeSafeTextNode(doc, src.slice(last, m.index)));
+      }
+      if (m[1] !== undefined) {
+        const code = doc.createElement('code');
+        code.className = 'mcpw-inline-code';
+        code.textContent = m[1];
+        parent.appendChild(code);
+      } else if (m[2] !== undefined) {
+        const strong = doc.createElement('strong');
+        strong.textContent = m[2];
+        parent.appendChild(strong);
+      } else if (m[3] !== undefined) {
+        const em = doc.createElement('em');
+        em.textContent = m[3];
+        parent.appendChild(em);
+      } else if (m[4] !== undefined && m[5] !== undefined) {
+        const safeHref = safeExternalDocHref(m[5]);
+        if (safeHref) {
+          const a = doc.createElement('a');
+          a.className = 'mcpw-docs-inline-link';
+          a.setAttribute('href', safeHref);
+          a.setAttribute('target', '_blank');
+          a.setAttribute('rel', 'noopener noreferrer');
+          a.textContent = m[4];
+          parent.appendChild(a);
+        } else {
+          parent.appendChild(makeSafeTextNode(doc, m[4]));
+        }
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < src.length) {
+      parent.appendChild(makeSafeTextNode(doc, src.slice(last)));
+    }
+  }
+
+  function wireCopyButton(btn, getText, defaultLabel, win) {
+    btn.addEventListener('click', () => {
+      const value = String(getText() || '');
+      if (!value) return;
+      const clip = win && win.navigator && win.navigator.clipboard;
+      if (clip && typeof clip.writeText === 'function') {
+        Promise.resolve(clip.writeText(value)).then(() => {
+          btn.textContent = 'Copied';
+          if (win && typeof win.setTimeout === 'function') {
+            win.setTimeout(() => { btn.textContent = defaultLabel; }, 1400);
+          }
+        }).catch(() => {});
+      }
+    });
+  }
+
+  function renderDocsMarkdownBlockToDOM(container, text, doc, win) {
+    if (!container || !doc) return;
+    const src = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    if (!src.trim()) return;
+
+    const wrap = doc.createElement('div');
+    wrap.className = 'mcpw-docs-md';
+    const lines = src.split('\n');
+    let i = 0;
+
+    const appendCodeBlock = (lang, codeLines) => {
+      const codeText = codeLines.join('\n');
+      const block = doc.createElement('div');
+      block.className = 'mcpw-code-block';
+
+      const head = doc.createElement('div');
+      head.className = 'mcpw-code-head';
+      const langBadge = doc.createElement('span');
+      langBadge.className = 'mcpw-code-lang';
+      langBadge.textContent = lang || 'code';
+      const copyBtn = doc.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'mcpw-copy-code-btn';
+      copyBtn.textContent = 'Copy';
+      copyBtn.title = 'Copy code block';
+      wireCopyButton(copyBtn, () => codeText, 'Copy', win);
+      head.appendChild(langBadge);
+      head.appendChild(copyBtn);
+
+      const pre = doc.createElement('pre');
+      pre.className = 'mcpw-md-code mcpw-code-pre';
+      const code = doc.createElement('code');
+      code.textContent = codeText;
+      pre.appendChild(code);
+
+      block.appendChild(head);
+      block.appendChild(pre);
+      wrap.appendChild(block);
+    };
+
+    const splitPipeRow = (ln) => {
+      let s = ln.trim();
+      if (s.startsWith('|')) s = s.slice(1);
+      if (s.endsWith('|')) s = s.slice(0, -1);
+      return s.split('|').map(c => c.trim());
+    };
+    const isDivider = (ln) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(ln);
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (!trimmed) {
+        i++;
+        continue;
+      }
+
+      // Fenced code block
+      const fenceStart = line.match(/^\s*```([A-Za-z0-9_+.-]*)/);
+      if (fenceStart) {
+        const lang = (fenceStart[1] || '').trim();
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++;
+        appendCodeBlock(lang, codeLines);
+        continue;
+      }
+
+      // Heading
+      const hMatch = trimmed.match(/^(#{1,4})\s+(.+?)\s*#*$/);
+      if (hMatch) {
+        const tag = hMatch[1].length <= 2 ? 'h4' : 'h5';
+        const h = doc.createElement(tag);
+        h.className = 'mcpw-md-h mcpw-docs-md-h';
+        appendDocsInlineMarkdownDOM(h, hMatch[2], doc);
+        wrap.appendChild(h);
+        i++;
+        continue;
+      }
+
+      // Horizontal rule
+      if (/^([-*_])\s*\1\s*\1[\s\1]*$/.test(trimmed)) {
+        const hr = doc.createElement('hr');
+        hr.className = 'mcpw-docs-hr';
+        wrap.appendChild(hr);
+        i++;
+        continue;
+      }
+
+      // GFM Table
+      if (trimmed.includes('|') && i + 1 < lines.length && isDivider(lines[i + 1])) {
+        const headers = splitPipeRow(trimmed);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+          rows.push(splitPipeRow(lines[i]));
+          i++;
+        }
+        const tWrap = doc.createElement('div');
+        tWrap.className = 'mcpw-table-wrap';
+        const table = doc.createElement('table');
+        table.className = 'mcpw-table';
+        const thead = doc.createElement('thead');
+        const trH = doc.createElement('tr');
+        for (const hText of headers) {
+          const th = doc.createElement('th');
+          appendDocsInlineMarkdownDOM(th, hText, doc);
+          trH.appendChild(th);
+        }
+        thead.appendChild(trH);
+        table.appendChild(thead);
+        const tbody = doc.createElement('tbody');
+        for (const row of rows) {
+          const tr = doc.createElement('tr');
+          for (let c = 0; c < headers.length; c++) {
+            const td = doc.createElement('td');
+            appendDocsInlineMarkdownDOM(td, row[c] || '', doc);
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        tWrap.appendChild(table);
+        wrap.appendChild(tWrap);
+        continue;
+      }
+
+      // Blockquote
+      if (/^>\s?/.test(trimmed)) {
+        const bq = doc.createElement('blockquote');
+        bq.className = 'mcpw-md-quote';
+        const qLines = [];
+        while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+          qLines.push(lines[i].replace(/^\s*>\s?/, ''));
+          i++;
+        }
+        appendDocsInlineMarkdownDOM(bq, qLines.join(' '), doc);
+        wrap.appendChild(bq);
+        continue;
+      }
+
+      // List (unordered or ordered)
+      const ulMatch = trimmed.match(/^[-*+]\s+(.*)$/);
+      const olMatch = !ulMatch ? trimmed.match(/^\d+\.\s+(.*)$/) : null;
+      if (ulMatch || olMatch) {
+        const ordered = Boolean(olMatch);
+        const listEl = doc.createElement(ordered ? 'ol' : 'ul');
+        listEl.className = 'mcpw-md-list';
+        while (i < lines.length) {
+          const lt = lines[i].trim();
+          const m = ordered ? lt.match(/^\d+\.\s+(.*)$/) : lt.match(/^[-*+]\s+(.*)$/);
+          if (!m) break;
+          const li = doc.createElement('li');
+          appendDocsInlineMarkdownDOM(li, m[1], doc);
+          listEl.appendChild(li);
+          i++;
+        }
+        wrap.appendChild(listEl);
+        continue;
+      }
+
+      // Paragraph
+      const p = doc.createElement('p');
+      p.className = 'mcpw-md-p';
+      appendDocsInlineMarkdownDOM(p, trimmed, doc);
+      wrap.appendChild(p);
+      i++;
+    }
+
+    container.appendChild(wrap);
+  }
+
+  // 100% DOM-only structured Gemini & Dev Docs renderer (headings, snippets,
+  // clickable safe source links, copyable chunk IDs, and copyable code blocks).
+  function renderDocsResultsToDOM(container, docsData, doc, win) {
+    if (!container || !doc || !docsData) return;
+    const mk = (tag, cls, text) => {
+      const node = doc.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined && text !== null) node.textContent = String(text);
+      return node;
+    };
+
+    const items = Array.isArray(docsData.items) ? docsData.items : [];
+    const singleDoc = docsData.doc || null;
+    const fallbackContent = String(docsData.content || '').trim();
+    const wrap = mk('div', 'mcpw-docs-results');
+
+    // Summary header bar (reusing Email Archive summary pill visual grammar)
+    const summaryBar = mk('div', 'mcpw-email-summary mcpw-docs-summary');
+    const countLabel = singleDoc
+      ? 'Document'
+      : `${items.length} ${items.length === 1 ? 'doc' : 'docs'}`;
+    summaryBar.appendChild(mk('span', 'mcpw-email-count mcpw-docs-count', countLabel));
+    if (docsData.tool) {
+      summaryBar.appendChild(mk('span', 'mcpw-email-query-pill mcpw-docs-tool-pill', docsData.tool));
+    }
+    if (docsData.query) {
+      const qPrefix = docsData.tool === 'gemini_get_doc' ? 'chunk: ' : 'query: ';
+      summaryBar.appendChild(mk('span', 'mcpw-email-query-pill', qPrefix + docsData.query));
+    }
+    if (docsData.language) {
+      summaryBar.appendChild(mk('span', 'mcpw-email-query-pill', 'lang: ' + docsData.language));
+    }
+    wrap.appendChild(summaryBar);
+
+    if (docsData.truncated || docsData.malformed) {
+      const warnMsg = docsData.truncated
+        ? 'Preview payload was truncated; showing recovered documentation content. Use Raw JSON or Download for full bytes.'
+        : 'Connector payload was malformed; showing safely recovered content. Toggle Raw JSON to inspect the original output.';
+      wrap.appendChild(mk('div', 'mcpw-docs-warn', warnMsg));
+    }
+
+    const appendMetaBar = (parent, item, fallbackChunkId) => {
+      const meta = mk('div', 'mcpw-docs-meta');
+      const cid = item.chunkId || fallbackChunkId || '';
+      if (cid) {
+        const cidWrap = mk('span', 'mcpw-docs-chunk-wrap');
+        const cidCode = mk('code', 'mcpw-docs-chunk-pill', cid);
+        cidCode.title = cid;
+        const copyBtn = mk('button', 'mcpw-docs-copy-btn', 'Copy ID');
+        copyBtn.type = 'button';
+        copyBtn.title = 'Copy chunk_id ' + cid;
+        wireCopyButton(copyBtn, () => cid, 'Copy ID', win);
+        cidWrap.appendChild(cidCode);
+        cidWrap.appendChild(copyBtn);
+        meta.appendChild(cidWrap);
+      }
+      if (item.source) meta.appendChild(mk('span', 'mcpw-docs-meta-pill', item.source));
+      if (item.language) meta.appendChild(mk('span', 'mcpw-docs-meta-pill', item.language));
+      if (item.scope) meta.appendChild(mk('span', 'mcpw-docs-meta-pill', item.scope));
+      if (item.score !== null && item.score !== undefined) {
+        meta.appendChild(mk('span', 'mcpw-docs-meta-pill', `score ${Number(item.score).toFixed(2)}`));
+      }
+      const safeHref = safeExternalDocHref(item.url);
+      if (safeHref) {
+        const a = mk('a', 'mcpw-docs-link', 'Open source ↗');
+        a.setAttribute('href', safeHref);
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+        a.title = safeHref;
+        meta.appendChild(a);
+      }
+      if (meta.children.length > 0) parent.appendChild(meta);
+    };
+
+    const renderDocCard = (item, idx) => {
+      const card = mk('article', 'mcpw-docs-card');
+      const head = mk('div', 'mcpw-docs-card-head');
+      const titleText = item.title || item.chunkId || `Document ${idx + 1}`;
+      const h = mk('h4', 'mcpw-docs-card-title');
+      const safeHref = safeExternalDocHref(item.url);
+      if (safeHref) {
+        const link = mk('a', 'mcpw-docs-title-link', titleText);
+        link.setAttribute('href', safeHref);
+        link.setAttribute('target', '_blank');
+        link.setAttribute('rel', 'noopener noreferrer');
+        h.appendChild(link);
+      } else {
+        h.textContent = titleText;
+      }
+      head.appendChild(h);
+      card.appendChild(head);
+
+      appendMetaBar(card, item, '');
+
+      const bodyText = item.content || item.snippet || '';
+      if (bodyText) {
+        const body = mk('div', 'mcpw-docs-card-body');
+        renderDocsMarkdownBlockToDOM(body, bodyText, doc, win);
+        card.appendChild(body);
+      }
+      return card;
+    };
+
+    if (singleDoc) {
+      const art = mk('article', 'mcpw-docs-article');
+      const titleText = singleDoc.title || docsData.title || singleDoc.chunkId || docsData.query || 'Documentation';
+      const h = mk('h3', 'mcpw-docs-article-title');
+      const safeHref = safeExternalDocHref(singleDoc.url);
+      if (safeHref) {
+        const link = mk('a', 'mcpw-docs-title-link', titleText);
+        link.setAttribute('href', safeHref);
+        link.setAttribute('target', '_blank');
+        link.setAttribute('rel', 'noopener noreferrer');
+        h.appendChild(link);
+      } else {
+        h.textContent = titleText;
+      }
+      art.appendChild(h);
+      appendMetaBar(art, singleDoc, docsData.query);
+
+      const bodyText = singleDoc.content || singleDoc.snippet || fallbackContent;
+      if (bodyText) {
+        const body = mk('div', 'mcpw-docs-article-body');
+        renderDocsMarkdownBlockToDOM(body, bodyText, doc, win);
+        art.appendChild(body);
+      } else {
+        art.appendChild(mk('p', 'mcpw-email-empty mcpw-docs-empty', 'No document content returned.'));
+      }
+      wrap.appendChild(art);
+
+      if (items.length > 0) {
+        wrap.appendChild(mk('h4', 'mcpw-docs-subhead', 'Related Chunks'));
+        const list = mk('div', 'mcpw-docs-list');
+        for (let idx = 0; idx < items.length; idx++) {
+          list.appendChild(renderDocCard(items[idx], idx));
+        }
+        wrap.appendChild(list);
+      }
+      container.appendChild(wrap);
+      return;
+    }
+
+    if (items.length > 0) {
+      const list = mk('div', 'mcpw-docs-list');
+      for (let idx = 0; idx < items.length; idx++) {
+        list.appendChild(renderDocCard(items[idx], idx));
+      }
+      wrap.appendChild(list);
+      container.appendChild(wrap);
+      return;
+    }
+
+    if (fallbackContent) {
+      const art = mk('article', 'mcpw-docs-article');
+      renderDocsMarkdownBlockToDOM(art, fallbackContent, doc, win);
+      wrap.appendChild(art);
+      container.appendChild(wrap);
+      return;
+    }
+
+    wrap.appendChild(mk('p', 'mcpw-email-empty mcpw-docs-empty', 'No matching documentation found.'));
+    container.appendChild(wrap);
+  }
+
   // 100% DOM-only structured Email Archive results renderer (Date, Sender, Subject, Snippet, ID).
   function renderEmailResultsToDOM(container, emailData, doc) {
     if (!container || !doc || !emailData) return;
@@ -2163,7 +2996,7 @@
         copyRefBtn.textContent = out.runRef.length > 56 ? out.runRef.slice(0, 55) + '…' : out.runRef;
         copyRefBtn.title = 'Copy ' + out.runRef;
         openStudioBtn.hidden = false;
-        openStudioBtn.title = 'Open ' + out.runRef + ' in Document Studio';
+        openStudioBtn.title = 'Open ' + (out.studioRef || out.runRef) + ' in Document Studio';
         askAIBtn.hidden = false;
         askAIBtn.title = 'Open this app\'s Assistant thread to render as A2UI or evolve this view';
       } else {
@@ -2172,17 +3005,24 @@
         askAIBtn.hidden = true;
       }
 
-      const safeDl = safeBlobHref(out.downloadUrl);
+      const rawText = out.response || out.previewJSON || '';
+      const isEmailApp = state.activeApp === 'email';
+      const isDocsApp = state.activeApp === 'docs';
+      const preferredDlUrl = (isDocsApp && state.outputMode === 'table' && out.downloadMdUrl)
+        ? out.downloadMdUrl
+        : out.downloadUrl;
+      const preferredDlName = (isDocsApp && state.outputMode === 'table' && out.downloadMdUrl)
+        ? (out.downloadMdName || 'output.md')
+        : (out.downloadName || 'output.json');
+      const safeDl = safeBlobHref(preferredDlUrl);
       if (safeDl) {
         downloadLink.hidden = false;
         downloadLink.setAttribute('href', safeDl);
-        downloadLink.setAttribute('download', out.downloadName || 'output.json');
+        downloadLink.setAttribute('download', preferredDlName);
       } else {
         downloadLink.hidden = true;
       }
 
-      const rawText = out.response || out.previewJSON || '';
-      const isEmailApp = state.activeApp === 'email';
       const prov = extractConnectorProvenance(out.previewJSON || out.response || '', {
         connector: out.connector || state.activeApp || '',
         tool: out.tool || '',
@@ -2195,6 +3035,11 @@
         truthBadge.textContent = prov.truth;
       }
       const emailData = isEmailApp ? extractEmailSearchResults(rawText, { tool: out.tool }) : null;
+      const docsData = isDocsApp ? extractDocsResults(rawText, {
+        tool: out.tool,
+        query: out.query || '',
+        language: out.language || '',
+      }) : null;
       const images = extractMCPImages(rawText);
       let a2uiCards = Array.isArray(out.a2uiCards) ? out.a2uiCards : [];
       let a2uiSummary = typeof out.summaryMarkdown === 'string' ? out.summaryMarkdown : '';
@@ -2209,10 +3054,10 @@
           }
         } catch (_) {}
       }
-      const tab = emailData || a2uiCards.length > 0 ? null : extractTabularRows(rawText);
+      const tab = emailData || docsData || a2uiCards.length > 0 ? null : extractTabularRows(rawText);
       const prettyText = formatPrettyOutput(rawText) || '';
-      const isRichMarkdown = !emailData && a2uiCards.length === 0 && !tab && images.length === 0 && prettyText !== '' && prettyText[0] !== '{' && prettyText[0] !== '[';
-      const hasRichView = Boolean(emailData || a2uiCards.length > 0 || tab || images.length > 0 || isRichMarkdown);
+      const isRichMarkdown = !emailData && !docsData && a2uiCards.length === 0 && !tab && images.length === 0 && prettyText !== '' && prettyText[0] !== '{' && prettyText[0] !== '[';
+      const hasRichView = Boolean(emailData || docsData || a2uiCards.length > 0 || tab || images.length > 0 || isRichMarkdown);
       if (hasRichView) {
         viewToggleBtn.hidden = false;
         viewToggleBtn.textContent = state.outputMode === 'table'
@@ -2225,6 +3070,8 @@
       outputSlot.replaceChildren();
       if (state.outputMode === 'table' && emailData) {
         renderEmailResultsToDOM(outputSlot, emailData, doc);
+      } else if (state.outputMode === 'table' && docsData) {
+        renderDocsResultsToDOM(outputSlot, docsData, doc, win);
       } else if (state.outputMode === 'table' && images.length > 0) {
         const gallery = el('div', 'mcpw-image-gallery');
         for (const imgObj of images) {
@@ -2263,6 +3110,10 @@
         outputSlot.appendChild(wrap);
       } else if (isRichMarkdown && state.outputMode === 'table') {
         renderMarkdownOutputToDOM(outputSlot, prettyText, doc);
+      } else if (docsData) {
+        const rawJsonText = formatRawJSONOutput(out.previewJSON || rawText);
+        const pre = el('pre', 'mcpw-output-pre', rawJsonText || '(empty response)');
+        outputSlot.appendChild(pre);
       } else {
         const pre = el('pre', 'mcpw-output-pre', prettyText || '(empty response)');
         outputSlot.appendChild(pre);
@@ -2317,7 +3168,9 @@
       if (!run || typeof run !== 'object') return;
       const slug = isSupportedMCPApp(run.app) ? String(run.app).toLowerCase() : state.activeApp;
       if (!slug) return;
-      const outFile = Array.isArray(run.outputs) && run.outputs[0] ? run.outputs[0] : null;
+      const outputs = Array.isArray(run.outputs) ? run.outputs : [];
+      const outFile = outputs.find(o => o && o.name && /\.json$/i.test(o.name)) || outputs[0] || null;
+      const mdFile = outputs.find(o => o && o.name && /\.md$/i.test(o.name)) || null;
       const prov = extractConnectorProvenance(run.preview_json, {
         connector: slug,
         tool: run.action || '',
@@ -2325,6 +3178,10 @@
         durationMS: run.duration_ms,
         outputSHA256: outFile ? (outFile.sha256 || '') : '',
       });
+      const runRef = outFile ? formatAppRunRef(slug, run.id, outFile.name) : '';
+      const studioRef = (slug === 'docs' && mdFile && run.id)
+        ? formatAppRunRef(slug, run.id, mdFile.name)
+        : runRef;
       state.selectedRunIdByApp[slug] = run.id || '';
       state.callResultByApp[slug] = {
         connector: slug,
@@ -2332,9 +3189,14 @@
         mode: (prov && prov.mode) || '',
         truth: (prov && prov.truth) || 'CLAIMED',
         durationMS: run.duration_ms,
-        runRef: outFile ? formatAppRunRef(slug, run.id, outFile.name) : '',
+        query: '',
+        language: '',
+        runRef,
+        studioRef,
         downloadUrl: outFile ? outFile.download_url : '',
         downloadName: outFile ? outFile.name : 'output.json',
+        downloadMdUrl: mdFile ? mdFile.download_url : '',
+        downloadMdName: mdFile ? mdFile.name : '',
         outputSHA256: outFile ? (outFile.sha256 || '') : '',
         previewJSON: run.preview_json || run.error || '',
         response: run.preview_json || run.error || '',
@@ -2495,7 +3357,14 @@
           return;
         }
 
-        const outArt = data.run && Array.isArray(data.run.outputs) && data.run.outputs[0] ? data.run.outputs[0] : null;
+        const outputs = (data.run && Array.isArray(data.run.outputs)) ? data.run.outputs : [];
+        const outArt = outputs.find(o => o && o.name && /\.json$/i.test(o.name)) || outputs[0] || null;
+        const mdArt = outputs.find(o => o && o.name && /\.md$/i.test(o.name)) || null;
+        const runRef = data.run_ref || (outArt && data.run ? formatAppRunRef(slug, data.run.id, outArt.name) : '');
+        const studioRef = (slug === 'docs' && mdArt && data.run && data.run.id)
+          ? formatAppRunRef(slug, data.run.id, mdArt.name)
+          : runRef;
+        const callArgs = (callPayload && callPayload.args && typeof callPayload.args === 'object') ? callPayload.args : {};
         state.selectedRunIdByApp[slug] = (data.run && data.run.id) || '';
         state.callResultByApp[slug] = {
           connector: data.connector || slug,
@@ -2503,9 +3372,14 @@
           mode: data.mode || '',
           truth: data.truth || 'CLAIMED',
           durationMS: data.run ? data.run.duration_ms : 0,
-          runRef: data.run_ref || (outArt && data.run ? formatAppRunRef(slug, data.run.id, outArt.name) : ''),
+          query: String(callArgs.query || callArgs.chunk_id || '').trim(),
+          language: String(callArgs.language || '').trim(),
+          runRef,
+          studioRef,
           downloadUrl: outArt ? outArt.download_url : '',
           downloadName: outArt ? outArt.name : 'output.json',
+          downloadMdUrl: mdArt ? mdArt.download_url : '',
+          downloadMdName: mdArt ? mdArt.name : '',
           outputSHA256: outArt ? (outArt.sha256 || '') : '',
           previewJSON: data.run ? data.run.preview_json : '',
           response: data.response || (data.run ? data.run.preview_json : ''),
@@ -2557,7 +3431,7 @@
 
     openStudioBtn.addEventListener('click', () => {
       const out = state.callResultByApp[state.activeApp];
-      const ref = out && out.runRef;
+      const ref = out && (out.studioRef || out.runRef);
       if (ref && typeof win.WorldOpenInFilesStudio === 'function') {
         win.WorldOpenInFilesStudio(ref);
       }
@@ -2655,12 +3529,16 @@
     formatEmailDate,
     formatEmailSender,
     extractEmailSearchResults,
+    safeExternalDocHref,
+    extractDocsResults,
     extractTabularRows,
     extractMCPImages,
     renderEmailResultsToDOM,
+    renderDocsResultsToDOM,
     renderProvenanceFooterToDOM,
     renderMarkdownOutputToDOM,
     formatPrettyOutput,
+    formatRawJSONOutput,
     renderA2UICardsToDOM,
     initMCPWorkbench,
   };

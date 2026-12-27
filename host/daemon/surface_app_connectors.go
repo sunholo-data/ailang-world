@@ -788,6 +788,33 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 		})
 		rec.PreviewJSON = boundedUTF8Preview(outBytes, maxAppRunPreviewBytes)
 		runRef = formatAppRunRef(cfg.Name, runID, "output.json")
+
+		// For the Gemini & Dev Docs app, also emit a structured Markdown artifact
+		// formatted via apps/docs/app.ail so Document Studio receives readable
+		// headings, metadata, sections, and citations instead of the raw envelope.
+		if cfg.Name == "docs" {
+			mdText, mdErr := d.formatDocsConnectorMarkdown(r.Context(), outBytes, toolName, args)
+			mdBytes := []byte(connector.Redact(mdText, resolvedSecrets))
+			if mdErr == nil {
+				mdErr = os.WriteFile(filepath.Join(outputsDir, "output.md"), mdBytes, 0o600)
+			}
+			if mdErr != nil {
+				// The lookup worked; only the readable copy is missing. Say so on the card.
+				rec.PreviewMarkdown = connector.Redact(fmt.Sprintf(
+					"**Could not build the readable document.** The raw response is in `output.json`.\n\n`%s`\n",
+					strings.ReplaceAll(mdErr.Error(), "`", "'")), resolvedSecrets)
+			} else {
+				mdSum := sha256.Sum256(mdBytes)
+				rec.Outputs = append(rec.Outputs, AppRunArtifact{
+					Name:        "output.md",
+					Bytes:       int64(len(mdBytes)),
+					SHA256:      hex.EncodeToString(mdSum[:]),
+					MimeType:    detectArtifactMimeType("output.md"),
+					DownloadURL: appRunBlobURL(cfg.Name, runID, "output.md", true),
+				})
+				rec.PreviewMarkdown = boundedUTF8Preview(mdBytes, maxAppRunPreviewBytes)
+			}
+		}
 	}
 
 	d.appRunsMu.Lock()
