@@ -33,6 +33,12 @@ func TestMCPWorkbenchStaticRulesAndCSS(t *testing.T) {
 		`.mcpw-email-results`,
 		`.mcpw-email-table`,
 		`.mcpw-email-id-pill`,
+		`.mcpw-docs-results`,
+		`.mcpw-docs-card`,
+		`.mcpw-docs-chunk-pill`,
+		`.mcpw-docs-link`,
+		`.mcpw-code-block`,
+		`.mcpw-copy-code-btn`,
 		`.mcpw-prov-footer`,
 		`.mcpw-prov-summary`,
 		`.mcpw-prov-grid`,
@@ -68,6 +74,9 @@ func TestMCPWorkbenchStaticRulesAndCSS(t *testing.T) {
 		`extractConnectorProvenance`,
 		`extractEmailSearchResults`,
 		`renderEmailResultsToDOM`,
+		`safeExternalDocHref`,
+		`extractDocsResults`,
+		`renderDocsResultsToDOM`,
 		`renderProvenanceFooterToDOM`,
 		`initMCPWorkbench`,
 	} {
@@ -240,10 +249,24 @@ async function runFlowTests() {
       setup_hint: 'cp apps/email/email.connector.json ~/.ailang-world/connectors/',
       tools: [{ name: 'email_search', mode: 'read' }, { name: 'email_stats', mode: 'read' }],
     },
+    {
+      name: 'docs',
+      installed: true,
+      transport: 'http',
+      secret_status: 'ready',
+      setup_hint: 'cp apps/docs/docs.connector.json ~/.ailang-world/connectors/',
+      tools: [{ name: 'gemini_search_docs', mode: 'read' }, { name: 'gemini_get_doc', mode: 'read' }],
+    },
   ];
 
   const fetchLog = [];
+  const copiedTexts = [];
   const fakeWin = {
+    navigator: {
+      clipboard: {
+        writeText: async (txt) => { copiedTexts.push(String(txt)); },
+      },
+    },
     fetch: async (url, opts) => {
       assert.equal(opts && opts.credentials, 'omit', 'runtime fetch must pass credentials: omit for ' + url);
       assert.equal(opts && opts.cache, 'no-store', 'runtime fetch must pass cache: no-store for ' + url);
@@ -364,6 +387,80 @@ async function runFlowTests() {
                   sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
                   download_url: '/surface/app-runs/blob?app=email&run=run-1700000002-abcdef&file=output.json&download=1',
                 }],
+                preview_json: JSON.stringify(envelope, null, 2),
+              },
+            }),
+          };
+        }
+        if (body.connector === 'docs') {
+          const docsPayload = {
+            query: 'generateContent structured output',
+            total: 2,
+            results: [
+              {
+                title: 'Structured outputs <script>alert(1)</script>',
+                chunk_id: 'guides/structured-output.md#json-schema',
+                url: 'https://ai.google.dev/gemini-api/docs/structured-output#json-schema',
+                source: 'python-sdk',
+                language: 'python',
+                scope: 'sdk',
+                score: 0.96,
+                snippet: 'Pass \x60response_mime_type\x60 and [the official guide](https://ai.google.dev/gemini-api/docs/structured-output) or [bad link](javascript:alert(1)).\n\n\x60\x60\x60python\nfrom google import genai\nclient = genai.Client()\n\x60\x60\x60',
+              },
+              {
+                title: 'Untrusted URL check',
+                chunk_id: 'guides/security.md#links',
+                url: 'javascript:alert(2)',
+                source: 'gemini-api-guides',
+                snippet: 'Safe text with [data link](data:text/html,<script>alert(3)</script>) stripped.',
+              },
+            ],
+          };
+          const mcpResult = {
+            content: [{ type: 'text', text: JSON.stringify(docsPayload) }],
+          };
+          const envelope = {
+            schema: 'world/connector-output/v1',
+            connector: 'docs',
+            connector_sha256: 'sha256:dddd1111eeee2222ffff33334444555566667777888899990000aaaabbbbcccc',
+            tool: body.tool || 'gemini_search_docs',
+            mode: 'read',
+            truth: 'CLAIMED',
+            request_sha256: 'sha256:1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef',
+            response_sha256: 'sha256:fedcba0987654321fedcba0987654321fedcba0987654321fedcba0987654321',
+            duration_ms: 88,
+            result: mcpResult,
+          };
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              schema: 'world/surface-app-connector-call/v1',
+              connector: 'docs',
+              tool: body.tool || 'gemini_search_docs',
+              mode: 'read',
+              truth: 'CLAIMED',
+              run_ref: 'app-run:docs/run-1700000004-doc123/output.json',
+              response: JSON.stringify(mcpResult),
+              run: {
+                schema: 'world/app-run/v1',
+                id: 'run-1700000004-doc123',
+                app: 'docs',
+                action: body.tool || 'gemini_search_docs',
+                status: 'ok',
+                duration_ms: 88,
+                outputs: [
+                  {
+                    name: 'output.json',
+                    sha256: '1122334455667788112233445566778811223344556677881122334455667788',
+                    download_url: '/surface/app-runs/blob?app=docs&run=run-1700000004-doc123&file=output.json&download=1',
+                  },
+                  {
+                    name: 'output.md',
+                    sha256: '9988776655443322998877665544332299887766554433229988776655443322',
+                    download_url: '/surface/app-runs/blob?app=docs&run=run-1700000004-doc123&file=output.md&download=1',
+                  },
+                ],
                 preview_json: JSON.stringify(envelope, null, 2),
               },
             }),
@@ -728,6 +825,151 @@ async function runFlowTests() {
   assert.equal(recoveredProv.request_sha256, 'sha256:req999');
   assert.equal(recoveredProv.response_sha256, 'sha256:resp888');
   assert.equal(recoveredProv.duration_ms, 210);
+
+  // --- Flow G: Gemini & Dev Docs readable reader, copyable code/chunk IDs, safe links, Studio Markdown ---
+  appsSpace.dataset.activeApp = 'docs';
+  inst.mountIntoAppsSpace();
+  await new Promise(r => setImmediate(r));
+  await inst.handleRunSubmit();
+
+  const docsSlot = inst.panel.findById('mcpw-output-slot');
+  const docsCards = docsSlot.findAll(n => n.className.split(' ').includes('mcpw-docs-card'));
+  assert.equal(docsCards.length, 2, 'gemini_search_docs must render scannable doc cards');
+  assert.equal(docsSlot.findAll(n => n.tagName === 'SCRIPT').length, 0, 'Docs renderer must never inject script tags');
+
+  // Clickable safe source links ONLY; untrusted javascript:/data: links must NEVER become <a> elements
+  const docsLinks = docsSlot.findAll(n => n.tagName === 'A');
+  assert.ok(docsLinks.length >= 2, 'safe https source and inline links must render as clickable <a> elements');
+  for (const a of docsLinks) {
+    const href = a.getAttribute('href') || '';
+    assert.ok(/^https:\/\//.test(href), 'every docs link must be safe https:// URL, got: ' + href);
+    assert.equal(a.getAttribute('target'), '_blank', 'docs links must open in new tab');
+    assert.equal(a.getAttribute('rel'), 'noopener noreferrer', 'docs links must set noopener noreferrer');
+  }
+  assert.equal(docsLinks.some(a => /javascript:|data:/i.test(a.getAttribute('href') || '')), false, 'unsafe URLs must never render as clickable links');
+  assert.ok(docsCards[1].allText().includes('data link'), 'stripped unsafe markdown link label should remain readable as plain text');
+
+  // Chunk ID pills & copy button
+  const chunkPills = docsSlot.findAll(n => n.className.split(' ').includes('mcpw-docs-chunk-pill'));
+  assert.equal(chunkPills.length, 2, 'each doc hit must display its chunk_id pill');
+  assert.equal(chunkPills[0].textContent, 'guides/structured-output.md#json-schema');
+  const copyIdBtns = docsSlot.findAll(n => n.tagName === 'BUTTON' && n.className.split(' ').includes('mcpw-docs-copy-btn'));
+  assert.equal(copyIdBtns.length, 2, 'chunk IDs should have copy buttons');
+  copiedTexts.length = 0;
+  await copyIdBtns[0].dispatch('click');
+  assert.equal(copiedTexts[0], 'guides/structured-output.md#json-schema', 'Copy ID must copy exact chunk_id');
+
+  // Copyable code blocks
+  const codeBlocks = docsSlot.findAll(n => n.className.includes('mcpw-code-block'));
+  assert.equal(codeBlocks.length, 1, 'fenced code block in doc snippet must render as copyable code block');
+  assert.ok(codeBlocks[0].allText().includes('python'), 'code block header should show language');
+  const copyCodeBtn = codeBlocks[0].findAll(n => n.tagName === 'BUTTON' && n.className.includes('mcpw-copy-code-btn'))[0];
+  assert.ok(copyCodeBtn, 'code block must include a Copy button');
+  copiedTexts.length = 0;
+  await copyCodeBtn.dispatch('click');
+  assert.ok(copiedTexts[0] && copiedTexts[0].includes('client = genai.Client()'), 'Copy code button must copy exact code snippet');
+
+  // Collapsible provenance footer (reused from Email Archive)
+  const docsProv = docsSlot.findAll(n => n.tagName === 'DETAILS' && n.className.includes('mcpw-prov-footer'));
+  assert.equal(docsProv.length, 1, 'Docs output must reuse the collapsible provenance footer');
+  assert.equal(docsProv[0].getAttribute('open'), null, 'Docs provenance footer must be collapsed by default');
+  assert.ok(docsProv[0].allText().includes('world/connector-output/v1'));
+  assert.ok(docsProv[0].allText().includes('sha256:fedcba0987654321'));
+
+  // Open in Studio hands over output.md (structured Markdown) instead of raw output.json
+  openedRef = '';
+  const docsStudioBtn = inst.panel.findById('mcpw-open-studio-btn');
+  assert.ok(docsStudioBtn && !docsStudioBtn.hidden, 'Open in Studio button must be visible for docs runs');
+  await docsStudioBtn.dispatch('click');
+  assert.equal(openedRef, 'app-run:docs/run-1700000004-doc123/output.md', 'Open in Studio for docs must open structured Markdown artifact');
+
+  // Raw JSON toggle shows raw world/connector-output/v1 JSON and switches back to Formatted view
+  const docsToggleBtn = inst.panel.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Raw JSON')[0];
+  assert.ok(docsToggleBtn && !docsToggleBtn.hidden, 'Raw JSON toggle must be visible for docs');
+  await docsToggleBtn.dispatch('click');
+  const rawPres = docsSlot.findAll(n => n.tagName === 'PRE' && n.className.includes('mcpw-output-pre'));
+  assert.equal(rawPres.length, 1, 'Raw JSON view must show preformatted JSON');
+  assert.ok(rawPres[0].textContent.includes('world/connector-output/v1'), 'Raw JSON view must show original connector envelope');
+  assert.equal(docsSlot.findAll(n => n.tagName === 'DETAILS' && n.className.includes('mcpw-prov-footer')).length, 1, 'Provenance footer remains visible in Raw JSON mode');
+  assert.equal(docsToggleBtn.textContent, 'Formatted view', 'Toggle should offer returning to Formatted view');
+  await docsToggleBtn.dispatch('click');
+  assert.equal(docsSlot.findAll(n => n.className.split(' ').includes('mcpw-docs-card')).length, 2, 'Switching back restores docs cards');
+
+  // gemini_get_doc recorded run renders full single-document article view
+  const getDocEnv = {
+    schema: 'world/connector-output/v1',
+    connector: 'docs',
+    connector_sha256: 'sha256:dddd1111',
+    tool: 'gemini_get_doc',
+    mode: 'read',
+    truth: 'CLAIMED',
+    request_sha256: 'sha256:reqget1',
+    response_sha256: 'sha256:respget2',
+    duration_ms: 45,
+    result: {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          chunk_id: 'guides/retries.md#backoff-strategy',
+          title: 'Backoff Strategy',
+          url: 'https://ai.google.dev/gemini-api/docs/retries',
+          source: 'gemini-api-guides',
+          content: '### Exponential backoff\n\nRetry with jitter.\n\n\x60\x60\x60go\nbackoff := time.Second\n\x60\x60\x60',
+        }),
+      }],
+    },
+  };
+  inst.selectRun({
+    id: 'run-1700000005-getdoc',
+    app: 'docs',
+    action: 'gemini_get_doc',
+    status: 'ok',
+    created_at: '2026-12-26T17:00:00Z',
+    duration_ms: 45,
+    outputs: [
+      { name: 'output.json', sha256: 'aaaabbbb', download_url: '/surface/app-runs/blob?app=docs&run=run-1700000005-getdoc&file=output.json&download=1' },
+      { name: 'output.md', sha256: 'ccccdddd', download_url: '/surface/app-runs/blob?app=docs&run=run-1700000005-getdoc&file=output.md&download=1' },
+    ],
+    preview_json: JSON.stringify(getDocEnv, null, 2),
+  });
+  assert.equal(docsSlot.findAll(n => n.className.split(' ').includes('mcpw-docs-article')).length, 1, 'gemini_get_doc must render single-doc article view');
+  assert.ok(docsSlot.allText().includes('Backoff Strategy'), 'gemini_get_doc title must render');
+  assert.equal(docsSlot.findAll(n => n.className.includes('mcpw-code-block')).length, 1, 'gemini_get_doc code block must be copyable');
+  assert.ok(docsSlot.allText().includes('guides/retries.md#backoff-strategy'), 'gemini_get_doc chunk_id must render');
+
+  // Pure unit tests for docs URL sanitizer, empty results, malformed/truncated payloads, and Studio Markdown
+  assert.equal(api.safeExternalDocHref('https://ai.google.dev/gemini-api/docs'), 'https://ai.google.dev/gemini-api/docs');
+  assert.equal(api.safeExternalDocHref('javascript:alert(1)'), '');
+  assert.equal(api.safeExternalDocHref('data:text/html,<h1>x</h1>'), '');
+  assert.equal(api.safeExternalDocHref('vbscript:msgbox(1)'), '');
+  assert.equal(api.safeExternalDocHref('//evil.example/x'), '');
+  assert.equal(api.safeExternalDocHref('file:///etc/passwd'), '');
+
+  const emptyDocs = api.extractDocsResults(JSON.stringify({
+    schema: 'world/connector-output/v1',
+    connector: 'docs',
+    tool: 'gemini_search_docs',
+    result: { content: [{ type: 'text', text: JSON.stringify({ query: 'nothing', results: [] }) }] },
+  }));
+  assert.equal(emptyDocs.items.length, 0);
+  const emptyDocsHost = new FakeNode('div');
+  api.renderDocsResultsToDOM(emptyDocsHost, emptyDocs, fakeDoc, fakeWin);
+  assert.ok(emptyDocsHost.allText().includes('No matching documentation found'), 'empty docs results should render calm empty message');
+
+  const malformedDocs = api.extractDocsResults('{"schema":"world/connector-output/v1","connector":"docs","tool":"gemini_search_docs","truth":"CLAIMED","response_sha256":"sha256:trunc999","result":{"content":[{"type":"text","text":"### Partial Guide\\nRecovered paragraph');
+  assert.equal(malformedDocs.truncated, true, 'truncated connector envelope must flag truncated');
+  assert.equal(malformedDocs.malformed, true, 'truncated connector envelope must flag malformed');
+  const truncHost = new FakeNode('div');
+  api.renderDocsResultsToDOM(truncHost, malformedDocs, fakeDoc, fakeWin);
+  assert.ok(truncHost.findAll(n => n.className.split(' ').includes('mcpw-docs-warn')).length === 1, 'truncated payload must display calm warning banner');
+  assert.ok(truncHost.allText().includes('Partial Guide'), 'truncated payload should recover readable text when available');
+
+  const garbageDocs = api.extractDocsResults('{not valid json at all');
+  assert.equal(garbageDocs.malformed, true);
+  const garbageHost = new FakeNode('div');
+  api.renderDocsResultsToDOM(garbageHost, garbageDocs, fakeDoc, fakeWin);
+  assert.equal(garbageHost.findAll(n => n.className.split(' ').includes('mcpw-docs-warn')).length, 1, 'malformed JSON must show warning banner without throwing');
+
 }
 
 runFlowTests().catch(err => {

@@ -1,8 +1,9 @@
 module docs/app
 
-import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getArray, getObject)
-import std/string (length as strLength, trim, toLower, contains, substring)
-import std/list (length as listLength, take)
+import std/json (Json, JNull, JArray, JObject, decode, encode, jo, ja, kv, js, jb, jint, get, getString, getBool, getInt, getArray, getObject)
+import std/string (length as strLength, trim, toLower, startsWith, contains, split, join, substring)
+import std/list (length as listLength, take, drop, map, foldl, reverse, concat, filterMap, headOr)
+import std/regex (compile, findFirst, isMatch)
 import std/io (println)
 
 -- Gemini & Dev Docs (apps/docs/app.ail) — Live-executed AILANG World App.
@@ -11,17 +12,18 @@ import std/io (println)
 
 export func docsActionAllowed(action: string) -> bool ! {}
 ensures {
-  result == (action == "describe" || action == "search_plan" || action == "format_results")
+  result == (action == "describe" || action == "search_plan" || action == "format_results" || action == "format_output")
 }
 tests [
   ("describe", true),
   ("search_plan", true),
   ("format_results", true),
+  ("format_output", true),
   ("edit_doc", false),
   ("", false)
 ]
 {
-  action == "describe" || action == "search_plan" || action == "format_results"
+  action == "describe" || action == "search_plan" || action == "format_results" || action == "format_output"
 }
 
 export func docsToolAllowed(tool: string) -> bool ! {}
@@ -218,26 +220,713 @@ func handleSearchPlan(params: Json) -> Json ! {} {
   }
 }
 
-func handleFormatResults(params: Json) -> Json ! {} {
-  let title = strOr(params, "title", "Documentation Hits");
-  let hits = take(20, arrOr(params, "hits"));
+func boolOr(j: Json, key: string, fallback: bool) -> bool ! {} {
+  match getBool(j, key) {
+    Some(b) => b,
+    None => fallback
+  }
+}
+
+func firstStr(j: Json, k1: string, k2: string, fallback: string) -> string ! {} {
+  let a = strOr(j, k1, "");
+  if a != "" then a else strOr(j, k2, fallback)
+}
+
+func replaceAll(s: string, old: string, rep: string) -> string ! {} {
+  join(rep, split(s, old))
+}
+
+func cleanInline(raw: string) -> string ! {} {
+  let s1 = replaceAll(raw, "\r", " ");
+  let s2 = replaceAll(s1, "\n", " ");
+  let s3 = replaceAll(s2, "\t", " ");
+  trim(s3)
+}
+
+func escapeCodeSpan(raw: string) -> string ! {} {
+  replaceAll(cleanInline(raw), "`", "'")
+}
+
+func escapeTableCell(raw: string) -> string ! {} {
+  let s1 = escapeCodeSpan(raw);
+  replaceAll(s1, "|", "\\|")
+}
+
+func escapeLinkLabel(raw: string) -> string ! {} {
+  let s1 = cleanInline(raw);
+  let s2 = replaceAll(s1, "[", "(");
+  replaceAll(s2, "]", ")")
+}
+
+func cleanMultiline(raw: string) -> string ! {} {
+  let s1 = replaceAll(raw, "\r\n", "\n");
+  let s2 = replaceAll(s1, "\r", "\n");
+  trim(s2)
+}
+
+-- Safe external URL validator: admits only http:// and https:// with no
+-- whitespace, control characters, quotes, angle brackets, or Markdown link
+-- delimiters. Rejects javascript:, data:, vbscript:, file:, protocol-relative //.
+func safeDocUrl(raw: string) -> string ! {} {
+  let u = trim(raw);
+  let safe = "[^\\x00-\\x20\\x7f<>\"'`()\\[\\]\\\\";
+  match compile("(?i)^https?://${safe}/?#]${safe}]*$") {
+    Ok(re) => if strLength(u) <= 2048 && isMatch(re, u) then u else "",
+    Err(_) => ""
+  }
+}
+
+func hitTitle(h: Json, idx: int) -> string ! {} {
+  let t1 = firstStr(h, "title", "heading", firstStr(h, "page_title", "section", ""));
+  let t2 = if t1 != "" then t1 else firstStr(h, "chunk_id", "id", "");
+  if t2 != "" then cleanInline(truncStr(t2, 140)) else "Result ${show(idx)}"
+}
+
+func hitChunkId(h: Json) -> string ! {} {
+  cleanInline(truncStr(firstStr(h, "chunk_id", "id", firstStr(h, "path", "doc_id", "")), 180))
+}
+
+func hitUrl(h: Json) -> string ! {} {
+  safeDocUrl(firstStr(h, "url", "source_url", firstStr(h, "doc_url", "link", "")))
+}
+
+func hitSource(h: Json) -> string ! {} {
+  cleanInline(truncStr(firstStr(h, "source", "sdk", firstStr(h, "api", "scope", "")), 80))
+}
+
+func hitLanguage(h: Json) -> string ! {} {
+  cleanInline(truncStr(strOr(h, "language", ""), 32))
+}
+
+func hitScope(h: Json) -> string ! {} {
+  cleanInline(truncStr(strOr(h, "scope", ""), 48))
+}
+
+func hitBody(h: Json) -> string ! {} {
+  let b1 = match getString(h, "content") { Some(s) => s, None => "" };
+  let b2 = if trim(b1) != "" then b1 else match getString(h, "markdown") { Some(s) => s, None => "" };
+  let b3 = if trim(b2) != "" then b2 else match getString(h, "snippet") { Some(s) => s, None => "" };
+  let b4 = if trim(b3) != "" then b3 else match getString(h, "excerpt") { Some(s) => s, None => "" };
+  let b5 = if trim(b4) != "" then b4 else match getString(h, "text") { Some(s) => s, None => "" };
+  let b6 = if trim(b5) != "" then b5 else match getString(h, "summary") { Some(s) => s, None => "" };
+  cleanMultiline(b6)
+}
+
+func formatMetaBullet(label: string, val: string) -> string ! {} {
+  if val == "" then "" else "- **${label}:** `${escapeCodeSpan(val)}`"
+}
+
+func nonEmptyStrings(xs: list[string]) -> list[string] ! {} {
+  match xs {
+    [] => [],
+    h :: t => if h == "" then nonEmptyStrings(t) else h :: nonEmptyStrings(t)
+  }
+}
+
+func formatSingleHitSection(h: Json, idx: int) -> string ! {} {
+  let heading = hitTitle(h, idx);
+  let cid = hitChunkId(h);
+  let url = hitUrl(h);
+  let src = hitSource(h);
+  let lang = hitLanguage(h);
+  let scope = hitScope(h);
+  let body = hitBody(h);
+
+  let urlBullet = if url != "" then "- **Source URL:** [${escapeLinkLabel(url)}](${url})" else "";
+  let metaLines = nonEmptyStrings([
+    formatMetaBullet("Chunk ID", cid),
+    formatMetaBullet("Source", src),
+    formatMetaBullet("Language", lang),
+    formatMetaBullet("Scope", scope),
+    urlBullet
+  ]);
+  let metaBlock = if listLength(metaLines) > 0 then join("\n", metaLines) else "";
+  let bodyBlock = if body != "" then body else "_No excerpt available._";
+
+  if metaBlock != "" then
+    "## ${show(idx)}. ${heading}\n\n${metaBlock}\n\n${bodyBlock}"
+  else
+    "## ${show(idx)}. ${heading}\n\n${bodyBlock}"
+}
+
+func formatHitSections(hits: list[Json], idx: int) -> list[string] ! {} {
+  match hits {
+    [] => [],
+    h :: t => formatSingleHitSection(h, idx) :: formatHitSections(t, idx + 1)
+  }
+}
+
+func formatSingleCitation(h: Json, idx: int) -> string ! {} {
+  let heading = escapeLinkLabel(hitTitle(h, idx));
+  let cid = hitChunkId(h);
+  let url = hitUrl(h);
+  let src = hitSource(h);
+  if cid == "" && url == "" && src == "" then ""
+  else {
+    let cidPart = if cid != "" then " — `${escapeCodeSpan(cid)}`" else "";
+    let srcPart = if src != "" then " (${escapeLinkLabel(src)})" else "";
+    let urlPart = if url != "" then " — [${escapeLinkLabel(url)}](${url})" else "";
+    "${show(idx)}. **${heading}**${srcPart}${cidPart}${urlPart}"
+  }
+}
+
+func formatHitCitations(hits: list[Json], idx: int) -> list[string] ! {} {
+  match hits {
+    [] => [],
+    h :: t => {
+      let line = formatSingleCitation(h, idx);
+      let rest = formatHitCitations(t, idx + 1);
+      if line == "" then rest else line :: rest
+    }
+  }
+}
+
+func formatHitTableRow(h: Json, idx: int) -> Json ! {} {
+  let heading = hitTitle(h, idx);
+  let cid = hitChunkId(h);
+  let src = hitSource(h);
+  let url = hitUrl(h);
+  ja([
+    js(truncStr(heading, 96)),
+    js(truncStr(cid, 96)),
+    js(truncStr(src, 48)),
+    js(truncStr(url, 160))
+  ])
+}
+
+func formatHitTableRows(hits: list[Json], idx: int) -> list[Json] ! {} {
+  match hits {
+    [] => [],
+    h :: t => formatHitTableRow(h, idx) :: formatHitTableRows(t, idx + 1)
+  }
+}
+
+func formatDocsMarkdown(params: Json, hits: list[Json], docOpt: Option[Json]) -> string ! {} {
+  let tool = cleanInline(strOr(params, "tool", "gemini_search_docs"));
+  let query = cleanInline(firstStr(params, "query", "chunk_id", ""));
+  let lang = cleanInline(strOr(params, "language", ""));
+  let source = cleanInline(strOr(params, "source", "https://gemini-api-docs-mcp.dev"));
+  let truth = cleanInline(strOr(params, "truth", "CLAIMED"));
+  let schema = cleanInline(strOr(params, "schema", "world/connector-output/v1"));
+  let connSha = cleanInline(strOr(params, "connector_sha256", ""));
+  let reqSha = cleanInline(strOr(params, "request_sha256", ""));
+  let respSha = cleanInline(strOr(params, "response_sha256", ""));
+  let truncated = boolOr(params, "truncated", false);
+  let malformed = boolOr(params, "malformed", false);
+  let rawTitle = cleanInline(strOr(params, "title", ""));
+  let rawBody = cleanMultiline(match getString(params, "content") {
+    Some(s) => s,
+    None => match getString(params, "body") {
+      Some(s2) => s2,
+      None => match getString(params, "markdown") {
+        Some(s3) => s3,
+        None => ""
+      }
+    }
+  });
+  let isGetDoc = tool == "gemini_get_doc";
+
+  let docTitle = match docOpt {
+    Some(d) => hitTitle(d, 1),
+    None => ""
+  };
+  let heading = if rawTitle != "" then truncStr(rawTitle, 140)
+    else if isGetDoc && docTitle != "" then truncStr(docTitle, 140)
+    else if isGetDoc && query != "" then "Gemini Doc: ${truncStr(query, 110)}"
+    else if query != "" then "Gemini Docs: ${truncStr(query, 110)}"
+    else "Gemini & Dev Docs";
+
   let n = listLength(hits);
+  let queryLabel = if isGetDoc then "Chunk ID" else "Query";
+  let resultLabel = if isGetDoc then "Document" else show(n);
+  let metaRows = nonEmptyStrings([
+    "| Field | Value |",
+    "| --- | --- |",
+    "| Tool | `${escapeTableCell(tool)}` |",
+    if query != "" then "| ${queryLabel} | `${escapeTableCell(query)}` |" else "",
+    if lang != "" then "| Language | `${escapeTableCell(lang)}` |" else "",
+    if source != "" then "| Source | `${escapeTableCell(source)}` |" else "",
+    "| Results | `${escapeTableCell(resultLabel)}` |",
+    if truth != "" then "| Truth | `${escapeTableCell(truth)}` |" else ""
+  ]);
+  let metaTable = join("\n", metaRows);
+
+  let warnBlock = if truncated && malformed then
+    "> **Note:** The source payload was truncated and malformed; showing recovered content below."
+  else if truncated then
+    "> **Note:** The source payload was truncated at the preview limit; showing recovered content below."
+  else if malformed then
+    "> **Note:** The source payload was not valid structured JSON; showing recovered content below."
+  else "";
+
+  let contentBlock = match docOpt {
+    Some(d) => {
+      let cid = hitChunkId(d);
+      let url = hitUrl(d);
+      let src = hitSource(d);
+      let dLang = hitLanguage(d);
+      let scope = hitScope(d);
+      let dBody = hitBody(d);
+      let bodyText = if dBody != "" then dBody else rawBody;
+      let urlBullet = if url != "" then "- **Source URL:** [${escapeLinkLabel(url)}](${url})" else "";
+      let dMeta = nonEmptyStrings([
+        formatMetaBullet("Chunk ID", if cid != "" then cid else query),
+        formatMetaBullet("Source", src),
+        formatMetaBullet("Language", if dLang != "" then dLang else lang),
+        formatMetaBullet("Scope", scope),
+        urlBullet
+      ]);
+      let dMetaStr = if listLength(dMeta) > 0 then join("\n", dMeta) else "";
+      let mainText = if bodyText != "" then bodyText else "_No document body returned._";
+      let relatedBlock = if n > 0 then {
+        let rel = join("\n\n---\n\n", formatHitSections(hits, 1));
+        "\n\n## Related Chunks\n\n${rel}"
+      } else "";
+      if dMetaStr != "" then "${dMetaStr}\n\n${mainText}${relatedBlock}"
+      else "${mainText}${relatedBlock}"
+    },
+    None => {
+      if n > 0 then
+        join("\n\n---\n\n", formatHitSections(hits, 1))
+      else if rawBody != "" then
+        rawBody
+      else
+        "_No matching documentation chunks were returned for this query._"
+    }
+  };
+
+  let citationsList = match docOpt {
+    Some(d) => {
+      let c0 = formatSingleCitation(d, 1);
+      let rest = formatHitCitations(hits, 2);
+      if c0 == "" then rest else c0 :: rest
+    },
+    None => formatHitCitations(hits, 1)
+  };
+  let citationsBlock = if listLength(citationsList) > 0 then {
+    let cJoined = join("\n", citationsList);
+    "## Citations\n\n${cJoined}"
+  } else
+    "## Citations\n\n_No citations recorded._";
+
+  let provLines = nonEmptyStrings([
+    formatMetaBullet("Schema", schema),
+    formatMetaBullet("Truth", truth),
+    formatMetaBullet("Connector SHA-256", connSha),
+    formatMetaBullet("Request SHA-256", reqSha),
+    formatMetaBullet("Response SHA-256", respSha)
+  ]);
+  let provBlock = if listLength(provLines) > 0 then {
+    let pJoined = join("\n", provLines);
+    "## Provenance\n\n${pJoined}"
+  } else "";
+
+  let parts = nonEmptyStrings([
+    "# ${heading}",
+    metaTable,
+    warnBlock,
+    contentBlock,
+    "---",
+    citationsBlock,
+    if provBlock != "" then "---\n\n${provBlock}" else ""
+  ]);
+  join("\n\n", parts)
+}
+
+func handleFormatResults(params: Json) -> Json ! {} {
+  let rawHits = arrOr(params, "hits");
+  let rawResults = if listLength(rawHits) > 0 then rawHits else arrOr(params, "results");
+  let rawItems = if listLength(rawResults) > 0 then rawResults else arrOr(params, "items");
+  let rawChunks = if listLength(rawItems) > 0 then rawItems else arrOr(params, "chunks");
+  let hits = take(20, rawChunks);
+  let docOpt = match getObject(params, "doc") {
+    Some(o) => Some(o),
+    None => match getObject(params, "document") {
+      Some(o2) => Some(o2),
+      None => getObject(params, "chunk")
+    }
+  };
+  let n = listLength(hits);
+  let tool = cleanInline(strOr(params, "tool", "gemini_search_docs"));
+  let title = cleanInline(strOr(params, "title", "Documentation Hits"));
+  let truncated = boolOr(params, "truncated", false);
+  let malformed = boolOr(params, "malformed", false);
+  let md = formatDocsMarkdown(params, hits, docOpt);
+  let citList = match docOpt {
+    Some(d) => {
+      let c0 = formatSingleCitation(d, 1);
+      let rest = formatHitCitations(hits, 2);
+      if c0 == "" then rest else c0 :: rest
+    },
+    None => formatHitCitations(hits, 1)
+  };
+  let citCount = listLength(citList);
+  let tableRows = formatHitTableRows(hits, 1);
   let card = jo([
     kv("title", js(truncStr(title, 96))),
-    kv("subtitle", js("${show(n)} grounded doc chunks")),
+    kv("subtitle", js("${show(n)} grounded doc chunks · ${show(citCount)} citations")),
     kv("badge", js("docs/app.ail")),
     kv("kpis", ja([
-      jo([kv("label", js("Hits")), kv("value", js("${show(n)}")), kv("tone", js("ok"))])
+      jo([kv("label", js("Hits")), kv("value", js("${show(n)}")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Citations")), kv("value", js("${show(citCount)}")), kv("tone", js("neutral"))]),
+      jo([kv("label", js("Tool")), kv("value", js(tool)), kv("tone", js("neutral"))])
+    ])),
+    kv("table", jo([
+      kv("columns", ja([js("Title"), js("Chunk ID"), js("Source"), js("URL")])),
+      kv("rows", ja(tableRows))
     ]))
   ]);
   jo([
     kv("ok", jb(true)),
     kv("app", js("docs")),
     kv("action", js("format_results")),
-    kv("plan", jo([kv("hits_shown", jint(n))])),
+    kv("plan", jo([
+      kv("tool", js(tool)),
+      kv("hits_shown", jint(n)),
+      kv("citations_count", jint(citCount)),
+      kv("filename", js("output.md")),
+      kv("markdown", js(md)),
+      kv("truncated", jb(truncated)),
+      kv("malformed", jb(malformed))
+    ])),
     kv("a2ui_cards", ja([card])),
-    kv("summary_markdown", js("Prepared **${show(n)}** grounded documentation hits."))
+    kv("summary_markdown", js(md))
   ])
+}
+
+-- ── Connector output → documents (format_output) ───────────────────────────
+-- Input: the connector's response exactly as World stored it. Unwraps the
+-- world/connector-output/v1 envelope and the MCP result, reads JSON or Markdown
+-- text, and hands one normal shape to handleFormatResults. Go holds no copy.
+
+-- A block of result text counts as a hit when it has a title and something to show.
+export func docsTextHitOk(hasTitle: bool, hasReference: bool, hasBody: bool) -> bool ! {}
+ensures { result == (hasTitle && (hasReference || hasBody)) }
+tests [
+  ((true, true, false), true),
+  ((true, false, true), true),
+  ((true, false, false), false),
+  ((false, true, true), false)
+]
+{
+  hasTitle && (hasReference || hasBody)
+}
+
+-- A lone object is a full document when it was fetched as one or carries content.
+export func docsLoneObjectIsDoc(isGetDoc: bool, hasContent: bool) -> bool ! {}
+ensures { result == (isGetDoc || hasContent) }
+tests [
+  ((true, false), true),
+  ((false, true), true),
+  ((false, false), false)
+]
+{
+  isGetDoc || hasContent
+}
+
+type DocItem = {
+  title: string, chunkId: string, url: string, source: string,
+  language: string, scope: string, snippet: string, content: string
+}
+
+type Extracted = { hits: list[Json], doc: Option[Json], content: string, malformed: bool }
+
+type SectionState = { item: DocItem, bodyRev: list[string], fence: bool, first: bool }
+
+type SplitState = { sections: list[list[string]], cur: list[string], fence: bool }
+
+type DocHeader = { item: DocItem, rest: list[string], started: bool }
+
+func emptyItem() -> DocItem ! {} {
+  { title: "", chunkId: "", url: "", source: "", language: "", scope: "", snippet: "", content: "" }
+}
+
+func itemJson(i: DocItem) -> Json ! {} {
+  jo([
+    kv("title", js(i.title)), kv("chunk_id", js(i.chunkId)), kv("url", js(i.url)),
+    kv("source", js(i.source)), kv("language", js(i.language)), kv("scope", js(i.scope)),
+    kv("snippet", js(i.snippet)), kv("content", js(i.content))
+  ])
+}
+
+-- Capture groups of the first match (group 0, the whole match, dropped), or [] when the pattern does not match.
+func captures(pattern: string, s: string) -> list[string] ! {} {
+  match compile(pattern) {
+    Err(_) => [],
+    Ok(re) => match findFirst(re, s) {
+      None => [],
+      Some(m) => map(\g. g.text, drop(1, m.groups))
+    }
+  }
+}
+
+func headingText(line: string) -> string ! {} {
+  headOr(captures("^#{1,4}\\s+(.+?)\\s*#*$", line), "")
+}
+
+func numberedText(line: string) -> string ! {} {
+  headOr(captures("^(?:\\d+[.)]|\\[#?\\d+\\])\\s+(.+)$", line), "")
+}
+
+func metaField(line: string) -> list[string] ! {} {
+  captures("(?i)^(?:[-*•]\\s*)?(chunk[-_ ]?id|id|url|source[-_ ]?url|doc[-_ ]?url|link|source|sdk|language|lang|scope|api|title)\\s*:\\s*(.+)$", line)
+}
+
+func keep(old: string, new: string) -> string ! {} {
+  if old != "" then old else new
+}
+
+func withMeta(i: DocItem, rawKey: string, rawVal: string) -> DocItem ! {} {
+  let k = replaceAll(replaceAll(replaceAll(toLower(rawKey), "-", ""), "_", ""), " ", "");
+  let v = cleanInline(replaceAll(rawVal, "`", ""));
+  if k == "chunkid" || k == "id" then { i | chunkId: keep(i.chunkId, v) }
+  else if k == "url" || k == "sourceurl" || k == "docurl" || k == "link" then { i | url: keep(i.url, safeDocUrl(v)) }
+  else if k == "source" || k == "sdk" || k == "api" then { i | source: keep(i.source, v) }
+  else if k == "language" || k == "lang" then { i | language: keep(i.language, v) }
+  else if k == "scope" then { i | scope: keep(i.scope, v) }
+  else { i | title: keep(i.title, v) }
+}
+
+func isFence(line: string) -> bool ! {} {
+  startsWith(trim(line), "```")
+}
+
+-- "[Title](url)" headings give both fields; an unsafe url is dropped.
+func withHeading(i: DocItem, heading: string) -> DocItem ! {} {
+  match captures("\\[([^\\]]+)\\]\\(([^)\\s]+)\\)", heading) {
+    [label, link] => { i | title: cleanInline(label), url: safeDocUrl(link) },
+    _ => { i | title: cleanInline(heading) }
+  }
+}
+
+func splitStep(st: SplitState, line: string) -> SplitState ! {} {
+  let t = trim(line);
+  if isFence(line) then { st | cur: line :: st.cur, fence: !(st.fence) }
+  else if !(st.fence) && (headingText(t) != "" || numberedText(t) != "") then
+    { st | sections: (if listLength(st.cur) > 0 then reverse(st.cur) :: st.sections else st.sections), cur: [line] }
+  else { st | cur: line :: st.cur }
+}
+
+func splitSections(ls: list[string]) -> list[list[string]] ! {} {
+  let start: SplitState = { sections: [], cur: [], fence: false };
+  let st = foldl(\acc. \x. splitStep(acc, x), start, ls);
+  reverse(if listLength(st.cur) > 0 then reverse(st.cur) :: st.sections else st.sections)
+}
+
+func sectionStep(st: SectionState, line: string) -> SectionState ! {} {
+  let t = trim(line);
+  let opened = if st.first then keep(headingText(t), numberedText(t)) else "";
+  let kept = { st | bodyRev: line :: st.bodyRev, first: false };
+  if isFence(line) then { kept | fence: !(st.fence) }
+  else if st.fence then kept
+  else if opened != "" then { st | item: withHeading(st.item, opened), first: false }
+  else match metaField(t) {
+    [k, v] => { st | item: withMeta(st.item, k, v), first: false },
+    _ => {
+      let i = st.item;
+      let cid = if i.chunkId != "" then i.chunkId
+        else cleanInline(headOr(captures("(?i)(?:chunk_id|chunk)\\s*[:=]\\s*`?([A-Za-z0-9._/#-]+)`?", t), ""));
+      let link = if i.url != "" then i.url
+        else safeDocUrl(headOr(captures("(https?://[^\\s<>)\"'`\\]]+)", t), ""));
+      { kept | item: { i | chunkId: cid, url: link } }
+    }
+  }
+}
+
+func parseSection(ls: list[string]) -> Option[Json] ! {} {
+  let start: SectionState = { item: emptyItem(), bodyRev: [], fence: false, first: true };
+  let st = foldl(\acc. \x. sectionStep(acc, x), start, ls);
+  let text = trim(join("\n", reverse(st.bodyRev)));
+  let i = st.item;
+  if docsTextHitOk(i.title != "", i.chunkId != "" || i.url != "", text != "")
+  then Some(itemJson({ i | snippet: text }))
+  else None
+}
+
+func docHeader(ls: list[string], i: DocItem, started: bool) -> DocHeader ! {} {
+  match ls {
+    [] => { item: i, rest: [], started: started },
+    line :: t => {
+      let s = trim(line);
+      if s == "" then (if started then { item: i, rest: t, started: true } else docHeader(t, i, false))
+      else match metaField(s) {
+        [k, v] => docHeader(t, withMeta(i, k, v), true),
+        _ => { item: { i | title: keep(i.title, cleanInline(headingText(s))) }, rest: ls, started: started }
+      }
+    }
+  }
+}
+
+func extractText(raw: string, isGetDoc: bool) -> Extracted ! {} {
+  let clean = cleanMultiline(raw);
+  let ls = split(clean, "\n");
+  if clean == "" then { hits: [], doc: None, content: "", malformed: false }
+  else if isGetDoc then {
+    let h = docHeader(ls, emptyItem(), false);
+    let text = if h.started && listLength(h.rest) > 0 then trim(join("\n", h.rest)) else clean;
+    { hits: [], doc: Some(itemJson({ h.item | content: text })), content: "", malformed: false }
+  }
+  else {
+    let hits = take(20, filterMap(\sec. parseSection(sec), splitSections(ls)));
+    { hits: hits, doc: None, content: (if listLength(hits) == 0 then raw else ""), malformed: false }
+  }
+}
+
+func pick(j: Json, names: list[string]) -> string ! {} {
+  match names {
+    [] => "",
+    k :: t => {
+      let v = strOr(j, k, "");
+      if v != "" then v else pick(j, t)
+    }
+  }
+}
+
+func objectItem(j: Json) -> Option[DocItem] ! {} {
+  let i: DocItem = {
+    title: cleanInline(pick(j, ["title", "heading", "page_title", "section", "name"])),
+    chunkId: cleanInline(pick(j, ["chunk_id", "chunkId", "id", "doc_id", "path"])),
+    url: safeDocUrl(pick(j, ["url", "source_url", "sourceUrl", "doc_url", "docUrl", "link", "href"])),
+    source: cleanInline(pick(j, ["source", "sdk", "api", "product"])),
+    language: cleanInline(pick(j, ["language", "lang"])),
+    scope: cleanInline(pick(j, ["scope", "category"])),
+    snippet: pick(j, ["snippet", "excerpt", "summary", "preview"]),
+    content: pick(j, ["content", "markdown", "body", "text"])
+  };
+  if i.title == "" && i.chunkId == "" && i.url == "" && i.snippet == "" && i.content == "" then None else Some(i)
+}
+
+func objectHit(j: Json) -> Option[Json] ! {} {
+  match objectItem(j) { Some(i) => Some(itemJson(i)), None => None }
+}
+
+func firstArray(j: Json, names: list[string]) -> list[Json] ! {} {
+  match names {
+    [] => [],
+    k :: t => match getArray(j, k) { Some(xs) => xs, None => firstArray(j, t) }
+  }
+}
+
+func firstDoc(j: Json, names: list[string]) -> Option[Json] ! {} {
+  match names {
+    [] => None,
+    k :: t => match getObject(j, k) {
+      Some(o) => match objectHit(o) { Some(d) => Some(d), None => firstDoc(j, t) },
+      None => firstDoc(j, t)
+    }
+  }
+}
+
+func extractJson(j: Json, isGetDoc: bool) -> Extracted ! {} {
+  match j {
+    JArray(xs) => { hits: take(20, filterMap(\x. objectHit(x), xs)), doc: None, content: "", malformed: false },
+    JObject(_) => {
+      let doc = firstDoc(j, ["doc", "document", "chunk"]);
+      let hits = take(20, filterMap(\x. objectHit(x),
+        firstArray(j, ["results", "hits", "chunks", "items", "documents", "docs", "matches", "adjacent_chunks", "related"])));
+      match doc {
+        Some(d) => { hits: hits, doc: Some(d), content: "", malformed: false },
+        None => if listLength(hits) > 0 then { hits: hits, doc: None, content: "", malformed: false }
+          else match objectItem(j) {
+            None => { hits: [], doc: None, content: "", malformed: false },
+            Some(i) => if docsLoneObjectIsDoc(isGetDoc, i.content != "")
+              then { hits: [], doc: Some(itemJson(i)), content: "", malformed: false }
+              else { hits: [itemJson(i)], doc: None, content: "", malformed: false }
+          }
+      }
+    },
+    _ => { hits: [], doc: None, content: "", malformed: false }
+  }
+}
+
+func looksLikeJson(s: string) -> bool ! {} {
+  startsWith(s, "{") || startsWith(s, "[")
+}
+
+type Payload = { tree: Option[Json], text: string, malformed: bool }
+
+func textPayload(raw: string) -> Payload ! {} {
+  let s = trim(raw);
+  if looksLikeJson(s) then match decode(s) {
+    Ok(j) => { tree: Some(j), text: "", malformed: false },
+    Err(_) => { tree: None, text: s, malformed: true }
+  } else { tree: None, text: s, malformed: false }
+}
+
+func textBlock(b: Json) -> Option[string] ! {} {
+  let s = match getString(b, "text") { Some(x) => x, None => "" };
+  if strOr(b, "type", "") == "text" && trim(s) != "" then Some(s) else None
+}
+
+-- An MCP result carries structuredContent or a list of text blocks.
+func unwrapMcp(j: Json) -> Payload ! {} {
+  match getObject(j, "structuredContent") {
+    Some(sc) => { tree: Some(sc), text: "", malformed: false },
+    None => match getArray(j, "content") {
+      Some(blocks) => textPayload(join("\n\n", filterMap(\b. textBlock(b), blocks))),
+      None => { tree: Some(j), text: "", malformed: false }
+    }
+  }
+}
+
+func unwrapEnvelope(top: Json, isEnvelope: bool) -> Payload ! {} {
+  if !(isEnvelope) then unwrapMcp(top)
+  else match get(top, "result") {
+    Some(r) => if r == JNull then resultText(top) else unwrapMcp(r),
+    None => resultText(top)
+  }
+}
+
+func resultText(top: Json) -> Payload ! {} {
+  let p = textPayload(strOr(top, "result_text", ""));
+  match p.tree { Some(j) => unwrapMcp(j), None => p }
+}
+
+-- A string field of an envelope cut off mid-JSON.
+func cutField(raw: string, name: string) -> string ! {} {
+  headOr(captures("\"${name}\"\\s*:\\s*\"([^\"\\\\]*)\"", raw), "")
+}
+
+func normalParams(meta: list[{ key: string, value: Json }], ex: Extracted, truncated: bool) -> Json ! {} {
+  let docPart = match ex.doc { Some(d) => [kv("doc", d)], None => [] };
+  jo(concat(meta, concat(docPart, [
+    kv("hits", ja(ex.hits)), kv("content", js(ex.content)),
+    kv("truncated", jb(truncated)), kv("malformed", jb(ex.malformed))
+  ])))
+}
+
+func handleFormatOutput(params: Json) -> Json ! {} {
+  let raw = trim(strOr(params, "raw", ""));
+  let args = match getObject(params, "args") { Some(a) => a, None => jo([]) };
+  let envSchema = "world/connector-output/v1";
+  let parsed = textPayload(raw);
+  let top = match parsed.tree { Some(j) => j, None => jo([]) };
+  let isEnvelope = strOr(top, "schema", "") == envSchema;
+  let cut = parsed.malformed && contains(raw, envSchema);
+  let field = \name. if isEnvelope then strOr(top, name, "") else if cut then cutField(raw, name) else "";
+  let given = strOr(params, "tool", "");
+  let envTool = field("tool");
+  let tool = if isEnvelope && envTool != "" then envTool else keep(given, keep(envTool, "gemini_search_docs"));
+  let isGetDoc = tool == "gemini_get_doc";
+  let payload = match parsed.tree { Some(j) => unwrapEnvelope(j, isEnvelope), None => parsed };
+  let ex = match payload.tree {
+    Some(j) => extractJson(j, isGetDoc),
+    None => if payload.malformed
+      then { hits: [], doc: None, content: (if cut then "" else payload.text), malformed: true }
+      else extractText(payload.text, isGetDoc)
+  };
+  let inner = match payload.tree { Some(j) => j, None => jo([]) };
+  let query = keep(pick(args, ["query", "chunk_id"]), pick(inner, ["query", "chunk_id", "chunkId"]));
+  let language = keep(strOr(args, "language", ""), pick(inner, ["language", "lang"]));
+  let title = cleanInline(pick(inner, ["title", "heading"]));
+  let titlePart = if title != "" then [kv("title", js(title))] else [];
+  handleFormatResults(normalParams(concat(titlePart, [
+    kv("tool", js(tool)), kv("query", js(cleanInline(query))), kv("language", js(cleanInline(language))),
+    kv("schema", js(envSchema)), kv("truth", js(keep(field("truth"), "CLAIMED"))),
+    kv("connector_sha256", js(field("connector_sha256"))),
+    kv("request_sha256", js(field("request_sha256"))),
+    kv("response_sha256", js(field("response_sha256")))
+  ]), ex, cut))
 }
 
 export func runApp(raw: string) -> string ! {} {
@@ -250,6 +939,7 @@ export func runApp(raw: string) -> string ! {} {
         encode(jo([kv("ok", jb(false)), kv("error", js("unsupported docs app action: ${action}"))]))
       else if action == "describe" then encode(handleDescribe())
       else if action == "search_plan" then encode(handleSearchPlan(params))
+      else if action == "format_output" then encode(handleFormatOutput(params))
       else encode(handleFormatResults(params))
     }
   }

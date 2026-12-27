@@ -352,6 +352,95 @@ func TestRunEmailGcsDocsGitHubAppsLiveAILANG(t *testing.T) {
 	if !docsPlan.OK || docsPlan.Plan["limit"] != float64(20) || docsPlan.Chain == nil || docsPlan.Chain.NextApp != "docs/gemini_search_docs" {
 		t.Fatalf("unexpected docs plan: %+v", docsPlan)
 	}
+	docsFmt, err := Run(ctx, bin, appsDir, Request{
+		App:    "docs",
+		Action: "format_results",
+		Params: map[string]any{
+			"tool":            "gemini_search_docs",
+			"query":           "generateContent streaming",
+			"language":        "python",
+			"truth":           "CLAIMED",
+			"request_sha256":  "sha256:req1111",
+			"response_sha256": "sha256:resp2222",
+			"hits": []map[string]any{
+				{
+					"title":    "Streaming responses",
+					"chunk_id": "guides/text-generation.md#streaming",
+					"url":      "https://ai.google.dev/gemini-api/docs/text-generation#streaming",
+					"source":   "python-sdk",
+					"language": "python",
+					"snippet":  "Use `generate_content_stream` to receive chunks.\n\n```python\nfor c in stream:\n    print(c.text)\n```",
+				},
+				{
+					"title":    "Unsafe link test",
+					"chunk_id": "guides/xss.md#bad-url",
+					"url":      "javascript:alert(1)",
+					"source":   "gemini-api-guides",
+					"snippet":  "Should not emit clickable javascript URL.",
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("docs format_results failed: %v", err)
+	}
+	if !docsFmt.OK || docsFmt.Plan["hits_shown"] != float64(2) || docsFmt.Plan["citations_count"] != float64(2) {
+		t.Fatalf("unexpected docs format_results plan: %+v", docsFmt)
+	}
+	if !strings.Contains(docsFmt.SummaryMarkdown, "# Gemini Docs: generateContent streaming") ||
+		!strings.Contains(docsFmt.SummaryMarkdown, "## 1. Streaming responses") ||
+		!strings.Contains(docsFmt.SummaryMarkdown, "guides/text-generation.md#streaming") ||
+		!strings.Contains(docsFmt.SummaryMarkdown, "https://ai.google.dev/gemini-api/docs/text-generation#streaming") ||
+		!strings.Contains(docsFmt.SummaryMarkdown, "## Citations") ||
+		!strings.Contains(docsFmt.SummaryMarkdown, "sha256:resp2222") {
+		t.Fatalf("unexpected docs format_results markdown:\n%s", docsFmt.SummaryMarkdown)
+	}
+	if strings.Contains(docsFmt.SummaryMarkdown, "javascript:alert(1)") {
+		t.Fatalf("docs format_results must strip unsafe javascript: URLs:\n%s", docsFmt.SummaryMarkdown)
+	}
+
+	docsGetFmt, err := Run(ctx, bin, appsDir, Request{
+		App:    "docs",
+		Action: "format_results",
+		Params: map[string]any{
+			"tool":     "gemini_get_doc",
+			"chunk_id": "guides/retries.md#backoff-strategy",
+			"doc": map[string]any{
+				"title":    "Exponential Backoff",
+				"chunk_id": "guides/retries.md#backoff-strategy",
+				"url":      "https://ai.google.dev/gemini-api/docs/retries",
+				"source":   "gemini-api-guides",
+				"content":  "Retry transient 429 and 503 responses with jitter.",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("docs gemini_get_doc format_results failed: %v", err)
+	}
+	if !docsGetFmt.OK || !strings.Contains(docsGetFmt.SummaryMarkdown, "# Exponential Backoff") ||
+		!strings.Contains(docsGetFmt.SummaryMarkdown, "Retry transient 429 and 503 responses") ||
+		!strings.Contains(docsGetFmt.SummaryMarkdown, "## Citations") {
+		t.Fatalf("unexpected docs get_doc markdown:\n%s", docsGetFmt.SummaryMarkdown)
+	}
+
+	docsEmptyFmt, err := Run(ctx, bin, appsDir, Request{
+		App:    "docs",
+		Action: "format_results",
+		Params: map[string]any{
+			"tool":      "gemini_search_docs",
+			"query":     "nonexistent_symbol",
+			"hits":      []map[string]any{},
+			"truncated": true,
+		},
+	})
+	if err != nil {
+		t.Fatalf("docs empty format_results failed: %v", err)
+	}
+	if !docsEmptyFmt.OK || docsEmptyFmt.Plan["hits_shown"] != float64(0) ||
+		!strings.Contains(docsEmptyFmt.SummaryMarkdown, "No matching documentation chunks") ||
+		!strings.Contains(docsEmptyFmt.SummaryMarkdown, "truncated") {
+		t.Fatalf("unexpected docs empty/truncated markdown:\n%s", docsEmptyFmt.SummaryMarkdown)
+	}
 
 	// GitHub Triage
 	ghPlan, err := Run(ctx, bin, appsDir, Request{
