@@ -77,6 +77,9 @@ if [[ ${1:-} == --unit-daemon ]]; then
         sleep 0.01
     done
     if [[ $mode == wait ]]; then
+        # Poll, never a bare wait: a signal landing just before bash blocks in
+        # wait leaves its trap pending until the child exits by itself.
+        while kill -0 "$supervisor_pid" 2>/dev/null; do sleep 0.05; done
         wait "$supervisor_pid"
         supervisor_pid=
     fi
