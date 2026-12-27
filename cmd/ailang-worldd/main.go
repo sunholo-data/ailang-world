@@ -585,6 +585,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "app": // row 274 M1: app.go
 		return runApp(rest[1:], stdout, stderr)
 
+	case "connector":
+		if addrGiven {
+			fmt.Fprintln(stderr, "ailang-worldd: the global --addr is not valid for 'connector'")
+			return exitUsage
+		}
+		return runConnector(rest[1:], stdout, stderr)
+
 	case "profile": // row 189 M4: profile_init.go
 		return runProfile(rest[1:], stdout, stderr)
 
@@ -851,7 +858,7 @@ var ownHelpVerbs = map[string]bool{
 	"version": true, "service": true,
 	"tools": true, "call": true, "why": true, "provenance": true,
 	"setup": true, "onboard": true, "init-seed": true, "doctor": true, "session": true, "approve": true, "approver": true, "allowance": true, "schedule": true, "episode": true, "run": true,
-	"profile": true, "surface-index": true, "hosts": true, "whoami": true,
+	"profile": true, "surface-index": true, "hosts": true, "whoami": true, "connector": true,
 }
 
 // genericVerbHelp answers `<verb> ... --help` for the verbs that have no help

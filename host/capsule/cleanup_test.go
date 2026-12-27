@@ -53,7 +53,22 @@ func blockedWriteHelper() {
 	if err := os.WriteFile(filepath.Join(dir, "child.pid"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
 		os.Exit(3)
 	}
-	written, err := syscall.Write(1, make([]byte, size))
+	// A signal (the Go runtime preempts with SIGURG) may end a blocked pipe write
+	// early with a short count, so keep writing until all of it is accepted.
+	written := 0
+	for payload := make([]byte, size); written < size; {
+		var n int
+		n, err = syscall.Write(1, payload[written:])
+		if n > 0 {
+			written += n
+		}
+		if errors.Is(err, syscall.EINTR) {
+			err = nil
+		}
+		if err != nil || n == 0 {
+			break
+		}
+	}
 	marker := "wrote-all"
 	if err != nil {
 		marker = "write-error"
@@ -98,7 +113,7 @@ func pipeCapacity(t *testing.T) int {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 
-// The child's single write exceeds all space in the pipe plus the 65 bytes
+// The child's payload exceeds all space in the pipe plus the 65 bytes
 // readCapped can drain. Its own markers distinguish a blocked writer from one
 // that finished before the overflow kill.
 func TestBlockedChildOverflowKill(t *testing.T) {

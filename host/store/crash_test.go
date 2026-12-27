@@ -215,7 +215,8 @@ func (p *crashProcess) killAndWait(t *testing.T) {
 	if err := p.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		t.Fatalf("SIGKILL captured crash helper pid %d: %v", p.cmd.Process.Pid, err)
 	}
-	_ = p.stdin.Close()
+	// stdin stays open until the helper is dead (cmd.Wait closes it): EOF would
+	// let it exit cleanly before the asynchronous SIGKILL lands.
 	if err := p.wait(t); err == nil {
 		t.Fatalf("SIGKILLed helper pid %d exited cleanly; real process death was not observed",
 			p.cmd.Process.Pid)

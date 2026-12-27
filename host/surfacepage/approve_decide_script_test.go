@@ -139,16 +139,31 @@ function makeDoc(html) {
   return doc;
 }
 
-const flush = () => new Promise((r) => setTimeout(r, 30));
+// flush returns once the page is idle: no fetch, credential or WebCrypto call is
+// pending for several event-loop turns. A fixed sleep alone loses to a slow host.
+let pending = 0;
+const track = (fn) => (...args) => {
+  pending++;
+  return Promise.resolve().then(() => fn(...args)).finally(() => { pending--; });
+};
+const trackedSubtle = new Proxy(nodeCrypto.webcrypto.subtle, {
+  get: (target, name) => (typeof target[name] === 'function' ? track(target[name].bind(target)) : target[name])
+});
+const flush = async () => {
+  await new Promise((r) => setTimeout(r, 30));
+  for (let idle = 0; idle < 5; idle = pending === 0 ? idle + 1 : 0) {
+    await new Promise((r) => setTimeout(r, 1));
+  }
+};
 
 function runScript(src, { pathname, origin = 'http://127.0.0.1:7644', fetchImpl, credImpl }) {
   const doc = makeDoc(HTML);
   const ctx = {
     document: doc,
     location: { pathname, origin, hostname: '127.0.0.1' },
-    fetch: fetchImpl,
-    crypto: { subtle: nodeCrypto.webcrypto.subtle },
-    navigator: { credentials: { get: credImpl || (async () => { throw new Error('unexpected cred'); }) } },
+    fetch: track(fetchImpl),
+    crypto: { subtle: trackedSubtle },
+    navigator: { credentials: { get: track(credImpl || (async () => { throw new Error('unexpected cred'); })) } },
     URL: { createObjectURL: () => 'blob:http://127.0.0.1:7644/test' },
     Blob, Uint8Array, DataView, BigInt, TextEncoder, TextDecoder, AbortController,
     performance: { now: () => 1000 },

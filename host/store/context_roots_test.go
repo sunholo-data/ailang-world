@@ -128,17 +128,20 @@ var contextRootPins = map[string]int{
 	// root. /bin/cp only, no Store call.
 	// Landed 2026-12-25/26: each is bounded by a WithTimeout fed directly from
 	// the root, and none makes a Store call from host/ailworker or host/connector.
-	"cmd/ailang-worldd/episode_finish.go|finishSandboxLongCheck|Background":   1,
-	"cmd/ailang-worldd/operator_runner_init.go|runnerInitPresets|Background":  1,
-	"cmd/world-publish/genesis.go|runGenesis|Background":                      2,
-	"host/ailworker/worker.go|startLocked|Background":                         1,
-	"host/connector/op.go|ReadOnePasswordSecret|Background":                   1,
-	"host/connector/secretpolicy.go|callSecretPolicyJSON|Background":          1,
-	"host/broker/exec_seed.go|runSeedAttempt|Background":                      1,
-	"host/replay/replay.go|runPinnedTransition|Background":                    1,
-	"host/store/lookup_index.go|provisionLookupIndex|Background":              1,
-	"host/store/reference_index.go|provisionReferenceIndexes|Background":      1,
-	"host/store/reference_index.go|verifyReadOnlyReferenceIndexes|Background": 1,
+	"cmd/ailang-worldd/connector_setup.go|runConnectorVerify|Background":          1,
+	"cmd/ailang-worldd/connector_setup.go|setupBigQueryConnector|Background":      1,
+	"cmd/ailang-worldd/connector_setup.go|setupSecretBearingConnector|Background": 1,
+	"cmd/ailang-worldd/episode_finish.go|finishSandboxLongCheck|Background":       1,
+	"cmd/ailang-worldd/operator_runner_init.go|runnerInitPresets|Background":      1,
+	"cmd/world-publish/genesis.go|runGenesis|Background":                          2,
+	"host/ailworker/worker.go|startLocked|Background":                             1,
+	"host/connector/op.go|ReadOnePasswordSecret|Background":                       1,
+	"host/connector/secretpolicy.go|callPolicyJSON|Background":                    1,
+	"host/broker/exec_seed.go|runSeedAttempt|Background":                          1,
+	"host/replay/replay.go|runPinnedTransition|Background":                        1,
+	"host/store/lookup_index.go|provisionLookupIndex|Background":                  1,
+	"host/store/reference_index.go|provisionReferenceIndexes|Background":          1,
+	"host/store/reference_index.go|verifyReadOnlyReferenceIndexes|Background":     1,
 }
 
 // These files create contexts for process or client lifetime and make no Store

@@ -220,6 +220,9 @@ func callHTTPMCP(
 	if len(rpcResp.Result) == 0 {
 		return "", fmt.Errorf("connector %s/%s: connector returned empty result", cfg.Name, toolName)
 	}
+	if err := checkMCPToolResultError(cfg.Name, toolName, rpcResp.Result, secrets); err != nil {
+		return "", err
+	}
 	return Redact(string(rpcResp.Result), secrets), nil
 }
 

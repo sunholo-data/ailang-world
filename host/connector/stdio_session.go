@@ -645,6 +645,9 @@ func (s *stdioSession) callTool(
 	if len(callResp.Result) == 0 {
 		return "", errors.New("connector returned empty result")
 	}
+	if err := checkMCPToolResultError(connName, toolName, callResp.Result, secrets); err != nil {
+		return "", err
+	}
 	return Redact(string(callResp.Result), secrets), nil
 }
 

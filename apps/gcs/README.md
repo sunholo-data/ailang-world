@@ -7,9 +7,8 @@ Read-only Google Cloud Storage explorer powered by live-executed AILANG validati
 Uses your existing `0600` gcloud Application Default Credentials (`~/.config/gcloud/application_default_credentials.json`) and Google's official `mcp_proxy_bundle.cjs` stdio proxy:
 
 ```bash
-mkdir -p ~/.ailang-world/connectors
-sed "s|/Users/operator|$HOME|g" apps/gcs/gcs.connector.json > ~/.ailang-world/connectors/gcs.connector.json
-chmod 600 ~/.config/gcloud/application_default_credentials.json ~/.ailang-world/connectors/gcs.connector.json
+ailang-worldd connector setup gcs
+ailang-worldd connector verify gcs
 ```
 
 If `node` is installed elsewhere (e.g. via `nvm`), update `command[0]` to `which node`.

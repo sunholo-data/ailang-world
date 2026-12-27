@@ -14,9 +14,8 @@ Read-only, session-scoped headless browser World App and MCP connector backed by
 Requires Node.js / `npx` on `PATH` (for `@playwright/mcp@latest`).
 
 ```bash
-mkdir -p ~/.ailang-world/connectors
-cp apps/browser/browser.connector.json ~/.ailang-world/connectors/browser.json
-chmod 600 ~/.ailang-world/connectors/browser.json
+ailang-worldd connector setup browser
+ailang-worldd connector verify browser
 ```
 
 By default `allowed_domains` is restricted strictly to `["localhost", "127.0.0.1"]`. Add explicit exact domains or `*.example.com` entries in `~/.ailang-world/connectors/browser.json` to allow external HTTPS origins.

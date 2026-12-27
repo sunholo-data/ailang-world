@@ -4,7 +4,7 @@
   "transport": "http",
   "url": "https://mcp.sentry.dev/mcp",
   "headers": {
-    "Authorization": "Bearer ${secret.SENTRY_AUTH_TOKEN}"
+    "Authorization": "Sentry-Bearer ${secret.SENTRY_AUTH_TOKEN}"
   },
   "timeout_ms": 20000,
   "secrets": {
@@ -14,6 +14,10 @@
     }
   },
   "tools": {
+    "whoami": {
+      "mode": "read",
+      "description": "Identify the authenticated Sentry user and token scope (mcp.sentry.dev, grant scope: connector:sentry:read)."
+    },
     "find_organizations": {
       "mode": "read",
       "description": "List Sentry organizations accessible to the read-only token (mcp.sentry.dev, grant scope: connector:sentry:read)."
@@ -22,13 +26,9 @@
       "mode": "read",
       "description": "List Sentry projects in an organization (mcp.sentry.dev, grant scope: connector:sentry:read)."
     },
-    "list_issues": {
-      "mode": "read",
-      "description": "List unresolved or filtered Sentry issues for an organization and project (mcp.sentry.dev, grant scope: connector:sentry:read)."
-    },
     "search_issues": {
       "mode": "read",
-      "description": "Search Sentry issues across an organization or project (mcp.sentry.dev, grant scope: connector:sentry:read)."
+      "description": "Search Sentry issues across an organization or project with natural-language or Sentry query filters (mcp.sentry.dev, grant scope: connector:sentry:read)."
     },
     "get_issue_details": {
       "mode": "read",

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -604,6 +605,7 @@ func TestSeedRestartIgnoresASurvivingOldCopy(t *testing.T) {
 		}
 		old := filepath.Join(epDir, seedStagingName("proj", "GOCACHE", "old-1", 1))
 		cmd := exec.Command("/bin/sh", "-c", `i=0; while :; do mkdir -p "$0/copy"; : > "$0/copy/old-$i"; i=$((i+1)); sleep 0.01; done`, old)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -611,8 +613,11 @@ func TestSeedRestartIgnoresASurvivingOldCopy(t *testing.T) {
 		stop := func() {
 			if !stopped {
 				stopped = true
-				_ = cmd.Process.Kill()
+				// The whole group: a mkdir orphaned by killing only the shell would
+				// recreate the old staging directory after the restart removed it.
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 				_ = cmd.Wait()
+				waitForGroupEmpty(t, cmd.Process.Pid, 2*time.Second)
 			}
 		}
 		t.Cleanup(stop)

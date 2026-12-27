@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sunholo-data/ailang-world/host/assistantail"
+	"github.com/sunholo-data/ailang-world/host/connector"
 	"github.com/sunholo-data/ailang-world/host/surfacefollow"
 )
 
@@ -589,8 +590,38 @@ func (d *Daemon) formatActiveAppPromptContext(ctx context.Context, viewCtx *assi
 		if loadErr != nil {
 			fmt.Fprintf(&b, "- Connector `%s`: installed (config error: %s)\n", app, sanitizeConnectorLoadError(loadErr, ""))
 		} else if cfg != nil {
-			status := checkConnectorSecretsStatus(cfg)
-			fmt.Fprintf(&b, "- Connector `%s`: installed, transport=%s, secret_status=%s\n", app, cfg.Transport, status)
+			rep, rerr := connector.EvaluateReadiness(cfg, connector.ReadinessOptions{ConnectorsDir: d.cfg.ConnectorsDir})
+			if rerr != nil {
+				fmt.Fprintf(&b, "- Connector `%s`: installed, transport=%s, readiness check error: %s\n", app, cfg.Transport, sanitizeConnectorLoadError(rerr, ""))
+			} else {
+				verifyNote := "not yet verified live"
+				if rep.VerifiedLive {
+					verifyNote = "verified live at " + rep.VerifiedAt
+				}
+				fmt.Fprintf(&b, "- Connector `%s`: installed, transport=%s, ready=%v, status=%s, secret_source=%s, secret_status=%s (%s)\n",
+					app, cfg.Transport, rep.Ready, rep.Status, rep.SecretSource, rep.SecretStatus, verifyNote)
+				if len(rep.SecretSources) > 0 {
+					parts := make([]string, 0, len(rep.SecretSources))
+					for _, src := range rep.SecretSources {
+						if src.Ref != "" {
+							parts = append(parts, fmt.Sprintf("%s=%s (%s)", src.EnvName, src.SourceKind, src.Ref))
+						} else {
+							parts = append(parts, fmt.Sprintf("%s=%s", src.EnvName, src.SourceKind))
+						}
+					}
+					fmt.Fprintf(&b, "- Connector secret sources: %s\n", strings.Join(parts, ", "))
+				}
+				if len(rep.Issues) > 0 {
+					b.WriteString("- Connector setup issues to fix:\n")
+					for _, iss := range rep.Issues {
+						fmt.Fprintf(&b, "  - `%s` (%s): %s\n", iss.Field, iss.Kind, iss.Message)
+					}
+					fmt.Fprintf(&b, "- Suggested setup (1Password op:// first when installed, mode-0600 file fallback): `ailang-worldd connector setup %s`\n", app)
+				}
+				if rep.LastError != "" {
+					fmt.Fprintf(&b, "- Connector last error (%s): %s\n", rep.LastErrorAt, rep.LastError)
+				}
+			}
 			if len(cfg.Env) > 0 {
 				envKeys := make([]string, 0, len(cfg.Env))
 				for k := range cfg.Env {
@@ -604,6 +635,8 @@ func (d *Daemon) formatActiveAppPromptContext(ctx context.Context, viewCtx *assi
 				fmt.Fprintf(&b, "- Connector non-secret env: %s\n", strings.Join(pairs, ", "))
 			}
 		}
+	} else if builtinSetupHintFor(app) != "" {
+		fmt.Fprintf(&b, "- Connector `%s`: not installed yet. Run `ailang-worldd connector setup %s` (uses 1Password op:// first when installed, with mode-0600 file fallback).\n", app, app)
 	}
 	if runsRoot := d.appRunsRoot(); runsRoot != "" {
 		d.appRunsMu.Lock()
