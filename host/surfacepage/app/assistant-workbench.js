@@ -1906,7 +1906,8 @@
       return changed;
     };
 
-    const executeEpisodeLaunch = async (action, cardBtn, statusEl, extraHost, chosenAgent) => {
+    const executeEpisodeLaunch = async (action, cardBtn, statusEl, extraHost, chosenAgent, opts) => {
+      const confirmDuplicate = Boolean(opts && opts.confirmDuplicate);
       cardBtn.disabled = true;
       action.launchState = 'launching';
       statusEl.textContent = 'Launching…';
@@ -1916,6 +1917,7 @@
         const launchPayload = { preset: action.preset, task: action.task || action.label };
         const agent = normalizeLaunchAgent(chosenAgent);
         if (agent) launchPayload.agent = agent;
+        if (confirmDuplicate) launchPayload.confirm_duplicate = true;
         const res = await win.fetch(EPISODE_LAUNCH_URL, {
           method: 'POST',
           credentials: 'omit',
@@ -1942,16 +1944,31 @@
         }
         action.launchState = '';
         const approvalUrl = safeActionHref(data && data.approval_url);
-        const errClass = data && data.error && data.error.class ? String(data.error.class) : '';
-        const errMsg = (data && data.error && data.error.message) || data.reason || ('HTTP ' + res.status);
+        const errClass = data && typeof data.error === 'string'
+          ? data.error
+          : (data && data.error && data.error.class ? String(data.error.class) : '');
+        const errMsg = (data && data.error && typeof data.error === 'object' && data.error.message)
+          || data.reason
+          || ('HTTP ' + res.status);
         statusEl.textContent = errMsg;
         statusEl.className = 'asw-action-status is-err';
-        const isAllowanceErr = res.status === 403
+        const isDuplicateErr = errClass === 'DuplicateEpisodeRunning';
+        const isAllowanceErr = !isDuplicateErr && (res.status === 403
           || errClass === 'AllowanceRequired'
           || errClass === 'AllowanceDrift'
           || errClass === 'AllowanceExhausted'
-          || /\/surface\/repos|standing allowance/i.test(errMsg);
-        if (approvalUrl) {
+          || /\/surface\/repos|standing allowance/i.test(errMsg));
+        if (isDuplicateErr) {
+          const runningEp = String((data && data.running_episode) || '').trim();
+          const runningLink = el('a', 'asw-inline-link', runningEp ? ('Open running episode (' + runningEp + ') →') : 'View running episodes in #heads →');
+          runningLink.href = runningEp ? ('#review/' + encodeURIComponent(runningEp)) : '#heads';
+          const launchAnywayBtn = el('button', 'asw-action-btn asw-launch-anyway-btn', 'Launch anyway');
+          launchAnywayBtn.type = 'button';
+          launchAnywayBtn.addEventListener('click', () => {
+            executeEpisodeLaunch(action, cardBtn, statusEl, extraHost, chosenAgent, { confirmDuplicate: true });
+          });
+          extraHost.append(runningLink, launchAnywayBtn);
+        } else if (approvalUrl) {
           const approveBtn = el('a', 'asw-passkey-link', 'Approve with Passkey');
           approveBtn.href = approvalUrl;
           extraHost.append(approveBtn);

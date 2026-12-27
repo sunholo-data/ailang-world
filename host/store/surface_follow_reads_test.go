@@ -210,3 +210,40 @@ func TestEpisodeStartSummaryLastRunReasons(t *testing.T) {
 		}
 	}
 }
+
+func TestListRecentEpisodeStartsOrderingAndLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), CredentialsFileName)
+	w, err := OpenCredentials(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	ctx := boundedTestContext(t)
+
+	for i, ts := range []string{"2026-12-26T20:00:00Z", "2026-12-26T22:00:00Z", "2026-12-26T21:00:00Z"} {
+		ep := fmt.Sprintf("ep-%d", i)
+		row := SessionRow{CredentialID: fmt.Sprintf("cred-%d", i), EpisodeID: ep, GrantsJSON: "[]", ExpiresAt: 200, CreatedAt: int64(i + 1)}
+		start := &EpisodeStart{
+			Schema:    "world/episode-start/v1",
+			Episode:   ep,
+			StartedAt: ts,
+			Preset:    StartPreset{Name: "ailang-world"},
+			Agent:     "claude",
+			Task:      &StartTask{Title: "Task " + ep, SHA256: "sha256:1111"},
+		}
+		if err := w.MintSessionWithStart(ctx, row, start); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := w.ListRecentEpisodeStarts(ctx, 2)
+	if err != nil {
+		t.Fatalf("ListRecentEpisodeStarts: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d rows, want 2", len(got))
+	}
+	if got[0].Episode != "ep-1" || got[1].Episode != "ep-2" {
+		t.Fatalf("unexpected order: %q, %q (want ep-1, ep-2)", got[0].Episode, got[1].Episode)
+	}
+}

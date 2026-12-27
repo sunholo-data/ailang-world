@@ -446,7 +446,9 @@ REQUIRED_VERIFIED = {
         "evolutionNoteSizeOk", "evolutionContextSizeOk", "evolutionCommitLimit",
         "evolutionIdLenOk"},
     "host/assistantail/policy.ail": {
-        "actionKindAllowed", "cliCommandAllowed", "actionTaskBoundsOk",
+        "actionKindAllowed", "cliCommandAllowed", "finishOutcomeFailed",
+        "classifyEpisodeStatus", "episodeIsRunning", "episodeMatchesDuplicate",
+        "duplicateLaunchAllowed", "actionTaskBoundsOk",
         "actionLabelBoundsOk", "actionProposalCap", "safeSurfaceUrl",
         "safeHashTarget", "a2uiToneAllowed", "a2uiCheckStatusAllowed",
         "a2uiCardCap"},
@@ -1047,7 +1049,9 @@ fi
 python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
-rows = {"actionKindAllowed": 9, "cliCommandAllowed": 9, "actionTaskBoundsOk": 5,
+rows = {"actionKindAllowed": 9, "cliCommandAllowed": 12, "finishOutcomeFailed": 8,
+        "classifyEpisodeStatus": 13, "episodeIsRunning": 6, "episodeMatchesDuplicate": 8,
+        "duplicateLaunchAllowed": 4, "actionTaskBoundsOk": 5,
         "actionLabelBoundsOk": 5, "actionProposalCap": 5, "safeSurfaceUrl": 7,
         "safeHashTarget": 6, "a2uiToneAllowed": 6, "a2uiCheckStatusAllowed": 6,
         "a2uiCardCap": 5}

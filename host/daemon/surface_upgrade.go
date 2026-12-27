@@ -55,9 +55,11 @@ type UpgradeApprovalPayload struct {
 
 // UpgradeApprovalReceipt is written atomically at mode 0600 after Passkey
 // verification and re-verified independently by `ailang-worldd service upgrade`.
+// Payload is stored as raw bytes (base64 in JSON) so pretty-printing never alters
+// the signed payload bytes or its SHA-256 digest.
 type UpgradeApprovalReceipt struct {
 	Schema    string          `json:"schema"`
-	Payload   json.RawMessage `json:"payload"`
+	Payload   []byte          `json:"payload"`
 	Digest    string          `json:"digest"`
 	Challenge string          `json:"challenge"`
 	CreatedAt int64           `json:"created_at"`
@@ -611,7 +613,7 @@ func (d *Daemon) handleSurfaceUpgradeConfirm(w http.ResponseWriter, r *http.Requ
 		ExpiresAt: prep.ExpiresAt,
 		WebAuthn:  body.WebAuthn,
 	}
-	receiptBytes, err := json.MarshalIndent(receipt, "", "  ")
+	receiptBytes, err := json.Marshal(receipt)
 	if err != nil {
 		writeApprovalRefusal(w, http.StatusInternalServerError, "Internal", "failed to encode upgrade receipt")
 		return
@@ -633,8 +635,8 @@ func (d *Daemon) handleSurfaceUpgradeConfirm(w http.ResponseWriter, r *http.Requ
 		args = append(args, "--pause")
 	}
 
-	logPath := filepath.Join(stageDir, "upgrade.log")
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	logPath := filepath.Join(stageDir, "upgrade-"+prep.ChallengeHex[:12]+".log")
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		_ = os.Remove(receiptPath)
 		writeApprovalRefusal(w, http.StatusInternalServerError, "Internal", "failed to open upgrade log")
@@ -654,7 +656,24 @@ func (d *Daemon) handleSurfaceUpgradeConfirm(w http.ResponseWriter, r *http.Requ
 		writeApprovalRefusal(w, http.StatusInternalServerError, "UpgradeSpawnFailed", "failed to launch upgrade helper: "+err.Error())
 		return
 	}
-	go func() { _ = cmd.Wait() }()
+	go func() {
+		waitErr := cmd.Wait()
+		if waitErr != nil {
+			detail := waitErr.Error()
+			if rawLog, rErr := os.ReadFile(logPath); rErr == nil {
+				if trimmed := strings.TrimSpace(string(rawLog)); trimmed != "" {
+					if len(trimmed) > 300 {
+						trimmed = trimmed[len(trimmed)-300:]
+					}
+					detail = trimmed
+				}
+			}
+			coord.mu.Lock()
+			coord.state = "failed"
+			coord.lastErr = detail
+			coord.mu.Unlock()
+		}
+	}()
 
 	coord.mu.Lock()
 	coord.state = "upgrading"

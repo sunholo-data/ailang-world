@@ -104,3 +104,96 @@ func TestEvaluateProposalsLiveAILANG(t *testing.T) {
 		t.Fatalf("expected AILANG to normalize tone/status, got %s", gotCard)
 	}
 }
+
+func TestEvaluateEpisodeStatusesAndDuplicateLaunch(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	// Exercise the drift-bound mirror directly (always runs even without pinned binary).
+	runCases := func(t *testing.T, bin string) {
+		t.Helper()
+		statuses, err := EvaluateEpisodeStatuses(ctx, bin, []EpisodeStateInput{
+			{ID: "ep-running", LaunchInProgress: true, SessionUnexpired: true},
+			{ID: "ep-ended-unexpired", HasLaunchEnded: true, LaunchExitZero: true, LaunchReasonExit: true, SessionUnexpired: true},
+			{ID: "ep-finished", HasFinish: true, FinishOutcome: "done", SessionUnexpired: true},
+			{ID: "ep-failed", HasLaunchEnded: true, LaunchExitZero: false, LaunchReasonExit: true, SessionUnexpired: true},
+			{ID: "ep-bare-session", SessionUnexpired: true},
+			{ID: "ep-unproven", HasLaunchEnded: true, ExitUnproven: true, LaunchExitZero: true, LaunchReasonExit: true},
+		})
+		if err != nil {
+			t.Fatalf("EvaluateEpisodeStatuses: %v", err)
+		}
+		want := map[string]string{
+			"ep-running":         "running",
+			"ep-ended-unexpired": "awaiting_review",
+			"ep-finished":        "finished",
+			"ep-failed":          "failed",
+			"ep-bare-session":    "unknown",
+			"ep-unproven":        "unknown",
+		}
+		if len(statuses) != len(want) {
+			t.Fatalf("got %d statuses, want %d", len(statuses), len(want))
+		}
+		for _, s := range statuses {
+			if s.Status != want[s.ID] {
+				t.Errorf("%s: status = %q, want %q", s.ID, s.Status, want[s.ID])
+			}
+			if s.Running != (s.Status == "running") {
+				t.Errorf("%s: running = %v for status %q", s.ID, s.Running, s.Status)
+			}
+		}
+
+		// Duplicate running -> refused unless confirmed.
+		dupRes, err := EvaluateDuplicateLaunch(ctx, bin, DuplicateLaunchInput{
+			Preset:     "ailang-world",
+			TaskSHA256: "sha256:abc",
+			Episodes: []DuplicateCandidate{
+				{ID: "ep-ended", Preset: "ailang-world", TaskSHA256: "sha256:abc", Status: "awaiting_review"},
+				{ID: "ep-run", Preset: "ailang-world", TaskSHA256: "sha256:abc", Status: "running"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("EvaluateDuplicateLaunch: %v", err)
+		}
+		if dupRes.Allowed || !dupRes.Duplicate || dupRes.RunningEpisode != "ep-run" {
+			t.Fatalf("unexpected duplicate refusal: %+v", dupRes)
+		}
+
+		// Confirmed duplicate -> allowed.
+		confRes, err := EvaluateDuplicateLaunch(ctx, bin, DuplicateLaunchInput{
+			Preset:           "ailang-world",
+			TaskSHA256:       "sha256:abc",
+			ConfirmDuplicate: true,
+			Episodes: []DuplicateCandidate{
+				{ID: "ep-run", Preset: "ailang-world", TaskSHA256: "sha256:abc", Status: "running"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("EvaluateDuplicateLaunch confirm: %v", err)
+		}
+		if !confRes.Allowed || !confRes.Duplicate || confRes.RunningEpisode != "ep-run" {
+			t.Fatalf("unexpected confirmed duplicate result: %+v", confRes)
+		}
+
+		// Ended identical episode -> allowed without confirm.
+		endedRes, err := EvaluateDuplicateLaunch(ctx, bin, DuplicateLaunchInput{
+			Preset:     "ailang-world",
+			TaskSHA256: "sha256:abc",
+			Episodes: []DuplicateCandidate{
+				{ID: "ep-ended", Preset: "ailang-world", TaskSHA256: "sha256:abc", Status: "awaiting_review"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("EvaluateDuplicateLaunch ended: %v", err)
+		}
+		if !endedRes.Allowed || endedRes.Duplicate {
+			t.Fatalf("expected ended duplicate to be allowed: %+v", endedRes)
+		}
+	}
+
+	t.Run("mirror", func(t *testing.T) { runCases(t, "") })
+	t.Run("live_ailang", func(t *testing.T) {
+		bin := resolvePinnedAilangForTest(t)
+		runCases(t, bin)
+	})
+}

@@ -13,7 +13,10 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/store"
@@ -371,5 +374,188 @@ func TestEpisodeLaunchClaudeTokenAbsent(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func seedEpisodeForLaunchTest(
+	t *testing.T,
+	a approvalRig,
+	epID, preset, taskText string,
+	startedAt time.Time,
+	beginLaunch bool,
+	endedLaunch *store.EpisodeLaunch,
+) {
+	t.Helper()
+	wr, err := store.OpenCredentials(a.d.credentialsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = wr.Close() }()
+	ctx := boundedTestContext(t)
+	now := a.d.approveNow()
+	fileDigest, _ := surfaceTaskDigests(strings.TrimSpace(taskText))
+	credID := fmt.Sprintf("%064x", sha256.Sum256([]byte("cred-"+epID)))
+	start := &store.EpisodeStart{
+		Schema:    "world/episode-start/v1",
+		Episode:   epID,
+		StartedAt: startedAt.UTC().Format(time.RFC3339),
+		Preset:    store.StartPreset{Name: preset, Bytes: "{}"},
+		Repo:      "/tmp/demo-repo",
+		Branch:    "world/" + epID,
+		Agent:     "agy",
+		Task:      &store.StartTask{Title: store.StartTaskTitle([]byte(taskText)), SHA256: fileDigest},
+		TTLS:      3600,
+	}
+	if err := wr.MintSessionWithStart(ctx, store.SessionRow{
+		CredentialID: credID,
+		EpisodeID:    epID,
+		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":100}]`,
+		CreatedAt:    startedAt.Unix(),
+		ExpiresAt:    now + 3600,
+	}, start); err != nil {
+		t.Fatal(err)
+	}
+	if beginLaunch {
+		if err := wr.BeginEpisodeLaunch(ctx, epID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if endedLaunch != nil {
+		if err := wr.AppendEpisodeLaunch(ctx, epID, *endedLaunch); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSurfaceEpisodeLaunchDuplicateGuard(t *testing.T) {
+	a, _, presetSHA := setupEpisodeLaunchRig(t)
+	now := a.d.approveNow()
+	nowTime := time.Unix(now, 0).UTC()
+	seedStandingAllowance(t, a, "demo-preset", presetSHA, 10, now+86400)
+	a.d.claudeTokenLookup = fixtureClaudeToken
+
+	var launchCount atomic.Int32
+	a.d.episodeLauncher = func(req episodeLaunchExec) error {
+		launchCount.Add(1)
+		return nil
+	}
+
+	const dupTask = "Refactor duplicate launch guard"
+
+	// 1. Seed a genuinely running episode with the same preset + task digest.
+	seedEpisodeForLaunchTest(t, a, "demo-preset-running-1", "demo-preset", dupTask, nowTime.Add(-30*time.Second), true, nil)
+
+	// Launching without confirm_duplicate must refuse with 409 DuplicateEpisodeRunning naming the running episode.
+	body := []byte(`{"preset":"demo-preset","task":"Refactor duplicate launch guard","agent":"agy"}`)
+	rec := postEpisodeLaunch(a, body)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
+	}
+	var ref duplicateEpisodeLaunchRefusal
+	if err := json.Unmarshal(rec.Body.Bytes(), &ref); err != nil {
+		t.Fatalf("decode refusal: %v", err)
+	}
+	if ref.Error != DuplicateEpisodeRunningClass {
+		t.Fatalf("error class = %q, want %q", ref.Error, DuplicateEpisodeRunningClass)
+	}
+	if ref.RunningEpisode != "demo-preset-running-1" {
+		t.Fatalf("running_episode = %q, want demo-preset-running-1", ref.RunningEpisode)
+	}
+	if launchCount.Load() != 0 {
+		t.Fatalf("launcher called %d times on duplicate refusal, want 0", launchCount.Load())
+	}
+
+	// 2. Explicit confirm_duplicate: true overrides the refusal and launches.
+	confirmBody := []byte(`{"preset":"demo-preset","task":"Refactor duplicate launch guard","agent":"agy","confirm_duplicate":true}`)
+	recConfirm := postEpisodeLaunch(a, confirmBody)
+	if recConfirm.Code != http.StatusAccepted {
+		t.Fatalf("confirmed duplicate status = %d, want 202; body=%s", recConfirm.Code, recConfirm.Body.String())
+	}
+	if launchCount.Load() != 1 {
+		t.Fatalf("launcher count = %d, want 1", launchCount.Load())
+	}
+
+	// 3. Different task on the same preset is launchable immediately.
+	otherTaskBody := []byte(`{"preset":"demo-preset","task":"Completely different task","agent":"agy"}`)
+	recOther := postEpisodeLaunch(a, otherTaskBody)
+	if recOther.Code != http.StatusAccepted {
+		t.Fatalf("different task status = %d, want 202; body=%s", recOther.Code, recOther.Body.String())
+	}
+	if launchCount.Load() != 2 {
+		t.Fatalf("launcher count = %d, want 2", launchCount.Load())
+	}
+
+	// 4. An identical task whose earlier episode has ENDED (even with an unexpired session!) must still be launchable.
+	const endedTask = "Already finished task"
+	seedEpisodeForLaunchTest(t, a, "demo-preset-ended-1", "demo-preset", endedTask, nowTime.Add(-2*time.Minute), true, &store.EpisodeLaunch{
+		Mode:         "headless",
+		StartedAt:    nowTime.Add(-2 * time.Minute).Format(time.RFC3339),
+		EndedAt:      nowTime.Add(-30 * time.Second).Format(time.RFC3339),
+		Exit:         0,
+		FinishReason: "exit",
+	})
+	endedBody := []byte(`{"preset":"demo-preset","task":"Already finished task","agent":"agy"}`)
+	recEnded := postEpisodeLaunch(a, endedBody)
+	if recEnded.Code != http.StatusAccepted {
+		t.Fatalf("relaunch of ended task status = %d, want 202; body=%s", recEnded.Code, recEnded.Body.String())
+	}
+	if launchCount.Load() != 3 {
+		t.Fatalf("launcher count = %d, want 3", launchCount.Load())
+	}
+}
+
+func TestSurfaceEpisodeLaunchConcurrentNearSimultaneous(t *testing.T) {
+	a, _, presetSHA := setupEpisodeLaunchRig(t)
+	now := a.d.approveNow()
+	seedStandingAllowance(t, a, "demo-preset", presetSHA, 10, now+86400)
+	a.d.claudeTokenLookup = fixtureClaudeToken
+
+	var launchCount atomic.Int32
+	a.d.episodeLauncher = func(req episodeLaunchExec) error {
+		launchCount.Add(1)
+		return nil
+	}
+
+	body := []byte(`{"preset":"demo-preset","task":"Near simultaneous race task","agent":"agy"}`)
+	startCh := make(chan struct{})
+	codes := make([]int, 2)
+	classes := make([]string, 2)
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-startCh
+			rec := postEpisodeLaunch(a, body)
+			codes[idx] = rec.Code
+			if rec.Code == http.StatusConflict {
+				var ref duplicateEpisodeLaunchRefusal
+				_ = json.Unmarshal(rec.Body.Bytes(), &ref)
+				classes[idx] = ref.Error
+			}
+		}(i)
+	}
+	close(startCh)
+	wg.Wait()
+
+	accepted, refused := 0, 0
+	for i := range codes {
+		switch codes[i] {
+		case http.StatusAccepted:
+			accepted++
+		case http.StatusConflict:
+			if classes[i] != DuplicateEpisodeRunningClass {
+				t.Fatalf("conflict error class = %q, want %q", classes[i], DuplicateEpisodeRunningClass)
+			}
+			refused++
+		default:
+			t.Fatalf("unexpected HTTP status %d at idx %d", codes[i], i)
+		}
+	}
+	if accepted != 1 || refused != 1 {
+		t.Fatalf("concurrent duplicate results: accepted=%d refused=%d, want 1 and 1", accepted, refused)
+	}
+	if launchCount.Load() != 1 {
+		t.Fatalf("launcher invoked %d times for two simultaneous identical requests, want 1", launchCount.Load())
 	}
 }

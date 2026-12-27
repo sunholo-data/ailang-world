@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -11,6 +13,44 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/sketchtest"
 )
+
+func TestUpgradeApprovalReceiptPreservesExactPayloadDigest(t *testing.T) {
+	payload, err := json.Marshal(UpgradeApprovalPayload{
+		Schema:     UpgradeApprovalPayloadSchema,
+		FromSHA256: "sha256:aaaa",
+		ToSHA256:   "sha256:bbbb",
+		RepoCommit: "12345678",
+		Pause:      false,
+		CreatedAt:  100,
+		ExpiresAt:  400,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(payload)
+	digest := hex.EncodeToString(sum[:])
+	rec := UpgradeApprovalReceipt{
+		Schema:    UpgradeApprovalReceiptSchema,
+		Payload:   payload,
+		Digest:    digest,
+		Challenge: strings.Repeat("b", 64),
+		CreatedAt: 100,
+		ExpiresAt: 400,
+		WebAuthn:  json.RawMessage(`{"id":"cred"}`),
+	}
+	wire, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got UpgradeApprovalReceipt
+	if err := json.Unmarshal(wire, &got); err != nil {
+		t.Fatal(err)
+	}
+	gotSum := sha256.Sum256(got.Payload)
+	if hex.EncodeToString(gotSum[:]) != got.Digest {
+		t.Fatalf("receipt payload digest drifted after JSON round-trip")
+	}
+}
 
 func TestUpgradeAdmitRefusalMatchesPolicyLaw(t *testing.T) {
 	path := filepath.Join("..", "..", "design_docs", "sketches", "policylaw.ail")

@@ -1,0 +1,71 @@
+package assistantail
+
+import (
+	"testing"
+
+	"github.com/sunholo-data/ailang-world/host/sketchtest"
+)
+
+func TestPolicyEpisodeAndDuplicateLawsDrift(t *testing.T) {
+	allLaws := sketchtest.Load(t, "policy.ail", "assistantail/policy")
+	subset := map[string][]sketchtest.Row{}
+	for _, name := range []string{
+		"cliCommandAllowed",
+		"finishOutcomeFailed",
+		"classifyEpisodeStatus",
+		"episodeIsRunning",
+		"episodeMatchesDuplicate",
+		"duplicateLaunchAllowed",
+	} {
+		rows, ok := allLaws[name]
+		if !ok {
+			t.Fatalf("missing law %q in policy.ail", name)
+		}
+		subset[name] = rows
+	}
+
+	const wantRows = 12 + 8 + 13 + 6 + 8 + 4 // 51 inline test rows
+	count := sketchtest.Replay(t, subset, map[string]sketchtest.Mirror{
+		"cliCommandAllowed": func(t testing.TB, a []any) any {
+			return CLICommandAllowed(sketchtest.Str(t, a, 0))
+		},
+		"finishOutcomeFailed": func(t testing.TB, a []any) any {
+			return FinishOutcomeFailed(sketchtest.Str(t, a, 0))
+		},
+		"classifyEpisodeStatus": func(t testing.TB, a []any) any {
+			return ClassifyEpisodeStatus(
+				sketchtest.Bool(t, a, 0),
+				sketchtest.Bool(t, a, 1),
+				sketchtest.Bool(t, a, 2),
+				sketchtest.Bool(t, a, 3),
+				sketchtest.Bool(t, a, 4),
+				sketchtest.Bool(t, a, 5),
+				sketchtest.Bool(t, a, 6),
+				sketchtest.Bool(t, a, 7),
+				sketchtest.Bool(t, a, 8),
+				sketchtest.Bool(t, a, 9),
+			)
+		},
+		"episodeIsRunning": func(t testing.TB, a []any) any {
+			return EpisodeIsRunning(sketchtest.Str(t, a, 0))
+		},
+		"episodeMatchesDuplicate": func(t testing.TB, a []any) any {
+			return EpisodeMatchesDuplicate(
+				sketchtest.Str(t, a, 0),
+				sketchtest.Str(t, a, 1),
+				sketchtest.Str(t, a, 2),
+				sketchtest.Str(t, a, 3),
+				sketchtest.Str(t, a, 4),
+			)
+		},
+		"duplicateLaunchAllowed": func(t testing.TB, a []any) any {
+			return DuplicateLaunchAllowed(
+				sketchtest.Bool(t, a, 0),
+				sketchtest.Bool(t, a, 1),
+			)
+		},
+	}, wantRows)
+	if count != wantRows {
+		t.Fatalf("replayed %d rows, want %d", count, wantRows)
+	}
+}
