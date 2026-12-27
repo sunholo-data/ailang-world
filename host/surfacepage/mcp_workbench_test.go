@@ -636,6 +636,32 @@ async function runFlowTests() {
   });
   assert.ok(mdTableParsed && mdTableParsed.items.length === 1 && mdTableParsed.items[0].id === 'm-42', 'markdown table email output should parse');
 
+  // Real eparse MCP format: JSON-quoted content[0].text with box-drawing │ rows + message:// IDs
+  const liveEparseText = [
+    'Top 2 for: ailang',
+    '──────────────────────────────────────────',
+    '0.16667  │  meaning  │  2026-12-05  │  m@sunholo.com  │  Would an AILANG performance perform here?',
+    '      message://%3C22D61A70@sunholo.com%3E',
+    '      links: https://example.com/ailang',
+    '0.15000  │  words  │  2026-05-09  │  notifications@github.com  │  PR #7 eval hardening',
+    '      message://%3Cpr-7@github.com%3E',
+  ].join('\n');
+  const eparseParsed = api.extractEmailSearchResults({
+    schema: 'world/connector-output/v1',
+    connector: 'email',
+    tool: 'email_search',
+    result: { content: [{ type: 'text', text: JSON.stringify(liveEparseText) }] },
+  });
+  assert.ok(eparseParsed && eparseParsed.items.length === 2, 'live eparse JSON-quoted box-drawing rows must parse');
+  assert.equal(eparseParsed.query, 'ailang');
+  assert.equal(eparseParsed.items[0].date, '2026-12-05');
+  assert.equal(eparseParsed.items[0].sender, 'm@sunholo.com');
+  assert.equal(eparseParsed.items[0].subject, 'Would an AILANG performance perform here?');
+  assert.equal(eparseParsed.items[0].id, '22D61A70@sunholo.com');
+  assert.ok(eparseParsed.items[0].snippet.includes('https://example.com/ailang'));
+  assert.equal(eparseParsed.items[0].mailbox, 'meaning');
+  assert.equal(api.formatPrettyOutput({ content: [{ type: 'text', text: JSON.stringify('Archive statistics\nMessages: 89527') }] }), 'Archive statistics\nMessages: 89527', 'formatPrettyOutput must unwrap JSON-quoted MCP text');
+
   const truncatedPreview = '{"schema":"world/connector-output/v1","connector":"email","connector_sha256":"sha256:c0ffee","tool":"email_search","mode":"read","truth":"CLAIMED","request_sha256":"sha256:req999","response_sha256":"sha256:resp888","duration_ms":210,"result":{"results":[{"id":"1"';
   const recoveredProv = api.extractConnectorProvenance(truncatedPreview, {});
   assert.ok(recoveredProv, 'truncated world/connector-output/v1 preview_json must still yield provenance');

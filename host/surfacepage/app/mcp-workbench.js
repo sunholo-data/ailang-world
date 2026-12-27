@@ -723,6 +723,83 @@
       }
     }
 
+    // Strategy 2b: eparse box-drawing pipe rows ("│", U+2502):
+    //   5-col email_search: "0.16667  │  meaning  │  2026-12-05  │  sender  │  subject"
+    //   4-col email_new:    "2026-12-27  │  INBOX  │  sender  │  subject"
+    // followed by indented continuation lines ("      message://...", "      links: ...").
+    const eparseItems = [];
+    const topHdr = src.match(/^Top\s+(\d+)\s+for:\s*(.+)$/im);
+    if (topHdr) {
+      if (declaredTotal === null) declaredTotal = Number(topHdr[1]);
+      if (!query) query = topHdr[2].trim();
+    }
+    let curEparse = null;
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || /^[─-]{4,}$/.test(trimmed)) continue;
+      if (rawLine.includes('│')) {
+        const parts = rawLine.split('│').map(p => p.trim());
+        if (parts.length >= 5 && /^\d+(?:\.\d+)?$/.test(parts[0]) && /^\d{4}-\d{2}-\d{2}/.test(parts[2])) {
+          if (curEparse) eparseItems.push(curEparse);
+          curEparse = {
+            score: Number(parts[0]),
+            mailbox: parts[1],
+            date: parts[2],
+            sender: parts[3],
+            subject: parts.slice(4).join(' │ '),
+            snippetParts: [],
+            id: '',
+          };
+          continue;
+        }
+        if (parts.length >= 4 && /^\d{4}-\d{2}-\d{2}/.test(parts[0])) {
+          if (curEparse) eparseItems.push(curEparse);
+          curEparse = {
+            date: parts[0],
+            mailbox: parts[1],
+            sender: parts[2],
+            subject: parts.slice(3).join(' │ '),
+            snippetParts: [],
+            id: '',
+          };
+          continue;
+        }
+      }
+      if (curEparse && /^\s{2,}/.test(rawLine)) {
+        if (/^message:\/\//i.test(trimmed)) {
+          let decoded = trimmed;
+          try { decoded = decodeURIComponent(trimmed); } catch (_) {}
+          curEparse.id = decoded.replace(/^message:\/\/<?/i, '').replace(/>$/, '');
+        } else {
+          curEparse.snippetParts.push(trimmed);
+        }
+      }
+    }
+    if (curEparse) eparseItems.push(curEparse);
+    if (eparseItems.length > 0) {
+      const normalized = [];
+      for (const item of eparseItems.slice(0, 100)) {
+        const norm = normalizeEmailRecord({
+          date: item.date,
+          sender: item.sender,
+          subject: item.subject,
+          snippet: item.snippetParts.join(' · '),
+          id: item.id,
+          mailbox: item.mailbox,
+          score: item.score,
+        });
+        if (norm) normalized.push(norm);
+      }
+      if (normalized.length > 0) {
+        return {
+          items: normalized,
+          total: declaredTotal !== null ? Math.max(declaredTotal, normalized.length) : normalized.length,
+          query,
+          sourceFormat: 'text',
+        };
+      }
+    }
+
     // Strategy 3: Key-value blocks (From: / Date: / Subject: / Snippet: / ID:)
     const blocks = [];
     let currentBlock = [];
@@ -854,6 +931,7 @@
             try {
               let inner = JSON.parse(joined);
               if (typeof inner === 'string') {
+                fallbackText = inner;
                 const s2 = inner.trim();
                 if (s2 && (s2[0] === '{' || s2[0] === '[')) {
                   try { inner = JSON.parse(s2); } catch (_) {}
@@ -1125,7 +1203,13 @@
           .filter(c => c && c.type === 'text' && typeof c.text === 'string')
           .map(c => c.text);
         if (texts.length > 0) {
-          const joined = texts.join('\n\n').trim();
+          let joined = texts.join('\n\n').trim();
+          if (joined && joined[0] === '"' && joined[joined.length - 1] === '"') {
+            try {
+              const unquoted = JSON.parse(joined);
+              if (typeof unquoted === 'string') joined = unquoted.trim();
+            } catch (_) {}
+          }
           if (joined && (joined[0] === '{' || joined[0] === '[')) {
             try {
               return JSON.stringify(JSON.parse(joined), null, 2);
