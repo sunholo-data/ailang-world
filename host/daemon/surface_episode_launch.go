@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/agentrun"
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/assistantail"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
 
@@ -24,15 +26,37 @@ const (
 	// SurfaceEpisodeLaunchSchema is the response schema for POST /surface/episode-launch.
 	SurfaceEpisodeLaunchSchema = "world/surface-episode-launch/v1"
 
-	maxEpisodeLaunchBodyBytes  = 64 * 1024 // 64 KiB
-	maxEpisodeLaunchModelBytes = 128
+	// DuplicateEpisodeRunningClass is the refusal error class returned when an
+	// episode on the same preset with an identical task digest is still running.
+	DuplicateEpisodeRunningClass = "DuplicateEpisodeRunning"
+
+	maxEpisodeLaunchBodyBytes   = 64 * 1024 // 64 KiB
+	maxEpisodeLaunchModelBytes  = 128
+	pendingEpisodeLaunchWindowS = 60
 )
 
 type surfaceEpisodeLaunchRequest struct {
-	Preset string `json:"preset"`
-	Task   string `json:"task"`
-	Agent  string `json:"agent,omitempty"`
-	Model  string `json:"model,omitempty"`
+	Preset           string `json:"preset"`
+	Task             string `json:"task"`
+	Agent            string `json:"agent,omitempty"`
+	Model            string `json:"model,omitempty"`
+	ConfirmDuplicate bool   `json:"confirm_duplicate,omitempty"`
+}
+
+type duplicateEpisodeLaunchRefusal struct {
+	V              int    `json:"v"`
+	Error          string `json:"error"`
+	Reason         string `json:"reason"`
+	RunningEpisode string `json:"running_episode,omitempty"`
+	Preset         string `json:"preset,omitempty"`
+	TaskSHA256     string `json:"task_sha256,omitempty"`
+}
+
+type pendingEpisodeLaunch struct {
+	Seq        uint64
+	Preset     string
+	TaskSHA256 string
+	StartedAt  int64
 }
 
 type surfaceEpisodeLaunchResponse struct {
@@ -94,6 +118,102 @@ func isValidLaunchModel(model string) bool {
 		}
 	}
 	return true
+}
+
+func pendingEpisodeLaunchKey(preset, taskDigest string) string {
+	return preset + "\x00" + taskDigest
+}
+
+// checkAndReserveEpisodeLaunch serializes duplicate detection and reservation
+// across concurrent POST /surface/episode-launch requests so two near-simultaneous
+// launches for the same preset + task digest cannot both slip past before the
+// spawned child writes episode_starts.
+func (d *Daemon) checkAndReserveEpisodeLaunch(
+	ctx context.Context,
+	preset, trimmedTask string,
+	now int64,
+	confirmDuplicate bool,
+) (allowed bool, runningEpisode, taskDigest string, release func()) {
+	fileDigest, rawDigest := surfaceTaskDigests(trimmedTask)
+	key := pendingEpisodeLaunchKey(preset, fileDigest)
+
+	d.episodeLaunchMu.Lock()
+	defer d.episodeLaunchMu.Unlock()
+
+	episodes, _, _ := d.collectAssistantEpisodes(ctx)
+
+	// Prune expired pending launches or ones that have already materialized in
+	// credentials.db (whether running or already ended).
+	for k, p := range d.pendingEpisodeLaunches {
+		if now-p.StartedAt > pendingEpisodeLaunchWindowS || p.StartedAt > now+5 {
+			delete(d.pendingEpisodeLaunches, k)
+			continue
+		}
+		for _, ep := range episodes {
+			if ep.Preset != p.Preset {
+				continue
+			}
+			epDigest := normalizeTaskDigest(ep.TaskSHA256)
+			if epDigest == "" || (epDigest != p.TaskSHA256 && !(p.Preset == preset && p.TaskSHA256 == fileDigest && epDigest == rawDigest)) {
+				continue
+			}
+			if ep.StartedAt != "" {
+				if ts, err := time.Parse(time.RFC3339, ep.StartedAt); err == nil && ts.Unix() >= p.StartedAt-2 {
+					delete(d.pendingEpisodeLaunches, k)
+					break
+				}
+			}
+		}
+	}
+
+	candidates := make([]assistantail.DuplicateCandidate, 0, len(episodes)+1)
+	for _, ep := range episodes {
+		candidates = append(candidates, assistantail.DuplicateCandidate{
+			ID:         ep.ID,
+			Preset:     ep.Preset,
+			TaskSHA256: normalizeTaskDigest(ep.TaskSHA256),
+			Status:     ep.Status,
+		})
+	}
+	if p, ok := d.pendingEpisodeLaunches[key]; ok {
+		candidates = append(candidates, assistantail.DuplicateCandidate{
+			ID:         "",
+			Preset:     p.Preset,
+			TaskSHA256: p.TaskSHA256,
+			Status:     "running",
+		})
+	}
+
+	decision, _ := assistantail.EvaluateDuplicateLaunch(ctx, d.resolveAssistantAilangBin(), assistantail.DuplicateLaunchInput{
+		Preset:           preset,
+		TaskSHA256:       fileDigest,
+		AltTaskSHA256:    rawDigest,
+		ConfirmDuplicate: confirmDuplicate,
+		Episodes:         candidates,
+	})
+	if !decision.Allowed {
+		return false, decision.RunningEpisode, fileDigest, nil
+	}
+
+	if d.pendingEpisodeLaunches == nil {
+		d.pendingEpisodeLaunches = make(map[string]pendingEpisodeLaunch)
+	}
+	d.pendingEpisodeLaunchSeq++
+	seq := d.pendingEpisodeLaunchSeq
+	d.pendingEpisodeLaunches[key] = pendingEpisodeLaunch{
+		Seq:        seq,
+		Preset:     preset,
+		TaskSHA256: fileDigest,
+		StartedAt:  now,
+	}
+	release = func() {
+		d.episodeLaunchMu.Lock()
+		defer d.episodeLaunchMu.Unlock()
+		if cur, ok := d.pendingEpisodeLaunches[key]; ok && cur.Seq == seq {
+			delete(d.pendingEpisodeLaunches, key)
+		}
+	}
+	return true, "", fileDigest, release
 }
 
 // handleSurfaceEpisodeLaunch serves POST /surface/episode-launch behind approvalRoute.
@@ -266,6 +386,32 @@ func (d *Daemon) handleSurfaceEpisodeLaunch(w http.ResponseWriter, r *http.Reque
 		)
 		return
 	}
+	_ = ro.Close()
+
+	allowed, runningEp, taskDigest, releasePending := d.checkAndReserveEpisodeLaunch(ctx, preset, task, now, body.ConfirmDuplicate)
+	if !allowed {
+		reason := fmt.Sprintf("an episode for preset %q with the same task is already running", preset)
+		if runningEp != "" {
+			reason = fmt.Sprintf("episode %s for preset %q with the same task is already running", runningEp, preset)
+		} else {
+			reason = fmt.Sprintf("a launch for preset %q with the same task was just started and is already running", preset)
+		}
+		writeApprovalJSON(w, http.StatusConflict, duplicateEpisodeLaunchRefusal{
+			V:              1,
+			Error:          DuplicateEpisodeRunningClass,
+			Reason:         reason,
+			RunningEpisode: runningEp,
+			Preset:         preset,
+			TaskSHA256:     taskDigest,
+		})
+		return
+	}
+	launched := false
+	defer func() {
+		if !launched && releasePending != nil {
+			releasePending()
+		}
+	}()
 
 	env, tokenErr := d.launchEnv(presetAgent(agent, presetRaw, presetSHA256))
 	if tokenErr != nil {
@@ -353,6 +499,7 @@ func (d *Daemon) handleSurfaceEpisodeLaunch(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	launched = true
 	writeApprovalJSON(w, http.StatusAccepted, surfaceEpisodeLaunchResponse{
 		Schema:   SurfaceEpisodeLaunchSchema,
 		Status:   "launched",

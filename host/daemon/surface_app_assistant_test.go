@@ -13,11 +13,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/assistantail"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
@@ -156,13 +158,26 @@ func seedAssistantLiveState(t *testing.T, d *Daemon) {
 
 	ctx := boundedTestContext(t)
 	now := d.approveNow()
-	if err := wr.MintSession(ctx, store.SessionRow{
+	if err := wr.MintSessionWithStart(ctx, store.SessionRow{
 		CredentialID: strings.Repeat("a", 64),
 		EpisodeID:    "ep-live-assistant-test",
 		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
 		CreatedAt:    now - 60,
 		ExpiresAt:    now + 3600,
+	}, &store.EpisodeStart{
+		Schema:    "world/episode-start/v1",
+		Episode:   "ep-live-assistant-test",
+		StartedAt: time.Unix(now-60, 0).UTC().Format(time.RFC3339),
+		Preset:    store.StartPreset{Name: "world-docs-sync", Bytes: `{}`},
+		Repo:      "ailang-docs",
+		Branch:    "world/ep-live-assistant-test",
+		Agent:     "codex",
+		Task:      &store.StartTask{Title: "Sync docs", SHA256: "sha256:" + strings.Repeat("b", 64)},
+		TTLS:      3600,
 	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := wr.BeginEpisodeLaunch(ctx, "ep-live-assistant-test"); err != nil {
 		t.Fatal(err)
 	}
 	if err := wr.GrantAllowance(ctx, store.StandingAllowanceRow{
@@ -1182,5 +1197,455 @@ func TestSurfaceAssistantSnapshotIncludesScheduleAutonomy(t *testing.T) {
 	md, _, _, _ := synthesizeAssistantResponse("check harm grades and autonomy readiness", snap, nil, nil)
 	if !strings.Contains(md, "harm(30d): H0:10/H1:0/H2:0/H3:0 (streak 10)") || !strings.Contains(md, "promote_ready") {
 		t.Fatalf("assistant instant markdown missing harm summary/hint:\n%s", md)
+	}
+}
+
+func TestSurfaceAssistantPromptCLICommandsMatchAllowlist(t *testing.T) {
+	prompt := buildAssistantLLMPrompt(
+		validatedAssistantRequest{Prompt: "what is running?"},
+		AssistantSnapshot{Daemon: assistantDaemonSnapshot{Status: "running", ActiveEpisodes: []string{}, Episodes: []AssistantEpisodeSummary{}}},
+		nil, nil, false, "",
+	)
+
+	re := regexp.MustCompile(`"kind":"cli_inspect","command":"([^"]+)"`)
+	m := re.FindStringSubmatch(prompt)
+	if len(m) != 2 {
+		t.Fatalf("could not find cli_inspect command list in prompt:\n%s", prompt)
+	}
+	commands := strings.Split(m[1], "|")
+	if len(commands) == 0 {
+		t.Fatal("empty cli_inspect command list in prompt")
+	}
+
+	sampleArg := func(cmd string) string {
+		switch cmd {
+		case "episode_report":
+			return "ep-live-123"
+		case "why":
+			return "ep-live-123"
+		default:
+			return ""
+		}
+	}
+
+	seenEpisodeList := false
+	for _, cmd := range commands {
+		if cmd == "session_list" {
+			t.Fatalf("prompt must not advertise unsupported session_list command: %v", commands)
+		}
+		if cmd == "episode_list" {
+			seenEpisodeList = true
+		}
+		if _, _, err := buildAssistantCLIArgs(cmd, sampleArg(cmd)); err != nil {
+			t.Errorf("prompt-advertised cli_inspect command %q rejected by buildAssistantCLIArgs: %v", cmd, err)
+		}
+		if !assistantail.CLICommandAllowed(cmd) {
+			t.Errorf("prompt-advertised cli_inspect command %q rejected by assistantail.CLICommandAllowed", cmd)
+		}
+	}
+	if !seenEpisodeList {
+		t.Fatalf("expected episode_list in prompt cli_inspect commands, got %v", commands)
+	}
+
+	// Verify session_list is rejected by both Go allowlist and AILANG policy mirror.
+	if _, _, err := buildAssistantCLIArgs("session_list", ""); err == nil {
+		t.Fatal("expected buildAssistantCLIArgs to reject session_list")
+	}
+	if assistantail.CLICommandAllowed("session_list") {
+		t.Fatal("expected assistantail.CLICommandAllowed to reject session_list")
+	}
+	if _, _, err := buildAssistantCLIArgs("episode_list", "extra"); err == nil {
+		t.Fatal("expected buildAssistantCLIArgs to reject episode_list with argument")
+	}
+
+	// Verify prompt instructs assistant to answer directly from episode info and not launch merely to inspect.
+	for _, want := range []string{
+		"Do NOT propose an `episode_launch` merely to look up",
+		"Never hand the operator `cli_inspect` cards for information that is already present",
+		"an unexpired session credential does NOT mean an episode is running",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("LLM prompt missing guidance %q", want)
+		}
+	}
+}
+
+func TestSurfaceAssistantEnrichedEpisodeSnapshotAndEpisodeListTool(t *testing.T) {
+	d := newAppRunsTestDaemon(t)
+	now := time.Date(2026, 12, 26, 23, 0, 0, 0, time.UTC)
+	d.approveNow = func() int64 { return now.Unix() }
+
+	worldDir := filepath.Dir(filepath.Clean(d.cfg.DBPath))
+	credPath := filepath.Join(worldDir, "credentials.db")
+	d.credentialsPath = credPath
+	wr, err := store.OpenCredentials(credPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := boundedTestContext(t)
+
+	// 1. Running episode (app pinned, BeginEpisodeLaunch called, no ended launch yet).
+	appPresetBytes := `{"name":"email-preset","app":{"name":"email","version":2}}`
+	if err := wr.MintSessionWithStart(ctx, store.SessionRow{
+		CredentialID: "secret-cred-token-running-0001",
+		EpisodeID:    "ep-running",
+		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"secret-grant-scope","budget":500}]`,
+		CreatedAt:    now.Add(-5 * time.Minute).Unix(),
+		ExpiresAt:    now.Add(1 * time.Hour).Unix(),
+	}, &store.EpisodeStart{
+		Schema:    "world/episode-start/v1",
+		Episode:   "ep-running",
+		StartedAt: now.Add(-5 * time.Minute).Format(time.RFC3339),
+		Preset:    store.StartPreset{Name: "email-preset", Bytes: appPresetBytes},
+		Agent:     "claude",
+		Task:      &store.StartTask{Title: "Add table view", SHA256: "sha256:" + strings.Repeat("1", 64)},
+		TTLS:      3600,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := wr.BeginEpisodeLaunch(ctx, "ep-running"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Awaiting review episode (clean exit 0, unexpired session, no finish record).
+	if err := wr.MintSessionWithStart(ctx, store.SessionRow{
+		CredentialID: "secret-cred-token-review-0002",
+		EpisodeID:    "ep-awaiting-review",
+		GrantsJSON:   `[{"effect":"Workspace.Write","scope":"secret-grant-scope","budget":500}]`,
+		CreatedAt:    now.Add(-15 * time.Minute).Unix(),
+		ExpiresAt:    now.Add(1 * time.Hour).Unix(),
+	}, &store.EpisodeStart{
+		Schema:    "world/episode-start/v1",
+		Episode:   "ep-awaiting-review",
+		StartedAt: now.Add(-15 * time.Minute).Format(time.RFC3339),
+		Preset:    store.StartPreset{Name: "ailang-world", Bytes: `{}`},
+		Agent:     "agy",
+		Task:      &store.StartTask{Title: "Fix launch binding", SHA256: "sha256:" + strings.Repeat("2", 64)},
+		TTLS:      3600,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := wr.BeginEpisodeLaunch(ctx, "ep-awaiting-review"); err != nil {
+		t.Fatal(err)
+	}
+	if err := wr.AppendEpisodeLaunch(ctx, "ep-awaiting-review", store.EpisodeLaunch{
+		Mode:         "headless",
+		StartedAt:    now.Add(-15 * time.Minute).Format(time.RFC3339),
+		EndedAt:      now.Add(-10 * time.Minute).Format(time.RFC3339),
+		Exit:         0,
+		FinishReason: "exit",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Failed episode (non-zero exit, unexpired session).
+	if err := wr.MintSessionWithStart(ctx, store.SessionRow{
+		CredentialID: "secret-cred-token-failed-0003",
+		EpisodeID:    "ep-failed",
+		GrantsJSON:   `[]`,
+		CreatedAt:    now.Add(-20 * time.Minute).Unix(),
+		ExpiresAt:    now.Add(1 * time.Hour).Unix(),
+	}, &store.EpisodeStart{
+		Schema:    "world/episode-start/v1",
+		Episode:   "ep-failed",
+		StartedAt: now.Add(-20 * time.Minute).Format(time.RFC3339),
+		Preset:    store.StartPreset{Name: "ailang-world", Bytes: `{}`},
+		Agent:     "codex",
+		Task:      &store.StartTask{Title: "Broken build task", SHA256: "sha256:" + strings.Repeat("3", 64)},
+		TTLS:      3600,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := wr.BeginEpisodeLaunch(ctx, "ep-failed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := wr.AppendEpisodeLaunch(ctx, "ep-failed", store.EpisodeLaunch{
+		Mode:         "headless",
+		StartedAt:    now.Add(-20 * time.Minute).Format(time.RFC3339),
+		EndedAt:      now.Add(-18 * time.Minute).Format(time.RFC3339),
+		Exit:         2,
+		FinishReason: "exit",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. Finished episode (operator finish record present).
+	if err := wr.MintSessionWithStart(ctx, store.SessionRow{
+		CredentialID: "secret-cred-token-finished-0004",
+		EpisodeID:    "ep-finished",
+		GrantsJSON:   `[]`,
+		CreatedAt:    now.Add(-30 * time.Minute).Unix(),
+		ExpiresAt:    now.Add(1 * time.Hour).Unix(),
+	}, &store.EpisodeStart{
+		Schema:    "world/episode-start/v1",
+		Episode:   "ep-finished",
+		StartedAt: now.Add(-30 * time.Minute).Format(time.RFC3339),
+		Preset:    store.StartPreset{Name: "ailang-world", Bytes: `{}`},
+		Agent:     "claude",
+		Task:      &store.StartTask{Title: "Landed PR task", SHA256: "sha256:" + strings.Repeat("4", 64)},
+		TTLS:      3600,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := wr.BeginEpisodeLaunch(ctx, "ep-finished"); err != nil {
+		t.Fatal(err)
+	}
+	if err := wr.AppendEpisodeLaunch(ctx, "ep-finished", store.EpisodeLaunch{
+		Mode:         "headless",
+		StartedAt:    now.Add(-30 * time.Minute).Format(time.RFC3339),
+		EndedAt:      now.Add(-25 * time.Minute).Format(time.RFC3339),
+		Exit:         0,
+		FinishReason: "exit",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 5. Bare unexpired session with NO launch record and NO activity -> MUST be "unknown", NOT "running".
+	if err := wr.MintSession(ctx, store.SessionRow{
+		CredentialID: "secret-cred-token-unknown-0005",
+		EpisodeID:    "ep-bare-unexpired",
+		GrantsJSON:   `[{"effect":"Workspace.Read","scope":"secret-grant-scope","budget":500}]`,
+		CreatedAt:    now.Add(-2 * time.Minute).Unix(),
+		ExpiresAt:    now.Add(1 * time.Hour).Unix(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = wr.Close()
+
+	// Write trusted finish record for ep-finished into the world store.
+	putFinish(t, d, EpisodeFinish{
+		Episode:    "ep-finished",
+		Commit:     strings.Repeat("f", 40),
+		Outcome:    "done",
+		FinishedAt: now.Add(-24 * time.Minute).Format(time.RFC3339),
+	}, finishProvenance)
+
+	snap := d.collectAssistantSnapshot(ctx)
+
+	// Existing active_episodes field stays []string and includes ONLY running episodes.
+	if len(snap.Daemon.ActiveEpisodes) != 1 || snap.Daemon.ActiveEpisodes[0] != "ep-running" {
+		t.Fatalf("ActiveEpisodes = %v, want [ep-running]", snap.Daemon.ActiveEpisodes)
+	}
+	if snap.Daemon.ActiveSessions != 5 {
+		t.Fatalf("ActiveSessions = %d, want 5", snap.Daemon.ActiveSessions)
+	}
+
+	byID := map[string]AssistantEpisodeSummary{}
+	for _, ep := range snap.Daemon.Episodes {
+		byID[ep.ID] = ep
+	}
+	if len(byID) != 5 {
+		t.Fatalf("expected 5 episode summaries, got %+v", snap.Daemon.Episodes)
+	}
+
+	if ep := byID["ep-running"]; ep.Status != "running" || ep.Preset != "email-preset" || ep.App != "email" || ep.Agent != "claude" || ep.TaskTitle != "Add table view" || ep.TaskSHA256 != "sha256:"+strings.Repeat("1", 64) || ep.ExitCode != nil || ep.EndedAt != "" {
+		t.Fatalf("unexpected ep-running summary: %+v", ep)
+	}
+	if ep := byID["ep-awaiting-review"]; ep.Status != "awaiting_review" || ep.ExitCode == nil || *ep.ExitCode != 0 || ep.EndedAt == "" {
+		t.Fatalf("unexpected ep-awaiting-review summary: %+v", ep)
+	}
+	if ep := byID["ep-failed"]; ep.Status != "failed" || ep.ExitCode == nil || *ep.ExitCode != 2 || ep.EndedAt == "" {
+		t.Fatalf("unexpected ep-failed summary: %+v", ep)
+	}
+	if ep := byID["ep-finished"]; ep.Status != "finished" || ep.ExitCode == nil || *ep.ExitCode != 0 {
+		t.Fatalf("unexpected ep-finished summary: %+v", ep)
+	}
+	if ep := byID["ep-bare-unexpired"]; ep.Status != "unknown" {
+		t.Fatalf("bare unexpired session status = %q, want unknown", ep.Status)
+	}
+
+	// Never expose tokens, credential IDs, or full grants in snapshot JSON.
+	rawSnap, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"secret-cred-token", "secret-grant-scope"} {
+		if strings.Contains(string(rawSnap), forbidden) {
+			t.Fatalf("snapshot leaked secret/grant %q:\n%s", forbidden, string(rawSnap))
+		}
+	}
+
+	// Verify POST /surface/apps/assistant/cli {"command":"episode_list"} returns item 1 details and no secrets.
+	h := d.Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newSameOriginAssistantCLIRequest(t, `{"command":"episode_list"}`))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("episode_list status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var cliResp surfaceAssistantCLIReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &cliResp); err != nil {
+		t.Fatal(err)
+	}
+	if !cliResp.Result.OK {
+		t.Fatalf("episode_list result not OK: %+v", cliResp.Result)
+	}
+	for _, want := range []string{"ep-running", "status=running", "app=email", "ep-awaiting-review", "status=awaiting_review", "ep-failed", "status=failed", "exit_code=2", "ep-finished", "status=finished", "ep-bare-unexpired", "status=unknown"} {
+		if !strings.Contains(cliResp.Result.Output, want) {
+			t.Errorf("episode_list output missing %q:\n%s", want, cliResp.Result.Output)
+		}
+	}
+	if strings.Contains(cliResp.Result.Output, "secret-cred-token") || strings.Contains(cliResp.Result.Output, "secret-grant-scope") {
+		t.Fatalf("episode_list output leaked secrets:\n%s", cliResp.Result.Output)
+	}
+}
+
+func TestSurfaceAssistantLookBeforeAnsweringAndBackgroundRegression(t *testing.T) {
+	// 1. Natural status/duplicate questions trigger read-only episode_list intent.
+	for _, q := range []string{
+		"is this already running?",
+		"what is running?",
+		"did that finish?",
+		"will this duplicate?",
+		"isn't this already running? I see a new launch button but worried it will duplicate",
+	} {
+		cmds := detectAssistantCLIIntents(q)
+		found := false
+		for _, c := range cmds {
+			if c.Command == "episode_list" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("detectAssistantCLIIntents(%q) = %+v, want episode_list", q, cmds)
+		}
+	}
+
+	// 2. Regression test for the 2026-12-26 Background incident:
+	// Phase A: Two episodes with a byte-identical task are running on the same preset.
+	// Phase B: Both agents end cleanly, while both session credentials remain unexpired.
+	d := newAppRunsTestDaemon(t)
+	now := time.Date(2026, 12, 26, 23, 10, 0, 0, time.UTC)
+	d.approveNow = func() int64 { return now.Unix() }
+
+	worldDir := filepath.Dir(filepath.Clean(d.cfg.DBPath))
+	presetsDir := filepath.Join(worldDir, "presets")
+	if err := os.MkdirAll(presetsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d.presetsDir = presetsDir
+	if err := os.WriteFile(filepath.Join(presetsDir, "ailang-world.json"), []byte(`{"name":"ailang-world","repo":"ailang-world","agent":"agy","grants":[{"effect":"Workspace.Read","scope":"worktree","budget":10}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	credPath := filepath.Join(worldDir, "credentials.db")
+	d.credentialsPath = credPath
+	wr, err := store.OpenCredentials(credPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := boundedTestContext(t)
+	identicalTask := "Make Recent App Runs scale cleanly"
+	identicalDigest, _ := surfaceTaskDigests(identicalTask)
+
+	for i, epID := range []string{"ailang-world-2612262301", "ailang-world-2612262302"} {
+		start := &store.EpisodeStart{
+			Schema:    "world/episode-start/v1",
+			Episode:   epID,
+			StartedAt: now.Add(-time.Duration(2-i) * time.Minute).Format(time.RFC3339),
+			Preset:    store.StartPreset{Name: "ailang-world", Bytes: `{}`},
+			Agent:     "agy",
+			Task:      &store.StartTask{Title: identicalTask, SHA256: identicalDigest},
+			TTLS:      3600,
+		}
+		if err := wr.MintSessionWithStart(ctx, store.SessionRow{
+			CredentialID: fmt.Sprintf("%064d", i+1),
+			EpisodeID:    epID,
+			GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
+			CreatedAt:    now.Add(-time.Duration(2-i) * time.Minute).Unix(),
+			ExpiresAt:    now.Add(1 * time.Hour).Unix(),
+		}, start); err != nil {
+			t.Fatal(err)
+		}
+		if err := wr.BeginEpisodeLaunch(ctx, epID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = wr.Close()
+
+	h := d.Handler()
+
+	// Phase A: Operator asks the exact Background question while both identical episodes are running.
+	recA := httptest.NewRecorder()
+	h.ServeHTTP(recA, newSameOriginAssistantRequest(t, `{"prompt":"isn't this already running? I see a new launch button for ailang-world but worried it will duplicate","engine":"instant"}`))
+	if recA.Code != http.StatusOK {
+		t.Fatalf("phase A status = %d: %s", recA.Code, recA.Body.String())
+	}
+	var respA surfaceAssistantReply
+	if err := json.Unmarshal(recA.Body.Bytes(), &respA); err != nil {
+		t.Fatal(err)
+	}
+	if respA.Summary.ActiveEpisodes != 2 {
+		t.Fatalf("phase A ActiveEpisodes = %d, want 2", respA.Summary.ActiveEpisodes)
+	}
+	if len(respA.CLIResults) == 0 || respA.CLIResults[0].Command != "episode_list" || !respA.CLIResults[0].OK {
+		t.Fatalf("phase A expected pre-answer episode_list CLIResult, got %+v", respA.CLIResults)
+	}
+	for _, want := range []string{"ailang-world-2612262301", "ailang-world-2612262302", "Duplicate running task detected", identicalDigest} {
+		if !strings.Contains(respA.ReplyMarkdown, want) {
+			t.Errorf("phase A reply missing %q:\n%s", want, respA.ReplyMarkdown)
+		}
+	}
+	for _, act := range respA.Actions {
+		if act.Kind == "episode_launch" || act.Kind == "cli_inspect" {
+			t.Errorf("phase A read-only duplicate question should not emit %q card: %+v", act.Kind, act)
+		}
+	}
+
+	// Also verify LLM mode receives both the enriched snapshot AND pre-fetched episode_list output before replying.
+	var capturedLLMPrompt string
+	d.assistantRunner = func(_ context.Context, _ string, prompt string) (string, error) {
+		capturedLLMPrompt = prompt
+		return "Yes — two identical episodes are already running.", nil
+	}
+	recLLM := httptest.NewRecorder()
+	h.ServeHTTP(recLLM, newSameOriginAssistantRequest(t, `{"prompt":"is this already running?","engine":"agy"}`))
+	if recLLM.Code != http.StatusOK {
+		t.Fatalf("phase A LLM status = %d: %s", recLLM.Code, recLLM.Body.String())
+	}
+	for _, want := range []string{"Read-Only World CLI Inspection Outputs:", "world episode list (read-only)", "ailang-world-2612262301", "ailang-world-2612262302", identicalDigest} {
+		if !strings.Contains(capturedLLMPrompt, want) {
+			t.Errorf("LLM prompt missing pre-fetched episode info %q", want)
+		}
+	}
+	d.assistantRunner = nil
+
+	// Phase B: Both agents end cleanly, while both session credentials remain unexpired (+1h).
+	wr2, err := store.OpenCredentials(credPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, epID := range []string{"ailang-world-2612262301", "ailang-world-2612262302"} {
+		if err := wr2.AppendEpisodeLaunch(ctx, epID, store.EpisodeLaunch{
+			Mode:         "headless",
+			StartedAt:    now.Add(-2 * time.Minute).Format(time.RFC3339),
+			EndedAt:      now.Add(-10 * time.Second).Format(time.RFC3339),
+			Exit:         0,
+			FinishReason: "exit",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = wr2.Close()
+
+	recB := httptest.NewRecorder()
+	h.ServeHTTP(recB, newSameOriginAssistantRequest(t, `{"prompt":"did that finish? what is running?","engine":"instant"}`))
+	if recB.Code != http.StatusOK {
+		t.Fatalf("phase B status = %d: %s", recB.Code, recB.Body.String())
+	}
+	var respB surfaceAssistantReply
+	if err := json.Unmarshal(recB.Body.Bytes(), &respB); err != nil {
+		t.Fatal(err)
+	}
+	if respB.Summary.ActiveEpisodes != 0 {
+		t.Fatalf("phase B ActiveEpisodes = %d, want 0 after both agents ended (even with unexpired sessions)", respB.Summary.ActiveEpisodes)
+	}
+	if !strings.Contains(respB.ReplyMarkdown, "None running right now") {
+		t.Errorf("phase B reply should say none running right now:\n%s", respB.ReplyMarkdown)
+	}
+	if !strings.Contains(respB.ReplyMarkdown, "awaiting_review") {
+		t.Errorf("phase B reply should report awaiting_review status:\n%s", respB.ReplyMarkdown)
+	}
+	if strings.Contains(respB.ReplyMarkdown, "Duplicate running task detected") {
+		t.Errorf("phase B reply must not claim ended episodes are running duplicates:\n%s", respB.ReplyMarkdown)
 	}
 }

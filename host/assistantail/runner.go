@@ -143,3 +143,219 @@ func EvaluateProposals(ctx context.Context, ailangBin string, env Envelope) (Res
 	}
 	return res, nil
 }
+
+// EpisodeStateInput holds the typed World record signals for classifying one
+// episode's lifecycle status in assistantail/policy.ail.
+type EpisodeStateInput struct {
+	ID               string `json:"id"`
+	HasFinish        bool   `json:"has_finish"`
+	FinishOutcome    string `json:"finish_outcome,omitempty"`
+	FinishFailed     bool   `json:"finish_failed,omitempty"`
+	InFlight         bool   `json:"in_flight"`
+	LaunchInProgress bool   `json:"launch_in_progress"`
+	RecentActivity   bool   `json:"recent_activity"`
+	SessionUnexpired bool   `json:"session_unexpired"`
+	HasLaunchEnded   bool   `json:"has_launch_ended"`
+	ExitUnproven     bool   `json:"exit_unproven"`
+	LaunchExitZero   bool   `json:"launch_exit_zero"`
+	LaunchReasonExit bool   `json:"launch_reason_exit"`
+}
+
+// EpisodeStatusResult is one classified episode returned by evaluateEpisodes.
+type EpisodeStatusResult struct {
+	ID      string `json:"id"`
+	Status  string `json:"status"`
+	Running bool   `json:"running"`
+}
+
+type evaluateEpisodesEnvelope struct {
+	Episodes []EpisodeStateInput `json:"episodes"`
+}
+
+type evaluateEpisodesResponse struct {
+	OK       bool                  `json:"ok"`
+	Error    string                `json:"error,omitempty"`
+	Episodes []EpisodeStatusResult `json:"episodes"`
+}
+
+// DuplicateCandidate is one existing episode summary passed into
+// evaluateDuplicateLaunch in assistantail/policy.ail.
+type DuplicateCandidate struct {
+	ID         string `json:"id"`
+	Preset     string `json:"preset"`
+	TaskSHA256 string `json:"task_sha256"`
+	Status     string `json:"status"`
+}
+
+// DuplicateLaunchInput is the JSON envelope passed to evaluateDuplicateLaunch.
+type DuplicateLaunchInput struct {
+	Preset           string               `json:"preset"`
+	TaskSHA256       string               `json:"task_sha256"`
+	AltTaskSHA256    string               `json:"alt_task_sha256,omitempty"`
+	ConfirmDuplicate bool                 `json:"confirm_duplicate"`
+	Episodes         []DuplicateCandidate `json:"episodes"`
+}
+
+// DuplicateLaunchResult is the decision returned by evaluateDuplicateLaunch.
+type DuplicateLaunchResult struct {
+	OK             bool   `json:"ok"`
+	Error          string `json:"error,omitempty"`
+	Allowed        bool   `json:"allowed"`
+	Duplicate      bool   `json:"duplicate"`
+	RunningEpisode string `json:"running_episode"`
+}
+
+// CLICommandAllowed mirrors assistantail/policy.cliCommandAllowed (bound by policy_drift_test.go).
+func CLICommandAllowed(cmd string) bool {
+	switch cmd {
+	case "service_status", "episode_list", "allowance_list", "schedule_list", "app_list", "doctor", "episode_report", "why":
+		return true
+	default:
+		return false
+	}
+}
+
+// FinishOutcomeFailed mirrors assistantail/policy.finishOutcomeFailed (bound by policy_drift_test.go).
+func FinishOutcomeFailed(outcome string) bool {
+	switch outcome {
+	case "push-failed", "pr-failed", "ambiguous", "failed", "error":
+		return true
+	default:
+		return false
+	}
+}
+
+// ClassifyEpisodeStatus mirrors assistantail/policy.classifyEpisodeStatus (bound by policy_drift_test.go).
+func ClassifyEpisodeStatus(
+	hasFinish, finishFailed, inFlight, launchInProgress, recentActivity,
+	sessionUnexpired, hasLaunchEnded, exitUnproven, launchExitZero, launchReasonExit bool,
+) string {
+	if hasFinish {
+		if finishFailed {
+			return "failed"
+		}
+		return "finished"
+	}
+	if inFlight {
+		return "running"
+	}
+	if launchInProgress {
+		if sessionUnexpired || recentActivity {
+			return "running"
+		}
+		return "unknown"
+	}
+	if hasLaunchEnded {
+		if exitUnproven {
+			return "unknown"
+		}
+		if launchReasonExit && launchExitZero {
+			return "awaiting_review"
+		}
+		return "failed"
+	}
+	if recentActivity && sessionUnexpired {
+		return "running"
+	}
+	return "unknown"
+}
+
+// EpisodeIsRunning mirrors assistantail/policy.episodeIsRunning (bound by policy_drift_test.go).
+func EpisodeIsRunning(status string) bool {
+	return status == "running"
+}
+
+// EpisodeMatchesDuplicate mirrors assistantail/policy.episodeMatchesDuplicate (bound by policy_drift_test.go).
+func EpisodeMatchesDuplicate(reqPreset, reqTaskDigest, epPreset, epTaskDigest, epStatus string) bool {
+	return reqPreset != "" && reqTaskDigest != "" && reqPreset == epPreset && reqTaskDigest == epTaskDigest && epStatus == "running"
+}
+
+// DuplicateLaunchAllowed mirrors assistantail/policy.duplicateLaunchAllowed (bound by policy_drift_test.go).
+func DuplicateLaunchAllowed(hasRunningDuplicate, confirmDuplicate bool) bool {
+	return !hasRunningDuplicate || confirmDuplicate
+}
+
+// EvaluateEpisodeStatuses classifies a batch of episodes via live AILANG
+// assistantail/policy.ail when ailangBin is available, falling back to the
+// drift-bound pure mirror when no pinned binary is configured.
+func EvaluateEpisodeStatuses(ctx context.Context, ailangBin string, inputs []EpisodeStateInput) ([]EpisodeStatusResult, error) {
+	if len(inputs) == 0 {
+		return nil, nil
+	}
+	bin := strings.TrimSpace(ailangBin)
+	if bin != "" {
+		rawEnv, err := json.Marshal(evaluateEpisodesEnvelope{Episodes: inputs})
+		if err != nil {
+			return nil, fmt.Errorf("assistantail: marshal episodes: %w", err)
+		}
+		callCtx, cancel := context.WithTimeout(ctx, evalTimeout)
+		defer cancel()
+		var res evaluateEpisodesResponse
+		if err := getPolicyWorker(bin).CallJSONString(callCtx, "evaluateEpisodes", map[string]any{
+			"raw": string(rawEnv),
+		}, &res); err == nil && res.OK && len(res.Episodes) == len(inputs) {
+			return res.Episodes, nil
+		}
+	}
+	out := make([]EpisodeStatusResult, len(inputs))
+	for i, in := range inputs {
+		finishFailed := in.FinishFailed || FinishOutcomeFailed(in.FinishOutcome)
+		st := ClassifyEpisodeStatus(
+			in.HasFinish,
+			finishFailed,
+			in.InFlight,
+			in.LaunchInProgress,
+			in.RecentActivity,
+			in.SessionUnexpired,
+			in.HasLaunchEnded,
+			in.ExitUnproven,
+			in.LaunchExitZero,
+			in.LaunchReasonExit,
+		)
+		out[i] = EpisodeStatusResult{
+			ID:      in.ID,
+			Status:  st,
+			Running: EpisodeIsRunning(st),
+		}
+	}
+	return out, nil
+}
+
+// EvaluateDuplicateLaunch decides whether a launch request conflicts with a
+// currently running episode on the same preset and task digest, via live
+// AILANG assistantail/policy.ail when ailangBin is available, falling back to
+// the drift-bound pure mirror otherwise.
+func EvaluateDuplicateLaunch(ctx context.Context, ailangBin string, input DuplicateLaunchInput) (DuplicateLaunchResult, error) {
+	bin := strings.TrimSpace(ailangBin)
+	if bin != "" {
+		rawEnv, err := json.Marshal(input)
+		if err != nil {
+			return DuplicateLaunchResult{}, fmt.Errorf("assistantail: marshal duplicate launch: %w", err)
+		}
+		callCtx, cancel := context.WithTimeout(ctx, evalTimeout)
+		defer cancel()
+		var res DuplicateLaunchResult
+		if err := getPolicyWorker(bin).CallJSONString(callCtx, "evaluateDuplicateLaunch", map[string]any{
+			"raw": string(rawEnv),
+		}, &res); err == nil && res.OK {
+			return res, nil
+		}
+	}
+	hasDup := false
+	runningID := ""
+	for _, ep := range input.Episodes {
+		matchesPrimary := EpisodeMatchesDuplicate(input.Preset, input.TaskSHA256, ep.Preset, ep.TaskSHA256, ep.Status)
+		matchesAlt := input.AltTaskSHA256 != "" && EpisodeMatchesDuplicate(input.Preset, input.AltTaskSHA256, ep.Preset, ep.TaskSHA256, ep.Status)
+		if matchesPrimary || matchesAlt {
+			hasDup = true
+			runningID = ep.ID
+			break
+		}
+	}
+	return DuplicateLaunchResult{
+		OK:             true,
+		Allowed:        DuplicateLaunchAllowed(hasDup, input.ConfirmDuplicate),
+		Duplicate:      hasDup,
+		RunningEpisode: runningID,
+	}, nil
+}

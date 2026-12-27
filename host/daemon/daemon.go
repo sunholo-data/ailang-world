@@ -465,6 +465,9 @@ type Daemon struct {
 	assistantPolicyRunner     func(ctx context.Context, env assistantail.Envelope) (assistantail.Result, error)
 	earlyEnd                earlyEndState
 	episodeLauncher         func(episodeLaunchExec) error
+	episodeLaunchMu         sync.Mutex
+	pendingEpisodeLaunches  map[string]pendingEpisodeLaunch
+	pendingEpisodeLaunchSeq uint64
 	claudeTokenLookup       func() (string, string)
 	freeMemoryMB            func(context.Context) (int64, error)
 	schedulerDeliveryRunner func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)

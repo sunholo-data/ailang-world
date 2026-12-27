@@ -46,32 +46,177 @@ export func cliCommandAllowed(cmd: string) -> bool ! {}
 ensures {
   result == (
     cmd == "service_status"
-    || cmd == "session_list"
+    || cmd == "episode_list"
     || cmd == "allowance_list"
+    || cmd == "schedule_list"
     || cmd == "app_list"
+    || cmd == "doctor"
     || cmd == "episode_report"
     || cmd == "why"
   )
 }
 tests [
   ("service_status", true),
-  ("session_list", true),
+  ("episode_list", true),
   ("allowance_list", true),
+  ("schedule_list", true),
   ("app_list", true),
+  ("doctor", true),
   ("episode_report", true),
   ("why", true),
+  ("session_list", false),
   ("service_upgrade", false),
   ("rm", false),
   ("", false)
 ]
 {
   cmd == "service_status"
-    || cmd == "session_list"
+    || cmd == "episode_list"
     || cmd == "allowance_list"
+    || cmd == "schedule_list"
     || cmd == "app_list"
+    || cmd == "doctor"
     || cmd == "episode_report"
     || cmd == "why"
 }
+
+export func finishOutcomeFailed(outcome: string) -> bool ! {}
+ensures {
+  result == (
+    outcome == "push-failed"
+    || outcome == "pr-failed"
+    || outcome == "ambiguous"
+    || outcome == "failed"
+    || outcome == "error"
+  )
+}
+tests [
+  ("push-failed", true),
+  ("pr-failed", true),
+  ("ambiguous", true),
+  ("failed", true),
+  ("error", true),
+  ("done", false),
+  ("pr-open", false),
+  ("", false)
+]
+{
+  outcome == "push-failed"
+    || outcome == "pr-failed"
+    || outcome == "ambiguous"
+    || outcome == "failed"
+    || outcome == "error"
+}
+
+export func classifyEpisodeStatus(
+  hasFinish: bool,
+  finishFailed: bool,
+  inFlight: bool,
+  launchInProgress: bool,
+  recentActivity: bool,
+  sessionUnexpired: bool,
+  hasLaunchEnded: bool,
+  exitUnproven: bool,
+  launchExitZero: bool,
+  launchReasonExit: bool
+) -> string ! {}
+ensures {
+  result == (
+    if hasFinish then (if finishFailed then "failed" else "finished")
+    else if inFlight then "running"
+    else if launchInProgress then (if sessionUnexpired || recentActivity then "running" else "unknown")
+    else if hasLaunchEnded then (
+      if exitUnproven then "unknown"
+      else if launchReasonExit && launchExitZero then "awaiting_review"
+      else "failed"
+    )
+    else if recentActivity && sessionUnexpired then "running"
+    else "unknown"
+  )
+}
+tests [
+  ((true, false, false, false, false, true, true, false, true, true), "finished"),
+  ((true, true, false, false, false, true, true, false, true, true), "failed"),
+  ((false, false, true, false, false, true, false, false, false, false), "running"),
+  ((false, false, false, true, false, true, false, false, false, false), "running"),
+  ((false, false, false, true, false, false, false, false, false, false), "unknown"),
+  ((false, false, false, false, false, true, true, false, true, true), "awaiting_review"),
+  ((false, false, false, false, false, false, true, false, true, true), "awaiting_review"),
+  ((false, false, false, false, true, true, true, false, true, true), "awaiting_review"),
+  ((false, false, false, false, false, true, true, false, false, true), "failed"),
+  ((false, false, false, false, false, true, true, false, true, false), "failed"),
+  ((false, false, false, false, false, true, true, true, true, true), "unknown"),
+  ((false, false, false, false, false, true, false, false, false, false), "unknown"),
+  ((false, false, false, false, true, true, false, false, false, false), "running")
+]
+{
+  if hasFinish then (if finishFailed then "failed" else "finished")
+  else if inFlight then "running"
+  else if launchInProgress then (if sessionUnexpired || recentActivity then "running" else "unknown")
+  else if hasLaunchEnded then (
+    if exitUnproven then "unknown"
+    else if launchReasonExit && launchExitZero then "awaiting_review"
+    else "failed"
+  )
+  else if recentActivity && sessionUnexpired then "running"
+  else "unknown"
+}
+
+export func episodeIsRunning(status: string) -> bool ! {}
+ensures { result == (status == "running") }
+tests [
+  ("running", true),
+  ("awaiting_review", false),
+  ("finished", false),
+  ("failed", false),
+  ("unknown", false),
+  ("", false)
+]
+{ status == "running" }
+
+export func episodeMatchesDuplicate(
+  reqPreset: string,
+  reqTaskDigest: string,
+  epPreset: string,
+  epTaskDigest: string,
+  epStatus: string
+) -> bool ! {}
+ensures {
+  result == (
+    reqPreset != ""
+    && reqTaskDigest != ""
+    && reqPreset == epPreset
+    && reqTaskDigest == epTaskDigest
+    && epStatus == "running"
+  )
+}
+tests [
+  (("ailang-world", "sha256:abc", "ailang-world", "sha256:abc", "running"), true),
+  (("ailang-world", "sha256:abc", "ailang-world", "sha256:abc", "awaiting_review"), false),
+  (("ailang-world", "sha256:abc", "ailang-world", "sha256:abc", "finished"), false),
+  (("ailang-world", "sha256:abc", "ailang-world", "sha256:abc", "failed"), false),
+  (("ailang-world", "sha256:abc", "ailang-world", "sha256:abc", "unknown"), false),
+  (("ailang-world", "sha256:abc", "other-preset", "sha256:abc", "running"), false),
+  (("ailang-world", "sha256:abc", "ailang-world", "sha256:def", "running"), false),
+  (("ailang-world", "", "ailang-world", "", "running"), false)
+]
+{
+  reqPreset != ""
+    && reqTaskDigest != ""
+    && reqPreset == epPreset
+    && reqTaskDigest == epTaskDigest
+    && epStatus == "running"
+}
+
+export func duplicateLaunchAllowed(hasRunningDuplicate: bool, confirmDuplicate: bool) -> bool ! {}
+ensures { result == (!(hasRunningDuplicate) || confirmDuplicate) }
+tests [
+  ((false, false), true),
+  ((false, true), true),
+  ((true, false), false),
+  ((true, true), true)
+]
+{ !(hasRunningDuplicate) || confirmDuplicate }
 
 export func actionTaskBoundsOk(n: int) -> bool ! {}
 ensures { result == (n >= 1 && n <= 3500) }
@@ -567,6 +712,103 @@ export func evaluateEnvelope(raw: string) -> string ! {} {
         kv("record_evolution", jb(recEvo)),
         kv("evolution_app", js(evoApp)),
         kv("rejected", ja(rejected))
+      ]))
+    }
+  }
+}
+
+export func evaluateEpisodes(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(err) => encode(jo([
+      kv("ok", jb(false)),
+      kv("error", js(err)),
+      kv("episodes", ja([]))
+    ])),
+    Ok(env) => {
+      let items = arrOr(env, "episodes");
+      let results = map(
+        \ep. {
+          let id = strOr(ep, "id", "");
+          let hasFinish = boolOr(ep, "has_finish", false);
+          let finishOutcome = strOr(ep, "finish_outcome", "");
+          let finishFailed = boolOr(ep, "finish_failed", false) || finishOutcomeFailed(finishOutcome);
+          let inFlight = boolOr(ep, "in_flight", false);
+          let launchInProgress = boolOr(ep, "launch_in_progress", false);
+          let recentActivity = boolOr(ep, "recent_activity", false);
+          let sessionUnexpired = boolOr(ep, "session_unexpired", false);
+          let hasLaunchEnded = boolOr(ep, "has_launch_ended", false);
+          let exitUnproven = boolOr(ep, "exit_unproven", false);
+          let launchExitZero = boolOr(ep, "launch_exit_zero", false);
+          let launchReasonExit = boolOr(ep, "launch_reason_exit", false);
+          let st = classifyEpisodeStatus(
+            hasFinish,
+            finishFailed,
+            inFlight,
+            launchInProgress,
+            recentActivity,
+            sessionUnexpired,
+            hasLaunchEnded,
+            exitUnproven,
+            launchExitZero,
+            launchReasonExit
+          );
+          jo([
+            kv("id", js(id)),
+            kv("status", js(st)),
+            kv("running", jb(episodeIsRunning(st)))
+          ])
+        },
+        items
+      );
+      encode(jo([
+        kv("ok", jb(true)),
+        kv("episodes", ja(results))
+      ]))
+    }
+  }
+}
+
+export func evaluateDuplicateLaunch(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(err) => encode(jo([
+      kv("ok", jb(false)),
+      kv("error", js(err)),
+      kv("allowed", jb(false)),
+      kv("duplicate", jb(false)),
+      kv("running_episode", js(""))
+    ])),
+    Ok(env) => {
+      let reqPreset = strOr(env, "preset", "");
+      let reqDigest = strOr(env, "task_sha256", "");
+      let altDigest = strOr(env, "alt_task_sha256", "");
+      let confirmDup = boolOr(env, "confirm_duplicate", false);
+      let episodes = arrOr(env, "episodes");
+      let matchState = foldl(
+        \acc ep. match acc {
+          (true, foundId) => (true, foundId),
+          (false, _) => {
+            let epPreset = strOr(ep, "preset", "");
+            let epDigest = strOr(ep, "task_sha256", "");
+            let epStatus = strOr(ep, "status", "");
+            let matchesPrimary = episodeMatchesDuplicate(reqPreset, reqDigest, epPreset, epDigest, epStatus);
+            let matchesAlt = altDigest != "" && episodeMatchesDuplicate(reqPreset, altDigest, epPreset, epDigest, epStatus);
+            if matchesPrimary || matchesAlt then
+              (true, strOr(ep, "id", ""))
+            else
+              (false, "")
+          }
+        },
+        (false, ""),
+        episodes
+      );
+      let hasDup = match matchState { (b, _) => b };
+      let runningId = match matchState { (_, id) => id };
+      let allowed = duplicateLaunchAllowed(hasDup, confirmDup);
+      encode(jo([
+        kv("ok", jb(true)),
+        kv("allowed", jb(allowed)),
+        kv("duplicate", jb(hasDup)),
+        kv("running_episode", js(runningId))
       ]))
     }
   }

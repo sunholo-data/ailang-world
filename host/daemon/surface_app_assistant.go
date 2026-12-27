@@ -44,8 +44,10 @@ const (
 	maxAssistantTurnRunes          = 4000
 	maxAssistantCLICommandsPerRun  = 3
 	maxAssistantCLIOutputBytes     = 16 * 1024 // 16 KiB bounded output
+	maxAssistantEpisodes           = 25
 	assistantCLITimeout            = 10 * time.Second
 	assistantLLMTimeout            = 60 * time.Second
+	assistantPromptCLICommands     = "service_status|episode_list|allowance_list|schedule_list|app_list|doctor|episode_report|why"
 )
 
 var (
@@ -186,12 +188,28 @@ type AssistantHealthSummary struct {
 	InstalledPresets int `json:"installed_presets"`
 }
 
+// AssistantEpisodeSummary is a bounded, secret-free summary of one recent episode
+// exposed in the assistant snapshot and the read-only episode_list inspect tool.
+type AssistantEpisodeSummary struct {
+	ID         string `json:"id"`
+	Preset     string `json:"preset,omitempty"`
+	App        string `json:"app,omitempty"`
+	Agent      string `json:"agent,omitempty"`
+	TaskTitle  string `json:"task_title,omitempty"`
+	TaskSHA256 string `json:"task_sha256,omitempty"`
+	StartedAt  string `json:"started_at,omitempty"`
+	EndedAt    string `json:"ended_at,omitempty"`
+	ExitCode   *int   `json:"exit_code,omitempty"`
+	Status     string `json:"status"` // "running" | "awaiting_review" | "finished" | "failed" | "unknown"
+}
+
 type assistantDaemonSnapshot struct {
-	Status              string   `json:"status"`
-	ActiveSessions      int      `json:"active_sessions"`
-	ActiveEpisodes      []string `json:"active_episodes"`
-	ExecProfilesLoaded  int      `json:"exec_profiles_loaded"`
-	ExecProfileProjects []string `json:"exec_profile_projects"`
+	Status              string                    `json:"status"`
+	ActiveSessions      int                       `json:"active_sessions"`
+	ActiveEpisodes      []string                  `json:"active_episodes"`
+	Episodes            []AssistantEpisodeSummary `json:"episodes"`
+	ExecProfilesLoaded  int                       `json:"exec_profiles_loaded"`
+	ExecProfileProjects []string                  `json:"exec_profile_projects"`
 }
 
 type assistantRepoIssue struct {
@@ -430,6 +448,11 @@ func buildAssistantCLIArgs(command, arg string) (args []string, display string, 
 			return nil, "", errors.New("service_status does not accept an argument")
 		}
 		return []string{"service", "status"}, "ailang-worldd service status", nil
+	case "episode_list":
+		if cleanArg != "" {
+			return nil, "", errors.New("episode_list does not accept an argument")
+		}
+		return []string{"episode", "list"}, "world episode list (read-only)", nil
 	case "allowance_list":
 		if cleanArg != "" {
 			return nil, "", errors.New("allowance_list does not accept an argument")
@@ -474,6 +497,21 @@ func isLikelyWhyRef(ref string) bool {
 	return strings.ContainsAny(ref, "0123456789:-/_.")
 }
 
+func isEpisodeStatusInquiry(lower string) bool {
+	return promptMatchesAny(lower,
+		"episode list", "list episodes", "recent episodes", "active episodes", "running episodes",
+		"already running", "still running", "is this running", "is it running", "is that running",
+		"what is running", "what's running", "whats running", "anything running", "currently running",
+		"episodes running", "are any episodes", "what are the episodes", "what episodes are",
+		"episode status", "check episodes", "check running",
+		"did that finish", "did it finish", "did this finish", "did they finish",
+		"has that finished", "has it finished", "has this finished", "have they finished",
+		"did the episode", "are they done", "are they finished", "is it done", "is that done", "is this done",
+		"will this duplicate", "would this duplicate", "worried it will duplicate", "worried about duplicate",
+		"duplicate launch", "duplicate episode", "launch a duplicate", "cause a duplicate", "create a duplicate",
+	)
+}
+
 func detectAssistantCLIIntents(prompt string) []AssistantCLICommand {
 	trimmed := strings.TrimSpace(prompt)
 	lower := strings.ToLower(trimmed)
@@ -500,6 +538,9 @@ func detectAssistantCLIIntents(prompt string) []AssistantCLICommand {
 	if promptMatchesAny(lower, "service status", "ailang-worldd service status") {
 		add("service_status", "")
 	}
+	if isEpisodeStatusInquiry(lower) {
+		add("episode_list", "")
+	}
 	if promptMatchesAny(lower, "allowance list", "list allowances", "ailang-worldd allowance list") {
 		add("allowance_list", "")
 	}
@@ -519,6 +560,31 @@ func detectAssistantCLIIntents(prompt string) []AssistantCLICommand {
 		}
 	}
 	return out
+}
+
+func detectAssistantCLIIntentsWithContext(prompt string, snap AssistantSnapshot, viewCtx *assistantViewContext) []AssistantCLICommand {
+	base := detectAssistantCLIIntents(prompt)
+	lower := strings.ToLower(strings.TrimSpace(prompt))
+	if !isEpisodeStatusInquiry(lower) {
+		return base
+	}
+	var extra []AssistantCLICommand
+	addEpReport := func(ep string) {
+		ep = strings.ToLower(strings.TrimSpace(ep))
+		if ep == "" || !assistantEpisodePattern.MatchString(ep) {
+			return
+		}
+		extra = append(extra, AssistantCLICommand{Command: "episode_report", Arg: ep})
+	}
+	if viewCtx != nil && strings.TrimSpace(viewCtx.ActiveEpisode) != "" {
+		addEpReport(viewCtx.ActiveEpisode)
+	}
+	for _, ep := range snap.Daemon.Episodes {
+		if ep.ID != "" && strings.Contains(lower, strings.ToLower(ep.ID)) {
+			addEpReport(ep.ID)
+		}
+	}
+	return mergeAssistantCLICommands(base, extra)
 }
 
 func mergeAssistantCLICommands(explicit, detected []AssistantCLICommand) []AssistantCLICommand {
@@ -584,6 +650,21 @@ func (d *Daemon) runAssistantCLI(ctx context.Context, command, arg string) Assis
 		}
 	}
 
+	if cmdName == "episode_list" {
+		episodes, runningIDs, activeSessions := d.collectAssistantEpisodes(ctx)
+		out := formatAssistantEpisodeListOutput(episodes, len(runningIDs), activeSessions)
+		bounded, truncated := boundAssistantCLIOutput(out, maxAssistantCLIOutputBytes)
+		return AssistantCLIResult{
+			Command:    cmdName,
+			Arg:        cleanArg,
+			Display:    display,
+			OK:         true,
+			Output:     bounded,
+			Truncated:  truncated,
+			DurationMS: time.Since(started).Milliseconds(),
+		}
+	}
+
 	if d.assistantCLIRunner != nil {
 		cliCtx, cancel := context.WithTimeout(ctx, assistantCLITimeout)
 		out, runErr := d.assistantCLIRunner(cliCtx, args)
@@ -602,6 +683,44 @@ func (d *Daemon) runAssistantCLI(ctx context.Context, command, arg string) Assis
 			res.Error = assistantTruncateRunes(runErr.Error(), 240)
 		}
 		return res
+	}
+
+	if cmdName == "episode_report" && d.store != nil {
+		cliCtx, cancel := context.WithTimeout(ctx, assistantCLITimeout)
+		rep, found, repErr := d.episodeReport(cliCtx, cleanArg)
+		cancel()
+		if repErr != nil {
+			return AssistantCLIResult{
+				Command:    cmdName,
+				Arg:        cleanArg,
+				Display:    display,
+				OK:         false,
+				Error:      assistantTruncateRunes(repErr.Error(), 240),
+				DurationMS: time.Since(started).Milliseconds(),
+			}
+		}
+		if !found {
+			return AssistantCLIResult{
+				Command:    cmdName,
+				Arg:        cleanArg,
+				Display:    display,
+				OK:         false,
+				Error:      fmt.Sprintf("episode %q not found", cleanArg),
+				DurationMS: time.Since(started).Milliseconds(),
+			}
+		}
+		var buf bytes.Buffer
+		WriteEpisodeReportText(&buf, rep)
+		bounded, truncated := boundAssistantCLIOutput(strings.TrimSpace(buf.String()), maxAssistantCLIOutputBytes)
+		return AssistantCLIResult{
+			Command:    cmdName,
+			Arg:        cleanArg,
+			Display:    display,
+			OK:         true,
+			Output:     bounded,
+			Truncated:  truncated,
+			DurationMS: time.Since(started).Milliseconds(),
+		}
 	}
 
 	bin, err := os.Executable()
@@ -1022,6 +1141,327 @@ func assistantTruncateRunes(s string, maxRunes int) string {
 	return b.String()
 }
 
+func normalizeTaskDigest(raw string) string {
+	clean := strings.ToLower(strings.TrimSpace(raw))
+	if clean == "" {
+		return ""
+	}
+	if strings.HasPrefix(clean, "sha256:") {
+		return clean
+	}
+	if len(clean) == 64 {
+		isHex := true
+		for _, r := range clean {
+			if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+				isHex = false
+				break
+			}
+		}
+		if isHex {
+			return "sha256:" + clean
+		}
+	}
+	return clean
+}
+
+func surfaceTaskDigests(trimmedTask string) (fileDigest, rawDigest string) {
+	if trimmedTask == "" {
+		return "", ""
+	}
+	fileSum := sha256.Sum256([]byte(trimmedTask + "\n"))
+	rawSum := sha256.Sum256([]byte(trimmedTask))
+	return "sha256:" + hex.EncodeToString(fileSum[:]), "sha256:" + hex.EncodeToString(rawSum[:])
+}
+
+func (d *Daemon) collectAssistantEpisodes(ctx context.Context) (episodes []AssistantEpisodeSummary, runningIDs []string, activeSessions int) {
+	nowUnix := d.approveNow()
+	nowTime := time.Unix(nowUnix, 0).UTC()
+
+	type epCandidate struct {
+		id               string
+		start            *store.EpisodeStart
+		sessionUnexpired bool
+		sessionCreatedAt int64
+	}
+
+	candidates := map[string]*epCandidate{}
+	ensureCandidate := func(id string) *epCandidate {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return nil
+		}
+		if c, ok := candidates[id]; ok {
+			return c
+		}
+		c := &epCandidate{id: id}
+		candidates[id] = c
+		return c
+	}
+
+	readCtx, cancel := context.WithTimeout(ctx, readDeadline)
+	defer cancel()
+
+	if d.credentialsPath != "" {
+		ro, err := store.OpenCredentialsReadOnly(d.credentialsPath)
+		if err == nil {
+			if starts, err := ro.ListRecentEpisodeStarts(readCtx, maxAssistantEpisodes); err == nil {
+				for i := range starts {
+					st := starts[i]
+					if c := ensureCandidate(st.Episode); c != nil {
+						cp := st
+						c.start = &cp
+					}
+				}
+			}
+			if rows, err := ro.ListSessions(readCtx, "", store.MaxListSessions); err == nil {
+				for _, row := range rows {
+					if row.ExpiresAt > nowUnix {
+						activeSessions++
+					}
+					if row.EpisodeID == "" {
+						continue
+					}
+					c := ensureCandidate(row.EpisodeID)
+					if c == nil {
+						continue
+					}
+					if row.ExpiresAt > nowUnix {
+						c.sessionUnexpired = true
+					}
+					if row.CreatedAt > 0 && (c.sessionCreatedAt == 0 || row.CreatedAt < c.sessionCreatedAt) {
+						c.sessionCreatedAt = row.CreatedAt
+					}
+				}
+			}
+			_ = ro.Close()
+		}
+	}
+
+	inFlight, lastActivity, recentCommits := d.activity.episodeActivity(nowTime)
+	for ep := range inFlight {
+		ensureCandidate(ep)
+	}
+	for ep := range lastActivity {
+		ensureCandidate(ep)
+	}
+	for ep := range recentCommits {
+		ensureCandidate(ep)
+	}
+
+	if len(candidates) == 0 {
+		return []AssistantEpisodeSummary{}, []string{}, activeSessions
+	}
+
+	ordered := make([]*epCandidate, 0, len(candidates))
+	for _, c := range candidates {
+		ordered = append(ordered, c)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		si := ""
+		if ordered[i].start != nil {
+			si = ordered[i].start.StartedAt
+		} else if ordered[i].sessionCreatedAt > 0 {
+			si = time.Unix(ordered[i].sessionCreatedAt, 0).UTC().Format(time.RFC3339)
+		}
+		sj := ""
+		if ordered[j].start != nil {
+			sj = ordered[j].start.StartedAt
+		} else if ordered[j].sessionCreatedAt > 0 {
+			sj = time.Unix(ordered[j].sessionCreatedAt, 0).UTC().Format(time.RFC3339)
+		}
+		if si != sj {
+			return si > sj
+		}
+		return ordered[i].id > ordered[j].id
+	})
+	// Cap before hitting d.store for finish lookups so reads remain strictly bounded.
+	if len(ordered) > maxAssistantEpisodes*2 {
+		ordered = ordered[:maxAssistantEpisodes*2]
+	}
+
+	finishes := make([]*EpisodeFinish, len(ordered))
+	stateInputs := make([]assistantail.EpisodeStateInput, len(ordered))
+	for i, c := range ordered {
+		var fin *EpisodeFinish
+		if d.store != nil {
+			if f, err := d.readEpisodeFinish(readCtx, c.id); err == nil {
+				fin = f
+			}
+		}
+		finishes[i] = fin
+
+		_, hasRecentAct := lastActivity[c.id]
+		_, hasRecentCommit := recentCommits[c.id]
+		recentAct := hasRecentAct || hasRecentCommit
+
+		launchInProgress := false
+		hasLaunchEnded := false
+		exitUnproven := false
+		launchExitZero := false
+		launchReasonExit := false
+		if c.start != nil {
+			if c.start.LaunchesStarted > len(c.start.Launches) {
+				launchInProgress = true
+			}
+			if len(c.start.Launches) > 0 {
+				last := c.start.Launches[len(c.start.Launches)-1]
+				if strings.TrimSpace(last.EndedAt) != "" {
+					hasLaunchEnded = true
+					exitUnproven = last.ExitUnproven
+					launchExitZero = last.Exit == 0
+					launchReasonExit = last.FinishReason == "exit"
+				}
+			}
+		}
+		finishOutcome := ""
+		if fin != nil {
+			finishOutcome = strings.TrimSpace(fin.Outcome)
+		}
+		stateInputs[i] = assistantail.EpisodeStateInput{
+			ID:               c.id,
+			HasFinish:        fin != nil,
+			FinishOutcome:    finishOutcome,
+			InFlight:         inFlight[c.id],
+			LaunchInProgress: launchInProgress,
+			RecentActivity:   recentAct,
+			SessionUnexpired: c.sessionUnexpired,
+			HasLaunchEnded:   hasLaunchEnded,
+			ExitUnproven:     exitUnproven,
+			LaunchExitZero:   launchExitZero,
+			LaunchReasonExit: launchReasonExit,
+		}
+	}
+
+	statuses, _ := assistantail.EvaluateEpisodeStatuses(ctx, d.resolveAssistantAilangBin(), stateInputs)
+	statusByID := make(map[string]string, len(statuses))
+	for _, s := range statuses {
+		statusByID[s.ID] = s.Status
+	}
+
+	episodes = make([]AssistantEpisodeSummary, 0, len(ordered))
+	for i, c := range ordered {
+		st := statusByID[c.id]
+		if st == "" {
+			st = "unknown"
+		}
+		sum := AssistantEpisodeSummary{
+			ID:     c.id,
+			Status: st,
+		}
+		if c.start != nil {
+			sum.Preset = strings.TrimSpace(c.start.Preset.Name)
+			if app := episodeStartApp(c.start); app != nil {
+				sum.App = strings.TrimSpace(app.Name)
+			}
+			sum.Agent = strings.TrimSpace(c.start.Agent)
+			sum.StartedAt = strings.TrimSpace(c.start.StartedAt)
+			if c.start.Task != nil {
+				sum.TaskTitle = assistantTruncateRunes(strings.TrimSpace(c.start.Task.Title), 140)
+				sum.TaskSHA256 = normalizeTaskDigest(c.start.Task.SHA256)
+			}
+			launchInProgress := c.start.LaunchesStarted > len(c.start.Launches)
+			if len(c.start.Launches) > 0 {
+				if sum.StartedAt == "" {
+					sum.StartedAt = strings.TrimSpace(c.start.Launches[0].StartedAt)
+				}
+				last := c.start.Launches[len(c.start.Launches)-1]
+				if !launchInProgress && strings.TrimSpace(last.EndedAt) != "" {
+					sum.EndedAt = strings.TrimSpace(last.EndedAt)
+					code := last.Exit
+					sum.ExitCode = &code
+				}
+			}
+		}
+		if sum.StartedAt == "" && c.sessionCreatedAt > 0 {
+			sum.StartedAt = time.Unix(c.sessionCreatedAt, 0).UTC().Format(time.RFC3339)
+		}
+		if sum.EndedAt == "" && finishes[i] != nil && strings.TrimSpace(finishes[i].FinishedAt) != "" {
+			sum.EndedAt = strings.TrimSpace(finishes[i].FinishedAt)
+		}
+		episodes = append(episodes, sum)
+	}
+
+	sort.Slice(episodes, func(i, j int) bool {
+		ri := episodes[i].Status == "running"
+		rj := episodes[j].Status == "running"
+		if ri != rj {
+			return ri
+		}
+		if episodes[i].StartedAt != episodes[j].StartedAt {
+			return episodes[i].StartedAt > episodes[j].StartedAt
+		}
+		return episodes[i].ID > episodes[j].ID
+	})
+	if len(episodes) > maxAssistantEpisodes {
+		episodes = episodes[:maxAssistantEpisodes]
+	}
+
+	runningIDs = []string{}
+	for _, ep := range episodes {
+		if ep.Status == "running" {
+			runningIDs = append(runningIDs, ep.ID)
+		}
+	}
+	sort.Strings(runningIDs)
+	return episodes, runningIDs, activeSessions
+}
+
+func formatAssistantEpisodeListOutput(episodes []AssistantEpisodeSummary, runningCount, activeSessions int) string {
+	if len(episodes) == 0 {
+		return fmt.Sprintf("No recent episodes recorded (0 running, %d unexpired session(s)).", activeSessions)
+	}
+	var b strings.Builder
+	b.WriteString(fmt.Sprintf("Recent episodes (%d shown, %d running, %d unexpired session(s)):\n", len(episodes), runningCount, activeSessions))
+	for _, ep := range episodes {
+		b.WriteString(fmt.Sprintf("- %s | status=%s", ep.ID, ep.Status))
+		if ep.Preset != "" {
+			b.WriteString(" | preset=" + ep.Preset)
+		}
+		if ep.App != "" {
+			b.WriteString(" | app=" + ep.App)
+		}
+		if ep.Agent != "" {
+			b.WriteString(" | agent=" + ep.Agent)
+		}
+		if ep.TaskTitle != "" {
+			b.WriteString(" | task=" + fmt.Sprintf("%q", ep.TaskTitle))
+		}
+		if ep.TaskSHA256 != "" {
+			b.WriteString(" | task_sha256=" + ep.TaskSHA256)
+		}
+		if ep.StartedAt != "" {
+			b.WriteString(" | started_at=" + ep.StartedAt)
+		}
+		if ep.EndedAt != "" {
+			b.WriteString(" | ended_at=" + ep.EndedAt)
+		}
+		if ep.ExitCode != nil {
+			b.WriteString(fmt.Sprintf(" | exit_code=%d", *ep.ExitCode))
+		}
+		b.WriteString("\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func duplicateRunningEpisodeGroups(episodes []AssistantEpisodeSummary) map[string][]string {
+	groups := map[string][]string{}
+	for _, ep := range episodes {
+		if ep.Status != "running" || ep.Preset == "" || ep.TaskSHA256 == "" {
+			continue
+		}
+		key := ep.Preset + "|" + ep.TaskSHA256
+		groups[key] = append(groups[key], ep.ID)
+	}
+	dups := map[string][]string{}
+	for key, ids := range groups {
+		if len(ids) > 1 {
+			sort.Strings(ids)
+			dups[key] = ids
+		}
+	}
+	return dups
+}
+
 func (d *Daemon) collectAssistantSnapshot(ctx context.Context) AssistantSnapshot {
 	nowUnix := d.approveNow()
 	nowTime := time.Unix(nowUnix, 0).UTC()
@@ -1031,6 +1471,7 @@ func (d *Daemon) collectAssistantSnapshot(ctx context.Context) AssistantSnapshot
 		Daemon: assistantDaemonSnapshot{
 			Status:              "running",
 			ActiveEpisodes:      []string{},
+			Episodes:            []AssistantEpisodeSummary{},
 			ExecProfileProjects: []string{},
 		},
 		Repos: assistantReposSnapshot{
@@ -1062,28 +1503,13 @@ func (d *Daemon) collectAssistantSnapshot(ctx context.Context) AssistantSnapshot
 	sort.Strings(snap.Daemon.ExecProfileProjects)
 	snap.Daemon.ExecProfilesLoaded = len(snap.Daemon.ExecProfileProjects)
 
-	// 2. Active sessions & standing allowances from credentials.db (read-only)
+	// 2. Recent episodes (classified via AILANG policy), active sessions & standing allowances (read-only)
+	snap.Daemon.Episodes, snap.Daemon.ActiveEpisodes, snap.Daemon.ActiveSessions = d.collectAssistantEpisodes(ctx)
 	coveredPresets := map[string]bool{}
 	if d.credentialsPath != "" {
 		readCtx, cancel := context.WithTimeout(ctx, readDeadline)
 		ro, err := store.OpenCredentialsReadOnly(d.credentialsPath)
 		if err == nil {
-			if rows, err := ro.ListSessions(readCtx, "", store.MaxListSessions); err == nil {
-				epSeen := map[string]struct{}{}
-				for _, row := range rows {
-					if row.ExpiresAt > nowUnix {
-						snap.Daemon.ActiveSessions++
-						if row.EpisodeID != "" {
-							epSeen[row.EpisodeID] = struct{}{}
-						}
-					}
-				}
-				for ep := range epSeen {
-					snap.Daemon.ActiveEpisodes = append(snap.Daemon.ActiveEpisodes, ep)
-				}
-				sort.Strings(snap.Daemon.ActiveEpisodes)
-			}
-
 			if alRows, err := ro.ListAllowances(readCtx, false); err == nil {
 				presetsDirOK := surfaceDirExists(d.presetsDir)
 				profilesDirOK := surfaceDirExists(d.execProfilesDir)
@@ -1454,8 +1880,9 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 		})
 	}
 
-	// 5. Episode launch intent for installed presets
-	wantsLaunch := promptMatchesAny(lower, "session", "episode", "launch", "start", "fix", "work on")
+	// 5. Episode launch intent for installed presets (never emit for read-only status/duplicate checks)
+	epStatusInquiry := isEpisodeStatusInquiry(lower)
+	wantsLaunch := !epStatusInquiry && promptMatchesAny(lower, "session", "episode", "launch", "start", "fix", "work on")
 	if wantsLaunch && len(snap.Presets) > 0 {
 		for _, p := range snap.Presets {
 			nameLower := strings.ToLower(p.Name)
@@ -1609,16 +2036,17 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 	var md strings.Builder
 	var a2uiCards []AssistantA2UICard
 	wantsFullStatus := promptMatchesAny(lower, "status", "health", "summary", "summarize", "overview", "warning", "attention")
+	wantsEpisodes := wantsFullStatus || epStatusInquiry || promptMatchesAny(lower, "episode", "running", "duplicate")
 	wantsView := promptMatchesAny(lower, "looking at", "this page", "this screen", "current view", "what am i", "screenshot", "capture", "screen")
 	wantsSchedules := wantsFullStatus || promptMatchesAny(lower, "schedule", "paused", "cron", "catch up", "catch-up", "trigger", "nightly", "harm", "autonomy", "promote", "demote")
 	wantsAllowances := wantsFullStatus || promptMatchesAny(lower, "allowance", "stale", "passkey", "grant", "renew")
-	wantsPresets := promptMatchesAny(lower, "preset", "launch", "episode", "session", "start", "fix")
+	wantsPresets := !epStatusInquiry && promptMatchesAny(lower, "preset", "launch", "episode", "session", "start", "fix")
 	wantsRepos := wantsFullStatus || promptMatchesAny(lower, "repo", "refused", "follow", "git")
 	wantsUINotes := wantsFullStatus || promptMatchesAny(lower, "ui note", "notes", "feedback")
 	wantsErrors := wantsFullStatus || promptMatchesAny(lower, "error", "fail", "telemetry", "bug", "broken", "issue")
 	wantsRuns := wantsFullStatus || promptMatchesAny(lower, "workbench", "docparse", "agentq", "run", "recent", "app")
 
-	isExplicitQuery := wantsFullStatus || wantsView || wantsSchedules || wantsAllowances || wantsPresets || wantsRepos || wantsUINotes || wantsErrors || wantsRuns || wantsBuildApp || len(cliResults) > 0
+	isExplicitQuery := wantsFullStatus || wantsEpisodes || wantsView || wantsSchedules || wantsAllowances || wantsPresets || wantsRepos || wantsUINotes || wantsErrors || wantsRuns || wantsBuildApp || len(cliResults) > 0
 
 	if !isExplicitQuery {
 		// Conversational prompt in instant/fallback mode: return a short, calm summary
@@ -1723,12 +2151,59 @@ func synthesizeAssistantResponse(prompt string, snap AssistantSnapshot, viewCtx 
 		md.WriteString("- **Attention needed:** " + strings.Join(alerts, ", ") + ".\n")
 	}
 
-	// Active episodes & profiles
+	// Active & recent episodes
 	if len(snap.Daemon.ActiveEpisodes) > 0 {
-		md.WriteString(fmt.Sprintf("- **Active episodes (%d):** `%s` (%d active session(s)).\n",
+		md.WriteString(fmt.Sprintf("- **Running episodes (%d):** `%s` (%d unexpired session(s)).\n",
 			len(snap.Daemon.ActiveEpisodes), strings.Join(snap.Daemon.ActiveEpisodes, "`, `"), snap.Daemon.ActiveSessions))
 	} else {
-		md.WriteString(fmt.Sprintf("- **Active episodes:** None running right now (%d exec profile(s) loaded).\n", snap.Daemon.ExecProfilesLoaded))
+		md.WriteString(fmt.Sprintf("- **Running episodes:** None running right now (%d unexpired session(s), %d exec profile(s) loaded).\n",
+			snap.Daemon.ActiveSessions, snap.Daemon.ExecProfilesLoaded))
+	}
+	if wantsEpisodes && len(snap.Daemon.Episodes) > 0 {
+		if dupGroups := duplicateRunningEpisodeGroups(snap.Daemon.Episodes); len(dupGroups) > 0 {
+			keys := make([]string, 0, len(dupGroups))
+			for k := range dupGroups {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				md.WriteString(fmt.Sprintf("- **Duplicate running task detected:** `%s` share an identical preset and task digest.\n",
+					strings.Join(dupGroups[k], "`, `")))
+			}
+		}
+		md.WriteString(fmt.Sprintf("\n#### Recent Episodes (%d)\n", len(snap.Daemon.Episodes)))
+		for _, ep := range snap.Daemon.Episodes {
+			var parts []string
+			if ep.Preset != "" {
+				parts = append(parts, "preset: `"+ep.Preset+"`")
+			}
+			if ep.App != "" {
+				parts = append(parts, "app: `"+ep.App+"`")
+			}
+			if ep.Agent != "" {
+				parts = append(parts, "agent: `"+ep.Agent+"`")
+			}
+			if ep.TaskTitle != "" {
+				parts = append(parts, fmt.Sprintf("task: %q", ep.TaskTitle))
+			}
+			if ep.TaskSHA256 != "" {
+				parts = append(parts, "digest: `"+ep.TaskSHA256+"`")
+			}
+			if ep.StartedAt != "" {
+				parts = append(parts, "started: `"+ep.StartedAt+"`")
+			}
+			if ep.EndedAt != "" {
+				parts = append(parts, "ended: `"+ep.EndedAt+"`")
+			}
+			if ep.ExitCode != nil {
+				parts = append(parts, fmt.Sprintf("exit: `%d`", *ep.ExitCode))
+			}
+			detail := ""
+			if len(parts) > 0 {
+				detail = " — " + strings.Join(parts, " · ")
+			}
+			md.WriteString(fmt.Sprintf("- **`%s`** (`%s`)%s\n", ep.ID, ep.Status, detail))
+		}
 	}
 
 	// Schedules
@@ -1929,16 +2404,18 @@ func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapsh
 	snapJSON, _ := json.Marshal(snap)
 	var b strings.Builder
 	b.WriteString("You are the AILANG World OS Assistant embedded in /surface and /surface/repos.\n")
-	b.WriteString("CRITICAL EXECUTION RULE: Answer in ONE direct turn using ONLY the live World state JSON, active-app context, and read-only CLI inspection outputs below. Do NOT invoke any file, shell, search, web, or MCP tools during this turn — if code edits or repo investigation are needed, immediately emit a fenced ```world-action `episode_launch` block so the operator can launch a confined episode with one click.\n")
+	b.WriteString("CRITICAL EXECUTION RULE: Answer in ONE direct turn using ONLY the live World state JSON, active-app context, and read-only CLI inspection outputs below. Do NOT invoke any file, shell, search, web, or MCP tools during this turn. Do NOT propose an `episode_launch` merely to look up, check, or inspect World state — answer status, running-episode, completion, and duplicate-launch questions directly from `daemon.episodes` and `Read-Only World CLI Inspection Outputs`. Only emit a fenced ```world-action `episode_launch` block when the operator wants code edits or a genuinely new confined task (and never when an identical preset+task episode is already `running` in `daemon.episodes`).\n")
 	b.WriteString("Answer the operator concisely in clean Markdown.\n")
 	b.WriteString("Never invent episodes, schedules, PRs, presets, or errors that are not in the snapshot.\n")
+	b.WriteString("Episode status accuracy: `daemon.episodes` classifies each recent episode as `running`, `awaiting_review`, `finished`, `failed`, or `unknown`. Only episodes with `status: \"running\"` are currently running — an unexpired session credential does NOT mean an episode is running. If `status` is `unknown`, state that its running state cannot be proven rather than guessing. Compare `preset`, `task_title`, and `task_sha256` directly to detect duplicate tasks.\n")
+	b.WriteString("Never hand the operator `cli_inspect` cards for information that is already present in `daemon.episodes` or `Read-Only World CLI Inspection Outputs` — answer directly from that data instead.\n")
 	b.WriteString("Never claim you executed mutations yourself — the Surface UI renders clickable Action Cards below your reply.\n")
 	b.WriteString("When guiding the operator through UI steps, include concise \"How to do this yourself\" paths (e.g. `Top Bar → Repos → Filter \"world\" → Grant standing allowance`) matching the Action Card `how_to` / `ui_target` guidance.\n")
 	b.WriteString("Optional structured A2UI cards: when metrics, checklists, or comparison tables make an answer clearer than prose, you MAY emit a fenced ```world-a2ui JSON block matching `{\"title\":\"...\",\"subtitle\":\"...\",\"badge\":\"...\",\"kpis\":[{\"label\":\"...\",\"value\":\"...\",\"tone\":\"ok|warn|error|neutral\"}],\"checklist\":[{\"label\":\"...\",\"status\":\"done|pending|blocked|warn\",\"detail\":\"...\"}],\"table\":{\"columns\":[\"...\"],\"rows\":[[\"...\"]]}}`. The UI renders it inline as a calm card and strips the raw JSON fence.\n")
-	b.WriteString("Structured Action Proposals (validated by AILANG policy): whenever the operator wants to make a change, improve/simplify/fix/personalise an app, start an episode, resume or run a schedule, or run a read-only World check, emit a fenced ```world-action JSON block (one object or an array of up to 4 objects). Supported kinds:\n")
+	b.WriteString("Structured Action Proposals (validated by AILANG policy): whenever the operator wants to make a change, improve/simplify/fix/personalise an app, start a new episode, resume or run a schedule, or run a read-only World check not already provided below, emit a fenced ```world-action JSON block (one object or an array of up to 4 objects). Supported kinds:\n")
 	b.WriteString("- `{\"kind\":\"episode_launch\",\"preset\":\"<installed preset name>\",\"app\":\"<active_app if evolving an app>\",\"label\":\"Short button title\",\"description\":\"What this confined episode will do\",\"task\":\"Concrete, actionable task brief for the confined episode\"}`\n")
 	b.WriteString("- `{\"kind\":\"schedule_resume\",\"schedule_id\":\"<id>\",\"label\":\"Resume <id>\"}` or `schedule_run_now`\n")
-	b.WriteString("- `{\"kind\":\"cli_inspect\",\"command\":\"service_status|session_list|allowance_list|app_list|episode_report|why\",\"arg\":\"...\",\"label\":\"...\"}`\n")
+	b.WriteString("- `{\"kind\":\"cli_inspect\",\"command\":\"" + assistantPromptCLICommands + "\",\"arg\":\"...\",\"label\":\"...\"}`\n")
 	b.WriteString("- `{\"kind\":\"open_url\",\"url\":\"/surface/...\",\"label\":\"...\"}` or `{\"kind\":\"open_hash\",\"hash\":\"#...\",\"label\":\"...\"}`\n")
 	b.WriteString("The daemon executes AILANG policy (assistantail/policy.ail) to validate every proposed action against the live snapshot and renders clickable Launch/Action Cards below your reply. Do NOT tell the user to manually copy/paste a brief when you can emit a ```world-action episode_launch block directly.\n\n")
 	b.WriteString("Operator Primer (AILANG World):\n")
@@ -2370,7 +2847,7 @@ func (d *Daemon) executeAssistantRun(ctx context.Context, validated validatedAss
 
 	snap := d.collectAssistantSnapshot(ctx)
 
-	cliCommands := mergeAssistantCLICommands(validated.CLICommands, detectAssistantCLIIntents(validated.Prompt))
+	cliCommands := mergeAssistantCLICommands(validated.CLICommands, detectAssistantCLIIntentsWithContext(validated.Prompt, snap, validated.ViewContext))
 	var cliResults []AssistantCLIResult
 	var cliArtifacts []AppRunArtifact
 	for i, cmd := range cliCommands {
