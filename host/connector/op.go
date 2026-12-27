@@ -241,18 +241,9 @@ func classifyOpRunError(ctx context.Context, ref, rawStderr string, runErr error
 	}
 	kind, err := ClassifyOnePasswordError(detail)
 	if err != nil || kind == "" {
-		// Fallback only if AILANG worker itself cannot be invoked.
-		low := strings.ToLower(detail)
-		switch {
-		case strings.Contains(low, "not found on path") || strings.Contains(low, "executable file not found"):
-			kind = OpErrNotInstalled
-		case strings.Contains(low, "locked") || strings.Contains(low, "timed out") || strings.Contains(low, "deadline exceeded") || strings.Contains(low, "not signed in") || strings.Contains(low, "authorization"):
-			kind = OpErrLockedOrTimeout
-		case strings.Contains(low, "isn't an item") || strings.Contains(low, "not found") || strings.Contains(low, "doesn't exist") || strings.Contains(low, "no vault"):
-			kind = OpErrItemNotFound
-		default:
-			kind = OpErrOther
-		}
+		// readiness.ail is the only copy of these rules. Without its verdict the
+		// failure stays unclassified; the CLI's own message is still reported.
+		kind = OpErrOther
 	}
 	return &OnePasswordError{
 		Kind:   kind,
