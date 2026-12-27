@@ -9170,6 +9170,18 @@
               return;
             }
           }
+          const stRes = await fetch('/surface/upgrade-status.json', { credentials: 'omit', cache: 'no-store' });
+          if (stRes.ok) {
+            const st = await stRes.json();
+            if (st && st.state === 'failed') {
+              upgradeUIState.busy = false;
+              upgradeUIState.prepared = null;
+              upgradeUIState.message = st.error || 'Upgrade failed — check upgrade log';
+              upgradeUIState.tone = 'err';
+              renderUpgradeBox(container);
+              return;
+            }
+          }
         } catch (_) {}
         setTimeout(poll, 1000);
       };
