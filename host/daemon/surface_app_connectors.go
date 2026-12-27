@@ -793,10 +793,17 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 		// formatted via apps/docs/app.ail so Document Studio receives readable
 		// headings, metadata, sections, and citations instead of the raw envelope.
 		if cfg.Name == "docs" {
-			mdText := d.formatDocsConnectorMarkdown(r.Context(), outBytes, toolName, args)
+			mdText, mdErr := d.formatDocsConnectorMarkdown(r.Context(), outBytes, toolName, args)
 			mdBytes := []byte(connector.Redact(mdText, resolvedSecrets))
-			mdPath := filepath.Join(outputsDir, "output.md")
-			if writeMDErr := os.WriteFile(mdPath, mdBytes, 0o600); writeMDErr == nil {
+			if mdErr == nil {
+				mdErr = os.WriteFile(filepath.Join(outputsDir, "output.md"), mdBytes, 0o600)
+			}
+			if mdErr != nil {
+				// The lookup worked; only the readable copy is missing. Say so on the card.
+				rec.PreviewMarkdown = connector.Redact(fmt.Sprintf(
+					"**Could not build the readable document.** The raw response is in `output.json`.\n\n`%s`\n",
+					strings.ReplaceAll(mdErr.Error(), "`", "'")), resolvedSecrets)
+			} else {
 				mdSum := sha256.Sum256(mdBytes)
 				rec.Outputs = append(rec.Outputs, AppRunArtifact{
 					Name:        "output.md",

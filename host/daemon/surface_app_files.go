@@ -472,7 +472,11 @@ func (d *Daemon) handleSurfaceFilesOpen(w http.ResponseWriter, r *http.Request, 
 			if strings.EqualFold(parentRec.App, "docs") && strings.EqualFold(filepath.Ext(safeName), ".json") {
 				rawSum := sha256.Sum256(rawBytes)
 				rawSHA := hex.EncodeToString(rawSum[:])
-				mdContent := d.formatDocsConnectorMarkdown(r.Context(), rawBytes, parentRec.Action, nil)
+				mdContent, mdErr := d.formatDocsConnectorMarkdown(r.Context(), rawBytes, parentRec.Action, nil)
+				if mdErr != nil {
+					writeApprovalRefusal(w, http.StatusBadGateway, "DocsFormatFailed", mdErr.Error())
+					return
+				}
 				mdName := deriveFilesSavedName(safeName, ".md")
 				trail := append([]string(nil), parentTrail...)
 				writeApprovalJSON(w, http.StatusOK, surfaceFilesOpenResponse{

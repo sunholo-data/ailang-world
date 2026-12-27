@@ -471,7 +471,7 @@ REQUIRED_VERIFIED = {
         "gcsObjectPathOk", "gcsPageSizeClamp"},
     "apps/docs/app.ail": {
         "docsActionAllowed", "docsToolAllowed", "docsQueryOk",
-        "docsLanguageAllowed", "docsLimitClamp"},
+        "docsLanguageAllowed", "docsLimitClamp", "docsTextHitOk", "docsLoneObjectIsDoc"},
     "apps/github/app.ail": {
         "ghActionAllowed", "ghToolAllowed", "ghSlugOk",
         "ghStateAllowed", "ghLimitClamp"},
@@ -1244,8 +1244,8 @@ fi
 python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
-rows = {"docsActionAllowed": 5, "docsToolAllowed": 4, "docsQueryOk": 5,
-        "docsLanguageAllowed": 8, "docsLimitClamp": 6}
+rows = {"docsActionAllowed": 6, "docsToolAllowed": 4, "docsQueryOk": 5,
+        "docsLanguageAllowed": 8, "docsLimitClamp": 6, "docsTextHitOk": 4, "docsLoneObjectIsDoc": 3}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:

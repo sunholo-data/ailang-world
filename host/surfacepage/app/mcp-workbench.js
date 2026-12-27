@@ -2063,101 +2063,6 @@
     container.appendChild(wrap);
   }
 
-  function buildDocsStudioMarkdown(docsData, prov) {
-    const d = docsData || extractDocsResults('');
-    const p = prov || {};
-    const tool = cleanDocsInline(d.tool || p.tool || 'gemini_search_docs');
-    const isGetDoc = tool === 'gemini_get_doc';
-    const escCell = (s) => cleanDocsInline(s).replace(/`/g, "'").replace(/\|/g, '\\|');
-    const escCode = (s) => cleanDocsInline(s).replace(/`/g, "'");
-    const escLbl = (s) => cleanDocsInline(s).replace(/\[/g, '(').replace(/\]/g, ')');
-
-    const title = cleanDocsInline(d.title)
-      || (isGetDoc && d.doc && d.doc.title)
-      || (isGetDoc && d.query ? `Gemini Doc: ${d.query}` : '')
-      || (d.query ? `Gemini Docs: ${d.query}` : 'Gemini & Dev Docs');
-
-    const parts = [`# ${title}`];
-    const items = Array.isArray(d.items) ? d.items : [];
-    const metaRows = [
-      '| Field | Value |',
-      '| --- | --- |',
-      `| Tool | \`${escCell(tool)}\` |`,
-    ];
-    if (d.query) metaRows.push(`| ${isGetDoc ? 'Chunk ID' : 'Query'} | \`${escCell(d.query)}\` |`);
-    if (d.language) metaRows.push(`| Language | \`${escCell(d.language)}\` |`);
-    metaRows.push('| Source | `https://gemini-api-docs-mcp.dev` |');
-    metaRows.push(`| Results | \`${isGetDoc ? 'Document' : String(items.length)}\` |`);
-    if (p.truth) metaRows.push(`| Truth | \`${escCell(p.truth)}\` |`);
-    parts.push(metaRows.join('\n'));
-
-    if (d.truncated || d.malformed) {
-      parts.push('> **Note:** The source payload was truncated or malformed; showing recovered content below.');
-    }
-
-    const fmtMeta = (it, fbCid) => {
-      const lines = [];
-      const cid = it.chunkId || fbCid || '';
-      if (cid) lines.push(`- **Chunk ID:** \`${escCode(cid)}\``);
-      if (it.source) lines.push(`- **Source:** \`${escCode(it.source)}\``);
-      if (it.language) lines.push(`- **Language:** \`${escCode(it.language)}\``);
-      if (it.scope) lines.push(`- **Scope:** \`${escCode(it.scope)}\``);
-      const u = safeExternalDocHref(it.url);
-      if (u) lines.push(`- **Source URL:** [${escLbl(u)}](${u})`);
-      return lines.join('\n');
-    };
-
-    const fmtSec = (it, idx) => {
-      const head = cleanDocsInline(it.title || it.chunkId || `Result ${idx}`);
-      const m = fmtMeta(it, '');
-      const body = (it.content || it.snippet || '_No excerpt available._').trim();
-      return m ? `## ${idx}. ${head}\n\n${m}\n\n${body}` : `## ${idx}. ${head}\n\n${body}`;
-    };
-
-    if (d.doc) {
-      const m = fmtMeta(d.doc, d.query);
-      const body = (d.doc.content || d.doc.snippet || d.content || '_No document body returned._').trim();
-      let block = m ? `${m}\n\n${body}` : body;
-      if (items.length > 0) {
-        block += '\n\n## Related Chunks\n\n' + items.map((it, i) => fmtSec(it, i + 1)).join('\n\n---\n\n');
-      }
-      parts.push(block);
-    } else if (items.length > 0) {
-      parts.push(items.map((it, i) => fmtSec(it, i + 1)).join('\n\n---\n\n'));
-    } else if (d.content) {
-      parts.push(d.content.trim());
-    } else {
-      parts.push('_No matching documentation chunks were returned for this query._');
-    }
-
-    parts.push('---');
-    const cites = [];
-    const addCite = (it, idx) => {
-      const u = safeExternalDocHref(it.url);
-      if (!it.chunkId && !u && !it.source) return;
-      const head = escLbl(it.title || it.chunkId || `Result ${idx}`);
-      let line = `${idx}. **${head}**`;
-      if (it.source) line += ` (${escLbl(it.source)})`;
-      if (it.chunkId) line += ` — \`${escCode(it.chunkId)}\``;
-      if (u) line += ` — [${escLbl(u)}](${u})`;
-      cites.push(line);
-    };
-    let ci = 1;
-    if (d.doc) addCite(d.doc, ci++);
-    for (const it of items) addCite(it, ci++);
-    parts.push(cites.length ? '## Citations\n\n' + cites.join('\n') : '## Citations\n\n_No citations recorded._');
-
-    const provLines = [];
-    if (p.schema) provLines.push(`- **Schema:** \`${escCode(p.schema)}\``);
-    if (p.truth) provLines.push(`- **Truth:** \`${escCode(p.truth)}\``);
-    if (p.connector_sha256) provLines.push(`- **Connector SHA-256:** \`${escCode(p.connector_sha256)}\``);
-    if (p.request_sha256) provLines.push(`- **Request SHA-256:** \`${escCode(p.request_sha256)}\``);
-    if (p.response_sha256) provLines.push(`- **Response SHA-256:** \`${escCode(p.response_sha256)}\``);
-    if (provLines.length) parts.push('---\n\n## Provenance\n\n' + provLines.join('\n'));
-
-    return parts.join('\n\n') + '\n';
-  }
-
   // 100% DOM-only structured Email Archive results renderer (Date, Sender, Subject, Snippet, ID).
   function renderEmailResultsToDOM(container, emailData, doc) {
     if (!container || !doc || !emailData) return;
@@ -3630,7 +3535,6 @@
     extractMCPImages,
     renderEmailResultsToDOM,
     renderDocsResultsToDOM,
-    buildDocsStudioMarkdown,
     renderProvenanceFooterToDOM,
     renderMarkdownOutputToDOM,
     formatPrettyOutput,

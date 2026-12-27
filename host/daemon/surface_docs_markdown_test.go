@@ -16,102 +16,120 @@ import (
 	"github.com/sunholo-data/ailang-world/host/connector"
 )
 
-func TestSafeDocsHTTPURL(t *testing.T) {
-	cases := []struct {
-		raw  string
-		want string
-	}{
-		{"https://ai.google.dev/gemini-api/docs/text-generation#streaming", "https://ai.google.dev/gemini-api/docs/text-generation#streaming"},
-		{"http://example.org/docs", "http://example.org/docs"},
-		{"javascript:alert(1)", ""},
-		{"JAVASCRIPT:alert(1)", ""},
-		{"data:text/html,<script>alert(1)</script>", ""},
-		{"vbscript:msgbox(1)", ""},
-		{"file:///etc/passwd", ""},
-		{"//evil.example/path", ""},
-		{"https://ai.google.dev/bad(paren)", ""},
-		{"https://ai.google.dev/bad\nnewline", ""},
-		{"https://ai.google.dev/bad<tag>", ""},
-		{"", ""},
+// requireDocsAILANG skips when the pinned interpreter is absent (CI sets it).
+func requireDocsAILANG(t *testing.T) string {
+	t.Helper()
+	bin := os.Getenv("AILANG_BIN")
+	if bin == "" {
+		t.Skip("AILANG_BIN is required: apps/docs/app.ail holds the docs formatting rules")
 	}
-	for _, tc := range cases {
-		if got := safeDocsHTTPURL(tc.raw); got != tc.want {
-			t.Errorf("safeDocsHTTPURL(%q) = %q, want %q", tc.raw, got, tc.want)
+	return bin
+}
+
+// TestDocsAppFormatsStoredOutput drives apps/docs/app.ail through the daemon's
+// one call. The app owns every rule checked here.
+func TestDocsAppFormatsStoredOutput(t *testing.T) {
+	d := &Daemon{cfg: Config{AilangBin: requireDocsAILANG(t)}}
+	envelope := func(text string) string {
+		raw, err := json.Marshal(map[string]any{
+			"schema": SurfaceConnectorOutputSchema, "tool": "gemini_search_docs", "truth": "CLAIMED",
+			"request_sha256": "sha256:req999", "response_sha256": "sha256:resp888",
+			"result": map[string]any{"content": []map[string]any{{"type": "text", "text": text}}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	for _, tc := range []struct {
+		name, raw, tool string
+		args            map[string]any
+		want, not       []string
+	}{
+		{
+			name: "empty results", raw: envelope(`{"query":"unknown","results":[]}`),
+			want: []string{"# Gemini Docs: unknown", "No matching documentation chunks"}, not: []string{"**Note:**"},
+		},
+		{
+			name: "cut-off envelope keeps its provenance", args: map[string]any{"query": "streaming"},
+			raw:  strings.TrimSuffix(envelope(`x`), `"text":"x","type":"text"}]},"schema":"world/connector-output/v1","tool":"gemini_search_docs","truth":"CLAIMED"}`) + `"schema":"world/connector-output/v1"`,
+			want: []string{"# Gemini Docs: streaming", "truncated and malformed", "sha256:req999", "sha256:resp888"},
+		},
+		{
+			name: "broken inner JSON", raw: envelope(`{broken json`),
+			want: []string{"not valid structured JSON", "{broken json"},
+		},
+		{
+			name: "Markdown text with one unsafe link",
+			raw:  envelope("## [Streaming](https://ai.google.dev/s)\nChunk ID: g/s.md#o\nUse `x`.\n\n## [Bad](javascript:alert(1))\nChunk ID: g/bad.md\nstripped"),
+			want: []string{"| Results | `2` |", "## 1. Streaming", "](https://ai.google.dev/s)", "g/s.md#o", "## 2. "}, not: []string{"](javascript:"},
+		},
+		{
+			name: "headings inside a code fence stay in the body",
+			raw:  envelope("## A\n```md\n## not a heading\n```\nend\n## B\nb"),
+			want: []string{"| Results | `2` |", "## 1. A", "## 2. B"},
+		},
+		{
+			name: "fetched document", tool: "gemini_get_doc", args: map[string]any{"chunk_id": "g/r.md"},
+			raw:  "Title: Retries\nChunk-ID: `g/r.md`\nsource url: https://ai.google.dev/r\n\n# Retries\n\nBody",
+			want: []string{"# Retries", "| Chunk ID | `g/r.md` |", "](https://ai.google.dev/r)", "Body"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			md, err := d.formatDocsConnectorMarkdown(boundedTestContext(t), []byte(tc.raw), tc.tool, tc.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(md, w) {
+					t.Errorf("missing %q in:\n%s", w, md)
+				}
+			}
+			for _, n := range tc.not {
+				if strings.Contains(md, n) {
+					t.Errorf("unexpected %q in:\n%s", n, md)
+				}
+			}
+		})
+	}
+	for raw, linked := range map[string]bool{
+		"https://ai.google.dev/a#b": true, "http://example.org/docs": true,
+		"JAVASCRIPT:alert1": false, "data:text/html,x": false, "file:///etc/passwd": false,
+		"//evil.example/path": false, "https:///nohost": false, "https://a.dev/bad(paren)": false,
+		"https://a.dev/bad<tag>": false, "https://a.dev/ctrl\x01": false,
+	} {
+		body, err := json.Marshal([]map[string]any{{"title": "T", "url": raw}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		md, err := d.formatDocsConnectorMarkdown(boundedTestContext(t), body, "gemini_search_docs", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(md, "**Source URL:**"); got != linked {
+			t.Errorf("url %q linked=%v, want %v", raw, got, linked)
 		}
 	}
 }
 
-func TestNormalizeAndFormatDocsPayloadsEdgeCases(t *testing.T) {
-	t.Run("empty results", func(t *testing.T) {
-		raw := []byte(`{"schema":"world/connector-output/v1","connector":"docs","tool":"gemini_search_docs","truth":"CLAIMED","result":{"content":[{"type":"text","text":"{\"query\":\"unknown\",\"results\":[]}"}]}}`)
-		n := normalizeDocsConnectorPayload(raw, "gemini_search_docs", map[string]any{"query": "unknown"})
-		if len(n.Hits) != 0 || n.Doc != nil || n.Malformed || n.Truncated {
-			t.Fatalf("unexpected empty normalized payload: %+v", n)
-		}
-		md := formatDocsMarkdownFallback(n)
-		if !strings.Contains(md, "# Gemini Docs: unknown") || !strings.Contains(md, "No matching documentation chunks") {
-			t.Fatalf("unexpected empty markdown:\n%s", md)
-		}
-	})
-
-	t.Run("truncated connector envelope recovers provenance", func(t *testing.T) {
-		raw := []byte(`{"schema":"world/connector-output/v1","connector":"docs","connector_sha256":"sha256:c0ffee","tool":"gemini_search_docs","mode":"read","truth":"CLAIMED","request_sha256":"sha256:req999","response_sha256":"sha256:resp888","result":{"content":[{"type":"text","text":"{\"results\":[{\"title\":\"Cut off`)
-		n := normalizeDocsConnectorPayload(raw, "gemini_search_docs", map[string]any{"query": "streaming"})
-		if !n.Truncated || !n.Malformed {
-			t.Fatalf("expected truncated & malformed flags, got: %+v", n)
-		}
-		if n.RequestSHA256 != "sha256:req999" || n.ResponseSHA256 != "sha256:resp888" {
-			t.Fatalf("expected recovered digests, got: %+v", n)
-		}
-		md := formatDocsMarkdownFallback(n)
-		if !strings.Contains(md, "truncated") || !strings.Contains(md, "sha256:resp888") {
-			t.Fatalf("unexpected truncated markdown:\n%s", md)
-		}
-	})
-
-	t.Run("malformed inner MCP JSON text handled gracefully", func(t *testing.T) {
-		raw := []byte(`{"schema":"world/connector-output/v1","connector":"docs","tool":"gemini_search_docs","truth":"CLAIMED","result":{"content":[{"type":"text","text":"{broken json"}]}}`)
-		n := normalizeDocsConnectorPayload(raw, "gemini_search_docs", nil)
-		if !n.Malformed {
-			t.Fatalf("expected malformed=true, got: %+v", n)
-		}
-		md := formatDocsMarkdownFallback(n)
-		if !strings.Contains(md, "not valid structured JSON") {
-			t.Fatalf("expected malformed note in markdown:\n%s", md)
-		}
-	})
-
-	t.Run("markdown text results parsed with safe links only", func(t *testing.T) {
-		txt := "## [Streaming Responses](https://ai.google.dev/gemini-api/docs/streaming)\nChunk ID: guides/streaming.md#overview\nSource: python-sdk\nUse `generate_content_stream`.\n\n## [Bad Link](javascript:alert(1))\nChunk ID: guides/bad.md#xss\nUntrusted link should be stripped."
-		env := map[string]any{
-			"schema":          SurfaceConnectorOutputSchema,
-			"connector":       "docs",
-			"tool":            "gemini_search_docs",
-			"truth":           "CLAIMED",
-			"response_sha256": "sha256:abcd1234",
-			"result": map[string]any{
-				"content": []map[string]any{{"type": "text", "text": txt}},
-			},
-		}
-		raw, _ := json.Marshal(env)
-		n := normalizeDocsConnectorPayload(raw, "gemini_search_docs", map[string]any{"query": "streaming"})
-		if len(n.Hits) != 2 {
-			t.Fatalf("expected 2 parsed hits, got %d: %+v", len(n.Hits), n.Hits)
-		}
-		if n.Hits[0].URL != "https://ai.google.dev/gemini-api/docs/streaming" || n.Hits[0].ChunkID != "guides/streaming.md#overview" {
-			t.Fatalf("unexpected hit 0: %+v", n.Hits[0])
-		}
-		if n.Hits[1].URL != "" {
-			t.Fatalf("unsafe javascript URL must be stripped, got %q", n.Hits[1].URL)
-		}
-		md := formatDocsMarkdownFallback(n)
-		if strings.Contains(md, "javascript:alert(1)") {
-			t.Fatalf("unsafe URL leaked into Studio markdown:\n%s", md)
-		}
-	})
+// A failing app must be reported, never papered over by other formatting.
+func TestDocsAppFailureIsReported(t *testing.T) {
+	bin := requireDocsAILANG(t)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "docs", "app.ail"), []byte("module docs/app\n\nexport func runApp(raw: string) -> string ! {} { \"{\\\"ok\\\":false,\\\"error\\\":\\\"boom\\\"}\" }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{cfg: Config{AilangBin: bin}, appsDir: dir}
+	if md, err := d.formatDocsConnectorMarkdown(boundedTestContext(t), []byte("{}"), "gemini_search_docs", nil); err == nil || md != "" || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("got md=%q err=%v, want the app's own error", md, err)
+	}
 }
 
 func TestSurfaceDocsConnectorEmitsMarkdownAndOpensInStudio(t *testing.T) {
+	bin := requireDocsAILANG(t)
 	connDir := t.TempDir()
 	writeTestConnectorJSON(t, connDir, "docs.connector.json", map[string]any{
 		"schema":    connector.SchemaV1,
@@ -172,6 +190,7 @@ func TestSurfaceDocsConnectorEmitsMarkdownAndOpensInStudio(t *testing.T) {
 	t.Cleanup(func() { surfaceConnectorCallFn = nil })
 
 	d, h := newSurfaceConnectorTestDaemon(t, connDir)
+	d.cfg.AilangBin = bin
 
 	callBody := `{"connector":"docs","tool":"gemini_search_docs","args":{"query":"generateContent streaming","language":"python","limit":8}}`
 	req := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/apps/connectors/call", strings.NewReader(callBody))

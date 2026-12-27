@@ -77,7 +77,6 @@ func TestMCPWorkbenchStaticRulesAndCSS(t *testing.T) {
 		`safeExternalDocHref`,
 		`extractDocsResults`,
 		`renderDocsResultsToDOM`,
-		`buildDocsStudioMarkdown`,
 		`renderProvenanceFooterToDOM`,
 		`initMCPWorkbench`,
 	} {
@@ -914,8 +913,6 @@ async function runFlowTests() {
   api.renderDocsResultsToDOM(garbageHost, garbageDocs, fakeDoc, fakeWin);
   assert.equal(garbageHost.findAll(n => n.className.split(' ').includes('mcpw-docs-warn')).length, 1, 'malformed JSON must show warning banner without throwing');
 
-  const studioMd = api.buildDocsStudioMarkdown(api.extractDocsResults(getDocEnv), api.extractConnectorProvenance(getDocEnv, {}));
-  assert.ok(studioMd.includes('# Backoff Strategy') && studioMd.includes('## Citations') && studioMd.includes('sha256:respget2'), 'buildDocsStudioMarkdown must produce structured Markdown with citations and provenance');
 }
 
 runFlowTests().catch(err => {
