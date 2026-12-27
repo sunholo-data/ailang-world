@@ -20,6 +20,7 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 		`.asw-jump-latest`,
 		`.asw-thinking-body`,
 		`.asw-action-card`,
+		`.asw-launch-anyway-btn`,
 		`.asw-composer`,
 		`.asw-table-wrap`,
 		`.asw-table`,
@@ -88,6 +89,9 @@ func TestAssistantWorkbenchAssetsEmbedded(t *testing.T) {
 		`renderA2UICardsDOM`,
 		`+ Build a new app`,
 		`cli_inspect`,
+		`DuplicateEpisodeRunning`,
+		`confirm_duplicate`,
+		`Launch anyway`,
 	} {
 		if !bytes.Contains(AppScript, []byte(token)) {
 			t.Fatalf("AppScript missing assistant workbench symbol %q", token)
@@ -2027,5 +2031,221 @@ const api = ctxObj.WorldAssistantWorkbench;
 	out, err := exec.CommandContext(ctx, node, "-e", harness, assistantPath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node episode launch lifecycle test failed: %v\n%s", err, out)
+	}
+}
+
+func TestAssistantWorkbenchDuplicateLaunchRefusalAndLaunchAnyway(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node unavailable locally")
+	}
+	assistantPath, err := filepath.Abs(filepath.Join("app", "assistant-workbench.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	harness := `
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+function makeNode(tag) {
+  let _text = '';
+  const n = {
+    tagName: String(tag || 'DIV').toUpperCase(),
+    id: '',
+    className: '',
+    get textContent() { return _text; },
+    set textContent(v) { _text = String(v == null ? '' : v); this.children = []; },
+    value: '',
+    href: '',
+    hidden: false,
+    disabled: false,
+    dataset: {},
+    style: {},
+    children: [],
+    attrs: {},
+    listeners: {},
+    classList: {
+      add() {},
+      remove() {},
+      toggle() {},
+      contains() { return false; },
+    },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] || null; },
+    append(...items) {
+      for (const it of items) {
+        if (it && typeof it === 'object') { it.parentNode = this; this.children.push(it); }
+      }
+    },
+    appendChild(it) {
+      if (it && typeof it === 'object') { it.parentNode = this; this.children.push(it); }
+      return it;
+    },
+    removeChild(it) {
+      this.children = this.children.filter(c => c !== it);
+      return it;
+    },
+    addEventListener(ev, fn) {
+      if (!this.listeners[ev]) this.listeners[ev] = [];
+      this.listeners[ev].push(fn);
+    },
+    click() {
+      for (const fn of (this.listeners.click || [])) fn({ preventDefault() {}, stopPropagation() {} });
+    },
+    findAll(pred) {
+      const out = [];
+      if (pred(this)) out.push(this);
+      for (const c of this.children) {
+        if (c && typeof c.findAll === 'function') out.push(...c.findAll(pred));
+      }
+      return out;
+    },
+    querySelector(sel) {
+      if (sel.startsWith('#')) return this.findAll(x => x.id === sel.slice(1))[0] || null;
+      if (sel.startsWith('.')) return this.findAll(x => String(x.className || '').split(/\s+/).includes(sel.slice(1)))[0] || null;
+      return null;
+    },
+    querySelectorAll() { return []; },
+  };
+  return n;
+}
+
+const body = makeNode('BODY');
+const space = makeNode('SECTION');
+space.id = 'apps-space';
+body.append(space);
+
+const doc = {
+  title: 'World',
+  readyState: 'loading',
+  body,
+  addEventListener() {},
+  createElement: (tag) => makeNode(tag),
+  createTextNode: (t) => ({ nodeType: 3, textContent: String(t || '') }),
+  getElementById: (id) => body.findAll(n => n.id === id)[0] || null,
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: () => [],
+};
+
+const storageMap = new Map();
+const launchPayloads = [];
+let activeEpisodes = ['ailang-world-2612262306'];
+
+const win = {
+  location: { href: 'http://127.0.0.1:7644/surface#apps', pathname: '/surface', search: '', hash: '#apps' },
+  innerWidth: 1440,
+  innerHeight: 900,
+  localStorage: {
+    getItem: (k) => storageMap.has(k) ? storageMap.get(k) : null,
+    setItem: (k, v) => storageMap.set(k, String(v)),
+    removeItem: (k) => storageMap.delete(k),
+  },
+  addEventListener() {},
+  setInterval() { return 1; },
+  clearInterval() {},
+  setTimeout() { return 1; },
+  requestAnimationFrame(fn) { fn(); },
+  fetch: async (url, init) => {
+    if (url === '/surface/episode-launch') {
+      const payload = JSON.parse(String((init && init.body) || '{}'));
+      launchPayloads.push(payload);
+      if (!payload.confirm_duplicate) {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({
+            v: 1,
+            error: 'DuplicateEpisodeRunning',
+            reason: 'episode ailang-world-2612262306 for preset "ailang-world" with the same task is already running',
+            running_episode: 'ailang-world-2612262306',
+            preset: 'ailang-world',
+          }),
+        };
+      }
+      activeEpisodes.push('ailang-world-2612262399');
+      return {
+        ok: true,
+        status: 202,
+        json: async () => ({
+          schema: 'world/surface-episode-launch/v1',
+          status: 'launched',
+          preset: 'ailang-world',
+          episode: 'ailang-world-2612262399',
+        }),
+      };
+    }
+    if (url === '/v1/health') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: 'ok',
+          active: { in_flight: 0, sessions: activeEpisodes.map(ep => ({ episode: ep, last_call_unix: 1 })) },
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  },
+};
+
+const ctxObj = { window: win, document: doc, URLSearchParams, console, setTimeout, clearTimeout, setImmediate };
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), ctxObj);
+const api = ctxObj.WorldAssistantWorkbench;
+
+(async () => {
+  storageMap.set('world.assistant.messages.v1', JSON.stringify([
+    { role: 'user', text: 'Run task', content: 'Run task' },
+    {
+      role: 'assistant',
+      text: 'Ready to launch.',
+      content: 'Ready to launch.',
+      engine: 'agy',
+      actions: [{ kind: 'episode_launch', label: 'Fix duplicate guard', preset: 'ailang-world', task: 'Fix duplicate guard' }],
+    },
+  ]));
+
+  const inst = api.initAssistantWorkbench(doc, win);
+  inst.openDrawer();
+  await new Promise(r => setImmediate(r));
+
+  const launchBtn = body.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Launch')[0];
+  assert.ok(launchBtn, 'Launch button rendered');
+  launchBtn.click();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  assert.equal(launchPayloads.length, 1, 'initial launch POST sent');
+  assert.equal(Boolean(launchPayloads[0].confirm_duplicate), false, 'initial POST does not set confirm_duplicate');
+
+  // Refusal message, link to running episode, and separate Launch anyway control must be shown.
+  const errStatus = body.findAll(n => n.className && n.className.includes('is-err') && n.textContent.includes('already running'))[0];
+  assert.ok(errStatus, 'duplicate refusal message shown');
+  const runningLink = body.findAll(n => n.tagName === 'A' && n.href === '#review/ailang-world-2612262306')[0];
+  assert.ok(runningLink, 'link to running episode #review/ailang-world-2612262306 rendered');
+  const anywayBtn = body.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Launch anyway')[0];
+  assert.ok(anywayBtn, 'separate Launch anyway button rendered');
+
+  // Clicking Launch anyway sends confirm_duplicate: true and binds the newly launched episode.
+  anywayBtn.click();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  assert.equal(launchPayloads.length, 2, 'second launch POST sent on Launch anyway');
+  assert.equal(launchPayloads[1].confirm_duplicate, true, 'Launch anyway sets confirm_duplicate: true');
+  const action = inst.state.turns[1].actions[0];
+  assert.equal(action.launchState, 'working', 'transitions to working after confirmed launch');
+  assert.equal(action.launchedEpisode, 'ailang-world-2612262399', 'binds new episode ID');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+`
+	out, err := exec.CommandContext(ctx, node, "-e", harness, assistantPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node duplicate launch refusal test failed: %v\n%s", err, out)
 	}
 }

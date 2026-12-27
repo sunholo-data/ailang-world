@@ -394,3 +394,49 @@ func appendResume(ctx context.Context, tx *sql.Tx, episode string, resume Episod
 	_, err = tx.ExecContext(ctx, "UPDATE episode_starts SET start_json = ? WHERE episode = ?", string(encoded), episode)
 	return err
 }
+
+// ListRecentEpisodeStarts returns up to limit episode_starts rows ordered
+// newest-first by recorded started_at DESC, episode DESC. A store older than
+// version 3 has no episode_starts table and returns nil, nil. Malformed rows
+// are skipped so one corrupted entry cannot blind the read.
+func (c *Credentials) ListRecentEpisodeStarts(ctx context.Context, limit int) ([]EpisodeStart, error) {
+	if err := requireDeadline(ctx); err != nil {
+		return nil, err
+	}
+	if c.version < 3 {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 25
+	}
+	if limit > MaxOverlayPage {
+		limit = MaxOverlayPage
+	}
+	rows, err := c.db.QueryContext(ctx, `SELECT episode, start_json
+FROM episode_starts
+ORDER BY COALESCE(json_extract(start_json, '$.started_at'), '') DESC, episode DESC
+LIMIT ?;`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []EpisodeStart
+	for rows.Next() {
+		var ep, data string
+		if err := rows.Scan(&ep, &data); err != nil {
+			return nil, err
+		}
+		var start EpisodeStart
+		if err := json.Unmarshal([]byte(data), &start); err != nil {
+			continue
+		}
+		if start.Episode == "" {
+			start.Episode = ep
+		}
+		out = append(out, start)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
