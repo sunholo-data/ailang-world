@@ -69,3 +69,20 @@ func TestPolicyEpisodeAndDuplicateLawsDrift(t *testing.T) {
 		t.Fatalf("replayed %d rows, want %d", count, wantRows)
 	}
 }
+
+func TestPolicyQuotaTierDrift(t *testing.T) {
+	allLaws := sketchtest.Load(t, "policy.ail", "assistantail/policy")
+	rows, ok := allLaws["quotaTier"]
+	if !ok {
+		t.Fatalf("missing law %q in policy.ail", "quotaTier")
+	}
+	const wantRows = 11
+	count := sketchtest.Replay(t, map[string][]sketchtest.Row{"quotaTier": rows}, map[string]sketchtest.Mirror{
+		"quotaTier": func(t testing.TB, a []any) any {
+			return QuotaTier(int(sketchtest.Int(t, a, 0)), int(sketchtest.Int(t, a, 1)))
+		},
+	}, wantRows)
+	if count != wantRows {
+		t.Fatalf("replayed %d rows, want %d", count, wantRows)
+	}
+}

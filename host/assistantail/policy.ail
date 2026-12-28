@@ -434,6 +434,35 @@ ensures { result >= 0 && result <= 4 && (n < 0 || n > 4 || result == n) }
 tests [(-1, 0), (0, 0), (2, 2), (4, 4), (7, 4)]
 { if n < 0 then 0 else if n > 4 then 4 else n }
 
+export func quotaTier(used: int, limit: int) -> string ! {}
+ensures {
+  result == (
+    if limit <= 0 then "unlimited"
+    else if used >= limit then "capped"
+    else if used * 4 >= limit * 3 then "warn"
+    else "ok"
+  )
+}
+tests [
+  ((0, 0), "unlimited"),
+  ((5, 0), "unlimited"),
+  ((0, -1), "unlimited"),
+  ((0, 4), "ok"),
+  ((2, 4), "ok"),
+  ((3, 4), "warn"),
+  ((4, 4), "capped"),
+  ((6, 4), "capped"),
+  ((14, 20), "ok"),
+  ((15, 20), "warn"),
+  ((20, 20), "capped")
+]
+{
+  if limit <= 0 then "unlimited"
+  else if used >= limit then "capped"
+  else if used * 4 >= limit * 3 then "warn"
+  else "ok"
+}
+
 func truncStr(s: string, maxLen: int) -> string ! {} {
   if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
 }

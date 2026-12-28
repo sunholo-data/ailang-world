@@ -75,7 +75,10 @@ var assistantWorkbenchScript []byte
 //go:embed app/setup-wizard.js
 var setupWizardScript []byte
 
-var AppScript = bytes.Join([][]byte{headDrafts, headCamera, headTravelInput, headGroundInput, headLanes, headNodePreview, headLineage, headScene, cameraController, nodeTrajectoryScript, a2uiScript, setupWizardScript, timelineScript, composerScript, uiFeedbackScript, docparseWorkbenchScript, filesWorkbenchScript, agentqWorkbenchScript, mcpWorkbenchScript, assistantWorkbenchScript}, []byte("\n"))
+//go:embed app/schedules-view.js
+var schedulesViewScript []byte
+
+var AppScript = bytes.Join([][]byte{headDrafts, headCamera, headTravelInput, headGroundInput, headLanes, headNodePreview, headLineage, headScene, cameraController, nodeTrajectoryScript, a2uiScript, setupWizardScript, schedulesViewScript, timelineScript, composerScript, uiFeedbackScript, docparseWorkbenchScript, filesWorkbenchScript, agentqWorkbenchScript, mcpWorkbenchScript, assistantWorkbenchScript}, []byte("\n"))
 
 // AppStyle is /surface/app.css: the working copy's stylesheet, its fonts
 // self-hosted under /surface/fonts/.
@@ -134,7 +137,10 @@ var assistantWorkbenchStyle []byte
 //go:embed app/setup-wizard.css
 var setupWizardStyle []byte
 
-var AppStyle = bytes.Join([][]byte{timelineStyle, headStyle, headInspectStyle, headDraftStyle, headTravelStyle, headLineageStyle, headLaneStyle, headStatusStyle, timeRibbonStyle, nodeTrajectoryStyle, a2uiStyle, uiFeedbackStyle, docparseWorkbenchStyle, filesWorkbenchStyle, agentqWorkbenchStyle, mcpWorkbenchStyle, assistantWorkbenchStyle, setupWizardStyle}, []byte("\n"))
+//go:embed app/schedules-view.css
+var schedulesViewStyle []byte
+
+var AppStyle = bytes.Join([][]byte{timelineStyle, headStyle, headInspectStyle, headDraftStyle, headTravelStyle, headLineageStyle, headLaneStyle, headStatusStyle, timeRibbonStyle, nodeTrajectoryStyle, a2uiStyle, uiFeedbackStyle, docparseWorkbenchStyle, filesWorkbenchStyle, agentqWorkbenchStyle, mcpWorkbenchStyle, assistantWorkbenchStyle, setupWizardStyle, schedulesViewStyle}, []byte("\n"))
 
 // AppLogo is /surface/ailang-logo.svg, the AILANG mark the shell inlines.
 //

@@ -4786,10 +4786,12 @@
   // The published apps (GET /surface/apps.json), drawn as the Apps lane by withApps.
   let APPS = [], appsFilter = 'all';
   const appsViewActive = () => $('stage')?.dataset.view === 'apps';
+  const schedulesViewActive = () => $('stage')?.dataset.view === 'schedules';
   const reviewViewActive = () => $('stage')?.dataset.view === 'review';
   const setupViewActive = () => $('stage')?.dataset.view === 'setup';
-  // setup-wizard.js, or null where this script runs without it.
+  // setup-wizard.js and schedules-view.js, or null where this script runs without them.
   const setupWizard = globalThis.WorldSetupWizard?.createSetupWizard(document, window) || null;
+  const schedulesView = globalThis.WorldSchedulesView?.createSchedulesView(document, window) || null;
   const reviewState = {
     episodeId: '',
     tab: 'evidence',
@@ -4832,6 +4834,8 @@
         : '/surface';
       if (target.includes('#apps')) {
         openAppsView({ navigate: true });
+      } else if (target.includes('#schedules')) {
+        openSchedulesView({ navigate: true });
       } else if (target.includes('#heads')) {
         chooseAngle(true, { navigate: true });
       } else {
@@ -4913,6 +4917,8 @@
     $('head-space').inert = true;
     const appsEl = $('apps-space');
     if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
+    const schedEl = $('schedules-stage');
+    if (schedEl) { schedEl.hidden = true; schedEl.inert = true; }
     $('L1').inert = true;
     $('tip').hidden = true;
 
@@ -5357,7 +5363,9 @@
     $('stage').dataset.view = v;
     const setup = $('setup-space');
     if (setup && v !== 'setup') { setup.hidden = true; setup.inert = true; }
-    if (v === 'brane' || v === 'apps' || v === 'setup' || !T) { showHeadRibbon(false); placeNow(false); }
+    const sched = $('schedules-stage');
+    if (sched && v !== 'schedules') { sched.hidden = true; sched.inert = true; }
+    if (v === 'brane' || v === 'apps' || v === 'setup' || v === 'schedules' || !T) { showHeadRibbon(false); placeNow(false); }
     syncProjectFilterBarVisibility(v);
   };
 
@@ -5585,7 +5593,7 @@
 
   function markAngle(which) {
     const active = which === 'assistant' ? 'apps' : which;
-    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps']]) {
+    for (const [id, name] of [['timeline-angle','timeline'], ['head-angle','heads'], ['apps-angle','apps'], ['schedules-angle','schedules']]) {
       const el = $(id);
       if (!el) continue;
       if (name === active) el.setAttribute('aria-current', 'page');
@@ -5638,6 +5646,8 @@
     $('L0').inert = true;
     $('head-space').hidden = true;
     $('head-space').inert = true;
+    const schedEl = $('schedules-stage');
+    if (schedEl) { schedEl.hidden = true; schedEl.inert = true; }
     $('L1').inert = true;
     $('tip').hidden = true;
     const isAssistant = dedicatedAssistant === null ? (location.hash === '#assistant' && !navigate) : Boolean(dedicatedAssistant);
@@ -5688,6 +5698,8 @@
     $('head-space').inert = true;
     const appsEl = $('apps-space');
     if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
+    const schedEl = $('schedules-stage');
+    if (schedEl) { schedEl.hidden = true; schedEl.inert = true; }
     $('tip').hidden = true;
     space.hidden = false;
     space.inert = false;
@@ -5700,15 +5712,60 @@
     setupWizard.open(space);
     if (keyboard) space.querySelector('h1')?.focus({preventScroll:true});
   }
+  function openSchedulesView({navigate=true, keyboard=false} = {}) {
+    const space = $('schedules-stage');
+    if (!space || !schedulesView) return;
+    yieldToView();
+    openSeq++;
+    if (appModeHost) closeAppPreview({ navigate: false });
+    if (reviewViewActive()) closeReviewView({ navigate: false });
+    closeBuiltinApp({ restoreFocus: false });
+    hideAppPops();
+    for (const id of ['keys', 'look']) { $(id).hidden = true; $(id + '-btn').setAttribute('aria-expanded', 'false'); }
+    $('stage').classList.remove('head-approach','head-return');
+    stackFlight?.cancel();
+    if (st.d === 1) {
+      resetFinishLinks();
+      dismissFilePreview();
+      closeFile(false);
+      st.d = 0;
+      $('root').classList.remove('zoomed');
+      renderCrumbs();
+    }
+    if (camera.active) camera.hide();
+    $('L0').inert = true;
+    $('L1').inert = true;
+    $('head-space').hidden = true;
+    $('head-space').inert = true;
+    const appsEl = $('apps-space');
+    if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
+    const setupEl = $('setup-space');
+    if (setupEl) { setupEl.hidden = true; setupEl.inert = true; }
+    $('tip').hidden = true;
+    space.hidden = false;
+    space.inert = false;
+    space.scrollTop = 0;
+    setView('schedules');
+    markAngle('schedules');
+    if (navigate) cameraURL('/surface#schedules', true);
+    fromHeads = false;
+    fromApps = false;
+    schedulesView.open(space, {
+      onNavigateEpisode: ep => openReviewView(ep, { navigate: true }),
+    });
+    if (keyboard) space.querySelector('h1')?.focus({preventScroll:true});
+  }
   function chooseAngle(heads, {navigate=true, instant=false, keyboard=false, anchor=null} = {}) {
     if (!T) {
-      // Nothing to draw, but Setup and Apps still close onto the page that says so.
-      if (!setupViewActive() && !appsViewActive()) return;
+      // Nothing to draw, but Setup, Apps, and Schedules still close onto the page that says so.
+      if (!setupViewActive() && !appsViewActive() && !schedulesViewActive()) return;
       if (appModeHost) closeAppPreview({ navigate: false });
       closeBuiltinApp({ restoreFocus: false });
       hideAppPops();
       const appsEl = $('apps-space');
       if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
+      const schedEl = $('schedules-stage');
+      if (schedEl) { schedEl.hidden = true; schedEl.inert = true; }
       $('L0').inert = false;
       setView(voidKind);
       markAngle('timeline');
@@ -5725,6 +5782,8 @@
     if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
     const setupEl = $('setup-space');   // the camera sets its own view name, so setView may not run
     if (setupEl) { setupEl.hidden = true; setupEl.inert = true; }
+    const schedEl = $('schedules-stage');
+    if (schedEl) { schedEl.hidden = true; schedEl.inert = true; }
     const wasStack = st.d === 1;
     $('stage').classList.remove('head-approach','head-return');
     stackFlight?.cancel();
@@ -6854,8 +6913,8 @@
       <div style="font-size:15px;font-weight:700;color:var(--sub)">${kind === 'empty' ? 'Nothing to show yet' : 'The world could not be read'}</div>
       <div style="font-size:13px;color:var(--sub);max-width:640px">${esc(reason)}</div>
       ${(repos || []).map(r => `<div style="font-size:12.5px;color:${r.warn ? 'var(--you)' : 'var(--sub)'};max-width:640px" data-repo="${esc(r.id)}">${esc(r.line)}</div>`).join('')}</div>`;
-    // A poll that still finds nothing must not close Setup or Apps under the reader.
-    setView(setupViewActive() ? 'setup' : appsViewActive() ? 'apps' : kind);
+    // A poll that still finds nothing must not close Setup, Schedules, or Apps under the reader.
+    setView(setupViewActive() ? 'setup' : schedulesViewActive() ? 'schedules' : appsViewActive() ? 'apps' : kind);
     return false;
   }
 
@@ -8510,6 +8569,7 @@
       const appHash = parseDirectAppHash(location.hash);
       if (location.hash === '#heads') chooseAngle(true, {navigate:false, instant:true});
       else if (location.hash === '#setup') openSetupView({navigate:false});
+      else if (location.hash === '#schedules') openSchedulesView({navigate:false});
       else if (location.hash === '#apps' || location.hash === '#assistant' || appHash) {
         if (appHash && builtinAppBySlug(appHash) && appHash !== 'assistant') {
           openBuiltinApp(appHash, { navigate: false });
@@ -8524,7 +8584,7 @@
     const active = document.activeElement, activeId = active && active.id;
     const activeKey = active && ['data-id', 'data-state', 'data-go', 'data-rail', 'data-lane'].find(k => active.hasAttribute(k));
     const activeValue = activeKey && active.getAttribute(activeKey);
-    const focus = st.focus, u = view.u, L = view.L, pinned = atNow(), depth = st.d, inApps = appsViewActive(), inSetup = setupViewActive();
+    const focus = st.focus, u = view.u, L = view.L, pinned = atNow(), depth = st.d, inApps = appsViewActive(), inSetup = setupViewActive(), inSchedules = schedulesViewActive();
     const railTop = $('rail') ? $('rail').scrollTop : 0, address = $('addr').value;
     setModel(r.model);
     st.focus = N[focus] ? focus : T.aliasOf[focus] || defaultFocus();
@@ -8539,7 +8599,7 @@
       cameraURL(nodeURL(), false); renderCrumbs();
     }
     st.d = depth;
-    setView(depth === 1 ? 'brane' : camera.active ? 'heads' : inSetup ? 'setup' : inApps ? 'apps' : 'timeline');
+    setView(depth === 1 ? 'brane' : camera.active ? 'heads' : inSetup ? 'setup' : inSchedules ? 'schedules' : inApps ? 'apps' : 'timeline');
     if (inApps) {
       renderAppsSpace();
       if (!activeBuiltinApp && !$('apps-space')?.classList.contains('is-assistant-dedicated') && !appModeHost) {
@@ -8761,6 +8821,8 @@
     }
     const appsEl = $('apps-space');
     if (appsEl) { appsEl.hidden = true; appsEl.inert = true; appsEl.classList.remove('is-assistant-dedicated'); }
+    const schedEl = $('schedules-stage');
+    if (schedEl) { schedEl.hidden = true; schedEl.inert = true; }
     if (reviewViewActive()) closeReviewView({ navigate: false });
     if (tab != null || !was) selectedNodeTab = tab || 'overview';
     setStack(b);
@@ -8800,7 +8862,7 @@
     globalThis.WorldNodeTrajectory?.clear();
     if (st.d === 0) {
       if (camera.active) chooseAngle(false, {keyboard:headRibbon.contains(document.activeElement)});
-      else if (appsViewActive() || setupViewActive()) chooseAngle(false);
+      else if (appsViewActive() || setupViewActive() || schedulesViewActive()) chooseAngle(false);
       return;
     }
     if (fromHeads) { chooseAngle(true, {keyboard:true}); return; }
@@ -9495,7 +9557,7 @@
   // Drag to pan (the plot), drag/click the overview window.
   let drag = null;
   $('stage').addEventListener('pointerdown', e => {
-    if (appModeHost || !T || st.d !== 0 || camera.active || appsViewActive() || e.button !== 0) return;
+    if (appModeHost || !T || st.d !== 0 || camera.active || appsViewActive() || schedulesViewActive() || e.button !== 0) return;
     const plot = e.target.closest('#plot'), mini = e.target.closest('#mini');
     if (!plot && !mini) return;
     cancelAnimationFrame(anim);
@@ -9527,7 +9589,7 @@
   // Scroll / trackpad: sideways (or plain wheel) pans; ⌘/Ctrl-wheel and pinch zoom around the pointer.
   let wq = null;
   $('stage').addEventListener('wheel', e => {
-    if (appModeHost || !T || camera.active || appsViewActive() || setupViewActive() || st.d !== 0 || narrow.matches) return;
+    if (appModeHost || !T || camera.active || appsViewActive() || setupViewActive() || schedulesViewActive() || st.d !== 0 || narrow.matches) return;
     e.preventDefault();
     const r = $('tl').getBoundingClientRect(), ax = Math.max(PL, Math.min(PR, (e.clientX - r.left) / scale));
     const unit = e.deltaMode === 1 ? 16 : 1;
@@ -9553,7 +9615,7 @@
     e.preventDefault();
     if (appModeHost) { closeAppPreview({ navigate: false }); chooseAngle(false); return; }
     if (reviewViewActive()) { closeReviewView({ navigate: false }); chooseAngle(false); return; }
-    if (st.d === 1) out(); else if (camera.active || appsViewActive() || setupViewActive()) chooseAngle(false); else if (T) goNow();
+    if (st.d === 1) out(); else if (camera.active || appsViewActive() || setupViewActive() || schedulesViewActive()) chooseAngle(false); else if (T) goNow();
   });
   for (const [id, heads] of [['head-angle',true],['timeline-angle',false]]) {
     $(id).addEventListener('click', event => {
@@ -9568,6 +9630,12 @@
     event.preventDefault();
     if (appModeHost) closeAppPreview({ navigate: false });
     openAppsView({keyboard:event.detail === 0, dedicatedAssistant:false});
+  });
+  $('schedules-angle')?.addEventListener('click', event => {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (appModeHost) closeAppPreview({ navigate: false });
+    openSchedulesView({keyboard:event.detail === 0});
   });
   $('assistant-angle')?.addEventListener('click', event => {
     if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -9848,6 +9916,8 @@
       const place = tabLocation(); fromHeads = place.heads; openState(q.brane, q.at, false, place.tab);
     } else if (location.hash === '#setup') {
       if (!setupViewActive()) openSetupView({ navigate: false });
+    } else if (location.hash === '#schedules') {
+      if (!schedulesViewActive()) openSchedulesView({ navigate: false });
     } else if (reviewEp) {
       closeBuiltinApp({ restoreFocus: false });
       if (!reviewViewActive() || reviewState.episodeId !== reviewEp) {
@@ -9929,13 +9999,13 @@
     if (e.target.closest?.('.stack-disclosure summary, .file-path, .file-evidence button') && k === 'Enter') return;
     if (e.target.closest?.('.file-evidence') && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k)) return;
     if (e.target.matches?.('.stack-body, [role=tabpanel]') && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(k)) return;
-    if ((camera.active || appsViewActive() || reviewViewActive() || setupViewActive()) && st.d === 0 && !['Escape','?',',','/','n','N'].includes(k)) return;
+    if ((camera.active || appsViewActive() || reviewViewActive() || setupViewActive() || schedulesViewActive()) && st.d === 0 && !['Escape','?',',','/','n','N'].includes(k)) return;
     if (k === 'Enter' && e.target && e.target.id === 'home') return;   // the link's own activation: its click goes home
     if (k === 'Enter' && e.target && e.target.closest && e.target.closest('[data-now]')) return;   // the now card's links and buttons activate themselves
     if (k === '?') toggle('keys');
     else if (k === ',') toggle('look');
     else if (k === '/') $('addr').focus();
-    else if (k === 'Escape') { if ($('verb')) $('verb').remove(); else if (activeBuiltinApp) { const opener = activeBuiltinOpener; openAppsView({ navigate: true, dedicatedAssistant: false }); if (opener && opener.isConnected) opener.focus({ preventScroll: true }); } else if (appsViewActive() && $('apps-space')?.classList.contains('is-assistant-dedicated')) { openAppsView({ navigate: true, dedicatedAssistant: false }); } else if (reviewViewActive()) closeReviewView({ navigate: true }); else if (waitingFilterActive) { waitingFilterActive = false; waitingCycleIndex = 0; applyWaitingFilter(); } else if (!$('keys').hidden || !$('look').hidden) { $('keys').hidden = true; $('look').hidden = true; } else if (selectedFile) closeFile(); else if (filePreview) dismissFilePreview(); else out(); }
+    else if (k === 'Escape') { if ($('verb')) $('verb').remove(); else if (schedulesViewActive() && schedulesView?.handleEscape?.()) { /* closed schedule drawer/confirm */ } else if (activeBuiltinApp) { const opener = activeBuiltinOpener; openAppsView({ navigate: true, dedicatedAssistant: false }); if (opener && opener.isConnected) opener.focus({ preventScroll: true }); } else if (appsViewActive() && $('apps-space')?.classList.contains('is-assistant-dedicated')) { openAppsView({ navigate: true, dedicatedAssistant: false }); } else if (reviewViewActive()) closeReviewView({ navigate: true }); else if (waitingFilterActive) { waitingFilterActive = false; waitingCycleIndex = 0; applyWaitingFilter(); } else if (!$('keys').hidden || !$('look').hidden) { $('keys').hidden = true; $('look').hidden = true; } else if (selectedFile) closeFile(); else if (filePreview) dismissFilePreview(); else out(); }
     else if (k === 'n' || k === 'N') {
       const a = document.querySelector('[data-needs] a');
       if (a) {
@@ -10018,6 +10088,8 @@
       await openReviewView(reviewHashEp, { navigate: false });
     } else if (!q?.brane && location.hash === '#setup') {
       if (!setupViewActive()) openSetupView({ navigate: false });
+    } else if (!q?.brane && location.hash === '#schedules') {
+      if (!schedulesViewActive()) openSchedulesView({ navigate: false });
     } else if (!q?.brane && appsHash) {
       if (appHashName && builtinAppBySlug(appHashName) && appHashName !== 'assistant') {
         openBuiltinApp(appHashName, { navigate: false });
@@ -10047,6 +10119,7 @@
       }
     } catch (_) {}
     if (bare) void setupWizard?.offerBanner();
+    if (!schedulesViewActive()) void schedulesView?.refreshBadge?.();
     if (!(ok && !q?.brane && activity && focusActivity()) && !document.querySelector('dialog[open]') && !$('verb')?.contains(document.activeElement)) $('root').focus({ preventScroll: true });
   }
   boot();

@@ -454,7 +454,7 @@ REQUIRED_VERIFIED = {
         "actionTaskBoundsOk",
         "actionLabelBoundsOk", "actionProposalCap", "safeSurfaceUrl",
         "safeHashTarget", "a2uiToneAllowed", "a2uiCheckStatusAllowed",
-        "a2uiCardCap"},
+        "a2uiCardCap", "quotaTier"},
     "host/connector/contract.ail": {
         "classifyLiveContractStatus", "contractPassed"},
     "host/connector/readiness.ail": {
@@ -1061,7 +1061,7 @@ rows = {"actionKindAllowed": 9, "cliCommandAllowed": 12, "finishOutcomeFailed": 
         "actionTaskBoundsOk": 5,
         "actionLabelBoundsOk": 5, "actionProposalCap": 5, "safeSurfaceUrl": 7,
         "safeHashTarget": 6, "a2uiToneAllowed": 6, "a2uiCheckStatusAllowed": 6,
-        "a2uiCardCap": 5}
+        "a2uiCardCap": 5, "quotaTier": 11}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:

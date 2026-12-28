@@ -28,6 +28,7 @@ const SCRIPT_PARTS = [
   'node-trajectory.js',
   'a2ui.js',
   'setup-wizard.js',
+  'schedules-view.js',
   'app.js',
   'composer.js',
   'ui-feedback.js',
@@ -57,6 +58,7 @@ const STYLE_PARTS = [
   'mcp-workbench.css',
   'assistant-workbench.css',
   'setup-wizard.css',
+  'schedules-view.css',
 ];
 
 const STYLESHEET_LINK = '<link rel="stylesheet" href="/surface/app.css">';
@@ -81,6 +83,9 @@ const READ_ONLY_GET_PATHS = new Set([
   '/surface/ui-telemetry.json',
   '/surface/app-runs.json',
   '/surface/app-runs/blob',
+  '/surface/schedules.json',
+  '/surface/allowances.json',
+  '/surface/presets.json',
   '/v1/health',
 ]);
 

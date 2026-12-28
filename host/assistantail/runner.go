@@ -305,6 +305,20 @@ func DuplicateLaunchAllowed(hasRunningDuplicate, confirmDuplicate bool) bool {
 	return !hasRunningDuplicate || confirmDuplicate
 }
 
+// QuotaTier mirrors assistantail/policy.quotaTier (bound by policy_drift_test.go).
+func QuotaTier(used, limit int) string {
+	if limit <= 0 {
+		return "unlimited"
+	}
+	if used >= limit {
+		return "capped"
+	}
+	if used*4 >= limit*3 {
+		return "warn"
+	}
+	return "ok"
+}
+
 // EvaluateEpisodeStatuses classifies a batch of episodes via live AILANG
 // assistantail/policy.ail. Fails closed (returns an error) if AILANG is
 // unavailable or returns an error; there is no Go fallback.
