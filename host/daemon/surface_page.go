@@ -58,15 +58,39 @@ func surfaceQuery(w http.ResponseWriter, r *http.Request) (q url.Values, stack, 
 	return q, stack, true
 }
 
+// surfaceBrowserLink reports a link from World.app to a Passkey step: exactly
+// upgrade=1, or allow_domain=<domain> with an optional subdomains=1. It approves
+// nothing; the person still reviews and signs on the page.
+func surfaceBrowserLink(raw string) bool {
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		return false
+	}
+	if len(q) == 1 && len(q["upgrade"]) == 1 {
+		return q.Get("upgrade") == "1"
+	}
+	if len(q["allow_domain"]) != 1 || q.Get("allow_domain") == "" {
+		return false
+	}
+	return len(q) == 1 || len(q) == 2 && len(q["subdomains"]) == 1 && q.Get("subdomains") == "1"
+}
+
 // handleSurface serves the app shell, the same bytes for every accepted
 // query: the app reads the model and opens a deep link itself, and shows an
 // empty or refused index's reason from /surface/model.json. The status keeps
 // M2/M3's meaning for a client without script: 503 for a refused index, 404
 // for a deep link to no state, else 200.
+//
+// It also accepts the links World.app opens in the system browser, where a
+// Passkey works: the page reads those itself, and they name no state.
 func (d *Daemon) handleSurface(w http.ResponseWriter, r *http.Request) {
-	q, stack, ok := surfaceQuery(w, r)
-	if !ok {
-		return
+	var q url.Values
+	stack := false
+	if !surfaceBrowserLink(r.URL.RawQuery) {
+		var ok bool
+		if q, stack, ok = surfaceQuery(w, r); !ok {
+			return
+		}
 	}
 	status := http.StatusOK
 	if d.follow != nil {

@@ -711,6 +711,50 @@ async function runFlowTests() {
   assert.ok(card().allText().includes('http://127.0.0.1:9'), card().allText());
   assert.equal(allowCalls.filter(c => c.action === 'confirm').length, 1);
 
+  // World.app cannot show a Passkey prompt: it opens the request in the system browser and
+  // waits. Enter in the domain box reviews the domain; a pasted address names its host.
+  passkeyOrigin = 'http://localhost:7644';
+  fakeWin.navigator.userAgent = 'AppleWebKit WorldApp/0.1';
+  fakeWin.setTimeout = (fn) => { setImmediate(fn); return 1; };
+  browserDomains = ['localhost'];
+  await inst.panel.findById('mcpw-browser-allow-open').dispatch('click');
+  const box = inst.panel.findById('mcpw-browser-allow-domain');
+  box.value = 'https://sunholo.com/blog';
+  await box.dispatch('input');
+  const wild2 = inst.panel.findById('mcpw-browser-allow-wildcard');
+  wild2.checked = true;
+  await wild2.dispatch('change');
+  const runsBefore = captures();
+  await box.dispatch('keydown', { key: 'Enter' });
+  assert.equal(allowCalls.at(-1).domain, 'sunholo.com');
+  assert.equal(captures(), runsBefore, 'Enter does not submit the address bar');
+  const confirms = () => allowCalls.filter(c => c.action === 'confirm').length;
+  const confirmsBefore = confirms();
+  const waiting = inst.panel.findById('mcpw-browser-allow-go').dispatch('click');
+  assert.equal(fakeWin.location.href, 'http://localhost:7644/surface?allow_domain=sunholo.com&subdomains=1&world_open_browser=1#apps/browser');
+  assert.ok(card().allText().includes('Opened in your browser'));
+  await new Promise(r => setImmediate(r));
+  browserDomains = ['localhost', 'sunholo.com', '*.sunholo.com'];
+  await waiting;
+  assert.equal(card().hidden, true, 'the app notices the approval');
+  assert.equal(confirms(), confirmsBefore, 'the app itself never signs');
+
+  // That link opens the card already reviewed in the browser, and approves nothing by itself.
+  fakeWin.navigator.userAgent = 'Chrome';
+  fakeWin.location.search = '?allow_domain=example.com&subdomains=1';
+  let cleaned = '';
+  fakeWin.history = { replaceState: (_s, _t, url) => { cleaned = url; } };
+  appsSpace.dataset.activeApp = 'bigquery';
+  inst.mountIntoAppsSpace();
+  appsSpace.dataset.activeApp = 'browser';
+  inst.mountIntoAppsSpace();
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual([allowCalls.at(-1).action, allowCalls.at(-1).domain, allowCalls.at(-1).wildcard], ['prepare', 'example.com', true]);
+  assert.equal(inst.panel.findById('mcpw-browser-allow-go').textContent, 'Approve with Passkey');
+  assert.equal(confirms(), confirmsBefore);
+  assert.equal(cleaned, '/surface#apps/browser');
+  fakeWin.location.search = '';
+
   // --- Flow E: Email, GCS, Docs, GitHub mount cleanly and wire Open in Studio ---
   for (const [slug, inputId] of [
     ['email', 'mcpw-email-query'],

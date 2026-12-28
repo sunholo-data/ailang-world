@@ -19,7 +19,7 @@ ailang-worldd connector setup browser
 ailang-worldd connector verify browser
 ```
 
-By default `allowed_domains` is restricted strictly to `["localhost", "127.0.0.1"]`. To allow another HTTPS site, open it in the app. World offers **Allow domain**, shows the exact entries it would add, and adds them once you approve with your Passkey. Changes apply at once, including to running agent sessions, without a daemon restart. Editing `allowed_domains` in the connector file works too.
+By default `allowed_domains` is restricted strictly to `["localhost", "127.0.0.1"]`. To allow another HTTPS site, open it in the app. World offers **Allow domain**, shows the exact entries it would add, and adds them once you approve with your Passkey. Changes apply at once, including to running agent sessions, without a daemon restart. In World.app the approval opens in your normal browser, because macOS gives an unsigned app no Passkey prompt. Editing `allowed_domains` in the connector file works too.
 
 "Include all its subdomains" adds the domain and `*.<domain>`. It is refused for a suffix that many owners share, such as `co.uk` or `github.io`. The rule is `allowDomainPatterns` in `host/connector/readiness.ail`.
 

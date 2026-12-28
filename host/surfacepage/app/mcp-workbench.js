@@ -156,6 +156,18 @@
     return 'https://' + s;
   }
 
+  // A pasted address names its host; anything else goes to the server as typed.
+  function domainFromInput(raw) {
+    const s = String(raw || '').trim();
+    if (!/^https?:\/\//i.test(s)) return s;
+    try { return new URL(s).hostname; } catch (_) { return s; }
+  }
+
+  // World.app is an unsigned web view, and macOS gives those no Passkey prompt.
+  function inWorldApp(win) {
+    return /WorldApp\//.test(String((win && win.navigator && win.navigator.userAgent) || ''));
+  }
+
   function extractBlockedBrowserHost(callData, fallbackUrl) {
     if (callData && typeof callData === 'object') {
       const direct = String(callData.blocked_host || '').trim().toLowerCase();
@@ -3349,7 +3361,7 @@
 
       const controls = el('div', 'mcpw-browser-allow-controls');
       const actions = el('div', 'mcpw-browser-allow-actions');
-      const go = el('button', 'mcpw-primary-btn', a.prep ? 'Approve with Passkey' : 'Review');
+      const go = el('button', 'mcpw-primary-btn', !a.prep ? 'Review' : (inWorldApp(win) ? 'Approve in browser with Touch ID →' : 'Approve with Passkey'));
       go.type = 'button';
       go.id = 'mcpw-browser-allow-go';
       go.disabled = a.busy;
@@ -3366,6 +3378,12 @@
           input.placeholder = 'example.com';
           input.value = a.domain;
           input.addEventListener('input', () => { a.domain = input.value; });
+          // The card sits inside the address bar's form, so Enter must not submit that.
+          input.addEventListener('keydown', (ev) => {
+            if (ev.key !== 'Enter') return undefined;
+            ev.preventDefault();
+            return prepareAllowDomain();
+          });
           controls.appendChild(input);
         }
         const label = el('label', 'mcpw-browser-allow-check');
@@ -3383,7 +3401,7 @@
       actions.appendChild(go);
       const cancel = el('button', 'mcpw-ghost-btn', 'Cancel');
       cancel.type = 'button';
-      cancel.disabled = a.busy;
+      cancel.disabled = a.busy && !inWorldApp(win);
       cancel.addEventListener('click', () => { a.open = false; renderAllowCard(); });
       actions.appendChild(cancel);
       card.appendChild(actions);
@@ -3427,20 +3445,73 @@
     };
 
     const prepareAllowDomain = () => runAllowStep(async (a) => {
-      const prep = await postAllowDomain({ action: 'prepare', connector: 'browser', domain: a.domain.trim(), wildcard: a.wildcard });
+      const prep = await postAllowDomain({ action: 'prepare', connector: 'browser', domain: domainFromInput(a.domain), wildcard: a.wildcard });
       if (!Array.isArray(prep.domains) || prep.domains.length === 0) throw new Error('The server named no domain to allow');
       a.prep = prep;
     });
 
+    // approveInBrowser opens the same request in the system browser, then waits for
+    // the domains to appear. The browser prepares and signs its own challenge.
+    const approveInBrowser = async (a) => {
+      const query = new URLSearchParams({ allow_domain: domainFromInput(a.domain) });
+      if (a.wildcard) query.set('subdomains', '1');
+      query.set('world_open_browser', '1');
+      const wanted = a.prep.domains;
+      a.busy = true;
+      a.statusTone = '';
+      a.statusText = 'Opened in your browser. Approve there with Touch ID; this page updates by itself.';
+      renderAllowCard();
+      win.location.href = `${win.location.origin}/surface?${query}#apps/browser`;
+      for (let i = 0; i < 150; i++) {
+        await new Promise((done) => win.setTimeout(done, 2000));
+        if (state.browserAllow !== a || !a.open) return false;
+        await loadConnectors();
+        const conn = state.connectorsByName.browser;
+        const have = conn && Array.isArray(conn.allowed_domains) ? conn.allowed_domains : [];
+        if (wanted.every(d => have.includes(d))) {
+          a.busy = false;
+          a.open = false;
+          renderAllowCard();
+          return true;
+        }
+      }
+      a.busy = false;
+      a.prep = null;
+      a.statusTone = 'error';
+      a.statusText = 'Not approved in the browser within five minutes. Review it again to retry.';
+      renderAllowCard();
+      return false;
+    };
+
+    // A link from World.app carries the request here; the person still reviews and signs.
+    const openLinkedAllowCard = () => {
+      if (inWorldApp(win) || !win.location || state.activeApp !== 'browser') return;
+      const query = new URLSearchParams(win.location.search || '');
+      const domain = query.get('allow_domain');
+      if (!domain) return;
+      if (win.history && win.history.replaceState) win.history.replaceState(null, '', '/surface#apps/browser');
+      openAllowCard(domain, false);
+      state.browserAllow.wildcard = query.get('subdomains') === '1';
+      prepareAllowDomain();
+    };
+
     const confirmAllowDomain = async () => {
       let allowed = false;
+      if (inWorldApp(win)) {
+        if (state.browserAllow.busy) return;
+        if (await approveInBrowser(state.browserAllow)) await afterDomainAllowed();
+        return;
+      }
       await runAllowStep(async (a) => {
         const webauthn = await signApprovalAssertionWithPasskey(a.prep, win);
         await postAllowDomain({ action: 'confirm', challenge: a.prep.challenge, webauthn });
         allowed = true;
         a.open = false;
       });
-      if (!allowed) return;
+      if (allowed) await afterDomainAllowed();
+    };
+
+    const afterDomainAllowed = async () => {
       const retry = state.browserAllow.blocked;
       await loadConnectors();
       if (state.activeApp !== 'browser') return;
@@ -4314,6 +4385,7 @@
         state.noticeText = '';
         renderNotice();
         renderFormFields();
+        openLinkedAllowCard();
       }
       renderHeaderAndSetup();
       renderPlan();
@@ -4379,6 +4451,7 @@
     buildAILRequest,
     buildConnectorCallRequest,
     normalizeBrowserAddressInput,
+    domainFromInput,
     extractBlockedBrowserHost,
     parseAccessibilitySnapshot,
     extractBrowserCaptureData,
