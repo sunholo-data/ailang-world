@@ -16,6 +16,16 @@ func readAppFile(t *testing.T, name string) string {
 	return string(data)
 }
 
+func TestHeadsInspectionOverridesInlineDepth(t *testing.T) {
+	css := readAppFile(t, "head-inspect.css")
+	// Only the inspected HTML card should rise above its neighbors. SVG
+	// miniatures share a layer and must keep their projected paint order.
+	rule := regexp.MustCompile(`\.hc-space :is\(\.hc-face, \.hc-rear:not\(\.hc-mini\)\)\.is-inspected\s*\{[^}]*z-index:\s*2147483647\s*!important`)
+	if !rule.MatchString(css) {
+		t.Error("hovered or keyboard-inspected Heads cards must override inline camera depth")
+	}
+}
+
 // The Repos page is one more view of the Surface: the same links, in the same order, with itself current.
 func TestReposPageSharesSurfaceNavigation(t *testing.T) {
 	link := regexp.MustCompile(`<a href="([^"]+)" id="([a-z]+-angle)"( aria-current="page")?>([A-Za-z]+)`)

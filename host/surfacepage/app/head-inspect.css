@@ -11,6 +11,11 @@
   outline: 2px solid var(--ran);
   outline-offset: 2px;
 }
+/* Hover and keyboard inspection temporarily override the camera's inline
+   depth. Removing the class restores the latest projection automatically. */
+.hc-space :is(.hc-face, .hc-rear:not(.hc-mini)).is-inspected {
+  z-index: 2147483647 !important;
+}
 .hc-space .hc-rear.is-inspected {
   box-shadow: inset 0 0 0 1px var(--ran);
 }
