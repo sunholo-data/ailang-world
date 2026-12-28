@@ -656,8 +656,11 @@ func (d *Daemon) runAssistantCLI(ctx context.Context, command, arg string) Assis
 	}
 
 	if cmdName == "episode_list" {
-		episodes, runningIDs, activeSessions := d.collectAssistantEpisodes(ctx)
+		episodes, runningIDs, activeSessions, err := d.collectAssistantEpisodesStrict(ctx)
 		out := formatAssistantEpisodeListOutput(episodes, len(runningIDs), activeSessions)
+		if err != nil {
+			out = "Episode statuses could not be decided, so do not treat any episode as finished: " + err.Error() + "\n" + out
+		}
 		bounded, truncated := boundAssistantCLIOutput(out, maxAssistantCLIOutputBytes)
 		return AssistantCLIResult{
 			Command:    cmdName,
@@ -1189,7 +1192,10 @@ func surfaceTaskDigests(trimmedTask string) (fileDigest, rawDigest string) {
 }
 
 func (d *Daemon) collectAssistantEpisodes(ctx context.Context) (episodes []AssistantEpisodeSummary, runningIDs []string, activeSessions int) {
-	episodes, runningIDs, activeSessions, _ = d.collectAssistantEpisodesStrict(ctx)
+	episodes, runningIDs, activeSessions, err := d.collectAssistantEpisodesStrict(ctx)
+	if err != nil {
+		fmt.Fprintf(d.errLog, "ailang-worldd: assistant episode statuses unavailable: %v\n", err)
+	}
 	return episodes, runningIDs, activeSessions
 }
 
@@ -1352,10 +1358,8 @@ func (d *Daemon) collectAssistantEpisodesStrict(ctx context.Context) (episodes [
 		}
 	}
 
-	statuses, err := assistantail.EvaluateEpisodeStatuses(ctx, d.resolveAssistantAilangBin(), stateInputs)
-	if err != nil {
-		return []AssistantEpisodeSummary{}, []string{}, activeSessions, err
-	}
+	// Without a verdict the episodes are still listed, as "unknown", and the error is returned.
+	statuses, evalErr := assistantail.EvaluateEpisodeStatuses(ctx, d.resolveAssistantAilangBin(), stateInputs)
 	statusByID := make(map[string]string, len(statuses))
 	for _, s := range statuses {
 		statusByID[s.ID] = s.Status
@@ -1426,7 +1430,7 @@ func (d *Daemon) collectAssistantEpisodesStrict(ctx context.Context) (episodes [
 		}
 	}
 	sort.Strings(runningIDs)
-	return episodes, runningIDs, activeSessions, nil
+	return episodes, runningIDs, activeSessions, evalErr
 }
 
 func formatAssistantEpisodeListOutput(episodes []AssistantEpisodeSummary, runningCount, activeSessions int) string {
