@@ -1580,58 +1580,495 @@ func TestFailedDeliveryOtherModes(t *testing.T) {
 }
 
 func TestTickFailedDeliveryReview(t *testing.T) {
-	for _, tc := range []struct {
-		name, branch, list, status, prefix string
-		failUndo                           bool
-	}{
-		{"open", approval.BranchModeContinue, tracedOpenPR, "downgraded_to_draft", "episode failed, review required", false},
-		{"lookup", approval.BranchModeFresh, "error", "delivery_failed", "gh pr list:", false},
-		{"undo", approval.BranchModeContinue, tracedOpenPR, "delivery_failed", "gh pr ready --undo:", true},
-		{"create", approval.BranchModeContinue, "[]", "downgraded_to_draft", "episode failed, review required", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("HOME", t.TempDir())
-			a, due, launched, _ := blockedTickRig(t)
-			st := a.d.schedules
-			rec, _ := st.Get("s")
-			rec.Spec.BranchMode, rec.Spec.MissionBranch, rec.Spec.DeliveryMode = tc.branch, "mission", approval.DeliveryModeAutoMergeOnGreen
-			rec.Spec.AllowAutonomous, rec.Spec.PauseUntilFinished, rec.Spec.CircuitBreaker.MaxConsecutiveFailures = true, false, 1
-			_, err := st.Upsert(rec.Spec, due)
-			scheduleTestOK(t, err)
-			scheduleTestOK(t, os.MkdirAll(a.d.episodeWorktreeDir(reviewEpisode), 0700))
-			scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
-			start := successfulScheduleStart(reviewEpisode)
-			start.Launches[0].Exit = 1
-			mintScheduleSession(a, due, due.Add(30*time.Second), start, false)
-			log := traceScheduleTools(t, tc.list, tc.failUndo)
-			a.d.schedulerDeliveryRunner = func(ctx context.Context, got schedule.ScheduleRecord, ep string, now time.Time) (schedulerDeliveryResult, error) {
-				if got.ActiveEpisode != "" || !got.Paused || !got.Breaker.Paused || got.LastOutcome != "failed" || (tc.branch == approval.BranchModeContinue && got.AwaitingReviewEpisode != ep) {
-					t.Fatalf("runner before delivery: %+v", got)
-				}
-				return a.d.defaultSchedulerDeliveryRunner(ctx, got, ep, now)
+	for _, pauseUntilFinished := range []bool{true, false} {
+		for _, tc := range []struct {
+			name, branch, list, status, prefix string
+			failUndo                           bool
+		}{
+			{"open", approval.BranchModeContinue, tracedOpenPR, "downgraded_to_draft", "episode failed, review required", false},
+			{"lookup", approval.BranchModeFresh, "error", "delivery_failed", "gh pr list:", false},
+			{"undo", approval.BranchModeContinue, tracedOpenPR, "delivery_failed", "gh pr ready --undo:", true},
+			{"create", approval.BranchModeContinue, "[]", "downgraded_to_draft", "episode failed, review required", false},
+		} {
+			modeName := "hands-free"
+			if pauseUntilFinished {
+				modeName = "pause-until-finished"
 			}
-			a.d.runSchedulerTick(boundedTestContext(t), due.Add(time.Minute))
-			reopened, err := schedule.Open(st.Path())
-			scheduleTestOK(t, err)
-			rec, _ = reopened.Get("s")
-			trace := strings.Join(readFakeGHLog(t, log), "\n")
-			if *launched != 0 || rec.LastOutcome != "failed" || !rec.Paused || !rec.Breaker.Paused || rec.AwaitingReviewEpisode != reviewEpisode || rec.LastDeliveryStatus != tc.status || rec.LastMissionCommit != tracedHEAD || !strings.HasPrefix(rec.LastDeliveryNote, tc.prefix) || strings.Contains(trace, "pr merge") {
-				t.Fatalf("record=%+v launches=%d trace=%s", rec, *launched, trace)
-			}
-			switch tc.name {
-			case "open":
-				if trace != tracedLocal+"\n"+tracedList+"\npr ready --undo 42\ngit push" || rec.LastPRNumber != 42 || rec.LastPRURL != "https://example.test/pull/42" {
-					t.Fatalf("open downgrade trace: %s", trace)
+			t.Run(modeName+"/"+tc.name, func(t *testing.T) {
+				t.Setenv("HOME", t.TempDir())
+				a, due, launched, _ := blockedTickRig(t)
+				st := a.d.schedules
+				rec, _ := st.Get("s")
+				rec.Spec.BranchMode, rec.Spec.MissionBranch, rec.Spec.DeliveryMode = tc.branch, "mission", approval.DeliveryModeAutoMergeOnGreen
+				rec.Spec.AllowAutonomous, rec.Spec.PauseUntilFinished, rec.Spec.CircuitBreaker.MaxConsecutiveFailures = true, pauseUntilFinished, 1
+				_, err := st.Upsert(rec.Spec, due)
+				scheduleTestOK(t, err)
+				scheduleTestOK(t, os.MkdirAll(a.d.episodeWorktreeDir(reviewEpisode), 0700))
+				scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
+				start := successfulScheduleStart(reviewEpisode)
+				start.Launches[0].Exit = 1
+				mintScheduleSession(a, due, due.Add(30*time.Second), start, false)
+				log := traceScheduleTools(t, tc.list, tc.failUndo)
+				wantPreReview := ""
+				if pauseUntilFinished && tc.branch == approval.BranchModeContinue {
+					wantPreReview = reviewEpisode
 				}
-			case "lookup", "undo":
-				if strings.Contains(trace, "git push") || strings.Contains(trace, "pr create") || !strings.Contains(trace, tracedList) {
-					t.Fatalf("unsafe or missing lookup: %s", trace)
+				a.d.schedulerDeliveryRunner = func(ctx context.Context, got schedule.ScheduleRecord, ep string, now time.Time) (schedulerDeliveryResult, error) {
+					if got.ActiveEpisode != "" || !got.Paused || !got.Breaker.Paused || got.LastOutcome != "failed" || got.AwaitingReviewEpisode != wantPreReview {
+						t.Fatalf("runner before delivery: %+v (want awaiting=%q)", got, wantPreReview)
+					}
+					return a.d.defaultSchedulerDeliveryRunner(ctx, got, ep, now)
 				}
-			case "create":
-				if trace != tracedLocal+"\n"+tracedList+"\ngit push\npr create --head mission --draft" || rec.LastPRNumber != 42 {
-					t.Fatalf("draft trace: %s", trace)
+				a.d.runSchedulerTick(boundedTestContext(t), due.Add(time.Minute))
+				reopened, err := schedule.Open(st.Path())
+				scheduleTestOK(t, err)
+				rec, _ = reopened.Get("s")
+				trace := strings.Join(readFakeGHLog(t, log), "\n")
+				wantReview := ""
+				if pauseUntilFinished {
+					wantReview = reviewEpisode
 				}
-			}
+				if *launched != 0 || rec.LastOutcome != "failed" || !rec.Paused || !rec.Breaker.Paused || rec.AwaitingReviewEpisode != wantReview || rec.LastDeliveryStatus != tc.status || rec.LastMissionCommit != tracedHEAD || !strings.HasPrefix(rec.LastDeliveryNote, tc.prefix) || strings.Contains(trace, "pr merge") {
+					t.Fatalf("record=%+v launches=%d trace=%s", rec, *launched, trace)
+				}
+				switch tc.name {
+				case "open":
+					if trace != tracedLocal+"\n"+tracedList+"\npr ready --undo 42\ngit push" || rec.LastPRNumber != 42 || rec.LastPRURL != "https://example.test/pull/42" {
+						t.Fatalf("open downgrade trace: %s", trace)
+					}
+				case "lookup", "undo":
+					if strings.Contains(trace, "git push") || strings.Contains(trace, "pr create") || !strings.Contains(trace, tracedList) {
+						t.Fatalf("unsafe or missing lookup: %s", trace)
+					}
+				case "create":
+					if trace != tracedLocal+"\n"+tracedList+"\ngit push\npr create --head mission --draft" || rec.LastPRNumber != 42 {
+						t.Fatalf("draft trace: %s", trace)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestHandsFreeAutoMergeNeverBlocksAwaitingReview(t *testing.T) {
+	setupHandsFreeCase := func(t *testing.T, relFilePath string, ghCfg fakeGHConfig) (approvalRig, string, string, *[]episodeLaunchExec) {
+		t.Helper()
+		a, presetsDir, _ := setupEpisodeLaunchRig(t)
+		ctx := boundedTestContext(t)
+		repoDir := initTestGitRepoWithOriginForDelivery(t)
+
+		presetBytes, err := json.Marshal(map[string]any{
+			"name": "demo-preset",
+			"repo": repoDir,
+			"base": "main",
 		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(presetsDir, "demo-preset.json"), presetBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(presetBytes)
+		presetSHA := hex.EncodeToString(sum[:])
+
+		wsRoot := filepath.Join(t.TempDir(), "workspaces")
+		if err := os.MkdirAll(wsRoot, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		a.d.cfg.WorkspaceRoot = wsRoot
+		a.d.workspace.root = wsRoot
+
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		seedStandingAllowance(t, a, "demo-preset", presetSHA, 10, base.Unix()+86400*7)
+
+		var launched []episodeLaunchExec
+		a.d.episodeLauncher = func(req episodeLaunchExec) error {
+			launched = append(launched, req)
+			return nil
+		}
+
+		spec := approval.ScheduleSpec{
+			Schema:             approval.ScheduleSchema,
+			ID:                 "hands-free-auto",
+			Name:               "Hands-Free Auto Merge",
+			Preset:             "demo-preset",
+			PresetSHA256:       presetSHA,
+			Task:               "Update docs autonomously",
+			TriggerKind:        approval.TriggerInterval,
+			EverySeconds:       600,
+			AllowAutonomous:    true,
+			PauseUntilFinished: false,
+			DeliveryMode:       approval.DeliveryModeAutoMergeOnGreen,
+			DeliveryGuardrails: approval.DeliveryGuardrails{
+				AllowedPaths:    []string{"docs/**"},
+				MaxFiles:        5,
+				MaxChangedLines: 200,
+				RequireGreenCI:  true,
+			},
+			Quotas: approval.QuotaPolicy{Daily: approval.QuotaWindow{MaxRuns: 10}},
+		}
+		if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+			t.Fatalf("Upsert: %v", err)
+		}
+
+		ep1 := "sched-20261209t090000z-aaaa7777"
+		wt1 := filepath.Join(wsRoot, ep1)
+		if err := worktree.Add(ctx, "git", repoDir, wt1, "world/"+ep1, "main"); err != nil {
+			t.Fatalf("worktree.Add: %v", err)
+		}
+		fullPath := filepath.Join(wt1, relFilePath)
+		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fullPath, []byte("hands-free update\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.d.schedules.RecordStart("hands-free-auto", ep1, base); err != nil {
+			t.Fatal(err)
+		}
+		seedFinishedEpisodeSession(t, a, strings.Repeat("1", 64), ep1, base.Unix(), base.Add(time.Minute).Unix())
+
+		logPath := installFakeGH(t, ghCfg)
+		return a, ep1, logPath, &launched
+	}
+
+	t.Run("guardrail-downgrade-records-status-without-blocking", func(t *testing.T) {
+		a, _, logPath, launched := setupHandsFreeCase(t, "host/secret.go", fakeGHConfig{
+			prURL:      "https://github.com/sunholo-data/ailang-world/pull/601",
+			checksJSON: `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]}`,
+		})
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+
+		a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
+
+		rec, _ := a.d.schedules.Get("hands-free-auto")
+		if rec.LastDeliveryStatus != "downgraded_to_draft" || rec.LastPRNumber != 601 {
+			t.Fatalf("got status=%q pr=%d, want downgraded_to_draft pr=601", rec.LastDeliveryStatus, rec.LastPRNumber)
+		}
+		if !strings.Contains(rec.LastDeliveryNote, "outside allowed_paths") {
+			t.Fatalf("expected guardrail reason in LastDeliveryNote, got %q", rec.LastDeliveryNote)
+		}
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("hands-free downgrade must not set AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+		}
+		if runs := a.d.schedules.Runs("hands-free-auto"); len(runs) != 1 || runs[0].HarmGrade == "" {
+			t.Fatalf("expected harm grade recorded, got runs=%+v", runs)
+		}
+		cmds := readFakeGHLog(t, logPath)
+		if !slices.Contains(cmds, "pr ready --undo 601") {
+			t.Fatalf("expected pr ready --undo 601, got %v", cmds)
+		}
+		for _, c := range cmds {
+			if strings.HasPrefix(c, "pr merge ") {
+				t.Fatalf("guardrail downgrade must not merge, got %v", cmds)
+			}
+		}
+
+		// Next due tick launches hands-free without operator intervention.
+		a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+		if len(*launched) != 1 {
+			t.Fatalf("expected next scheduled tick to launch hands-free, got %d launches", len(*launched))
+		}
+	})
+
+	t.Run("failed-ci-downgrades-without-blocking", func(t *testing.T) {
+		a, _, logPath, launched := setupHandsFreeCase(t, "docs/guide.md", fakeGHConfig{
+			prURL:      "https://github.com/sunholo-data/ailang-world/pull/602",
+			checksJSON: `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]}`,
+		})
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+
+		a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
+
+		rec, _ := a.d.schedules.Get("hands-free-auto")
+		if rec.LastDeliveryStatus != "downgraded_to_draft" || rec.LastPRNumber != 602 {
+			t.Fatalf("got status=%q pr=%d, want downgraded_to_draft pr=602", rec.LastDeliveryStatus, rec.LastPRNumber)
+		}
+		if rec.LastDeliveryNote != "CI checks failed (require_green_ci)" {
+			t.Fatalf("LastDeliveryNote = %q, want CI checks failed (require_green_ci)", rec.LastDeliveryNote)
+		}
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("hands-free failed CI must not set AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+		}
+		cmds := readFakeGHLog(t, logPath)
+		if !slices.Contains(cmds, "pr ready --undo 602") {
+			t.Fatalf("expected pr ready --undo 602, got %v", cmds)
+		}
+
+		a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+		if len(*launched) != 1 {
+			t.Fatalf("expected next scheduled tick to launch hands-free, got %d launches", len(*launched))
+		}
+	})
+
+	t.Run("awaiting-ci-leaves-pr-open-and-does-not-block", func(t *testing.T) {
+		a, _, logPath, launched := setupHandsFreeCase(t, "docs/guide.md", fakeGHConfig{
+			prURL:        "https://github.com/sunholo-data/ailang-world/pull/603",
+			prStateJSON:  `{"state":"OPEN"}`,
+			checksJSON:   `{"statusCheckRollup":[{"status":"IN_PROGRESS","conclusion":""}]}`,
+			autoMergeErr: "Pull request Auto merge is not allowed for this repository",
+		})
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+
+		a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
+
+		rec, _ := a.d.schedules.Get("hands-free-auto")
+		if rec.LastDeliveryStatus != "awaiting_ci" || rec.LastPRNumber != 603 {
+			t.Fatalf("got status=%q pr=%d note=%q, want awaiting_ci pr=603", rec.LastDeliveryStatus, rec.LastPRNumber, rec.LastDeliveryNote)
+		}
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("hands-free awaiting_ci must not set AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+		}
+		cmds := readFakeGHLog(t, logPath)
+		if slices.Contains(cmds, "pr view 603 --json state") {
+			t.Fatalf("delivery tick must skip reconcileAwaitingCIPR on the same tick, got %v", cmds)
+		}
+		if slices.Contains(cmds, "pr ready --undo 603") {
+			t.Fatalf("awaiting_ci must not downgrade PR to draft, got %v", cmds)
+		}
+
+		// Subsequent due tick reconciles PR #603 (still OPEN/pending) and still launches next run!
+		a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+		if len(*launched) != 1 {
+			t.Fatalf("expected next scheduled tick to launch hands-free while PR awaits CI, got %d launches", len(*launched))
+		}
+		cmds = readFakeGHLog(t, logPath)
+		if !slices.Contains(cmds, "pr view 603 --json state") {
+			t.Fatalf("expected subsequent tick to check awaiting_ci PR state, got %v", cmds)
+		}
+	})
+
+	t.Run("delivery-error-records-failure-without-blocking", func(t *testing.T) {
+		a, _, _, launched := setupHandsFreeCase(t, "docs/guide.md", fakeGHConfig{})
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+
+		a.d.schedulerDeliveryRunner = func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error) {
+			return schedulerDeliveryResult{CommitSHA: tracedHEAD}, os.ErrPermission
+		}
+
+		a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
+
+		rec, _ := a.d.schedules.Get("hands-free-auto")
+		if rec.LastDeliveryStatus != "delivery_failed" || rec.LastMissionCommit != tracedHEAD {
+			t.Fatalf("got status=%q commit=%q, want delivery_failed", rec.LastDeliveryStatus, rec.LastMissionCommit)
+		}
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("hands-free delivery error must not set AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+		}
+		if runs := a.d.schedules.Runs("hands-free-auto"); len(runs) != 1 || runs[0].HarmGrade == "" {
+			t.Fatalf("expected harm grade recorded on delivery error, got runs=%+v", runs)
+		}
+
+		a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+		if len(*launched) != 1 {
+			t.Fatalf("expected next scheduled tick to launch hands-free after delivery error, got %d launches", len(*launched))
+		}
+	})
+}
+
+func TestHandsFreeNonBlockingReconcileAwaitingCIPR(t *testing.T) {
+	a, presetsDir, _ := setupEpisodeLaunchRig(t)
+	ctx := boundedTestContext(t)
+	repoDir := initTestGitRepoForDelivery(t)
+
+	presetBytes, err := json.Marshal(map[string]any{
+		"name": "demo-preset",
+		"repo": repoDir,
+		"base": "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(presetsDir, "demo-preset.json"), presetBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(presetBytes)
+	presetSHA := hex.EncodeToString(sum[:])
+
+	base := time.Unix(a.d.approveNow(), 0).UTC()
+	seedStandingAllowance(t, a, "demo-preset", presetSHA, 10, base.Unix()+86400*7)
+
+	var launched []episodeLaunchExec
+	a.d.episodeLauncher = func(req episodeLaunchExec) error {
+		launched = append(launched, req)
+		return nil
+	}
+
+	const schedID = "hands-free-ci-merge"
+	const missionBranch = "world/mission/" + schedID
+	if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "branch", missionBranch}); err != nil {
+		t.Fatalf("git branch %s: %v", missionBranch, err)
+	}
+
+	spec := approval.ScheduleSpec{
+		Schema:             approval.ScheduleSchema,
+		ID:                 schedID,
+		Name:               "Hands-Free CI Merge",
+		Preset:             "demo-preset",
+		PresetSHA256:       presetSHA,
+		Task:               "Ship docs",
+		TriggerKind:        approval.TriggerInterval,
+		EverySeconds:       600,
+		AllowAutonomous:    true,
+		PauseUntilFinished: false,
+		BranchMode:         approval.BranchModeContinue,
+		DeliveryMode:       approval.DeliveryModeAutoMergeOnGreen,
+		Quotas:             approval.QuotaPolicy{Daily: approval.QuotaWindow{MaxRuns: 10}},
+	}
+	if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+
+	ep1 := "sched-20261209t090000z-bbbb8888"
+	if err := a.d.schedules.RecordStart(schedID, ep1, base); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.schedules.RecordFinish(schedID, ep1, true, 0, "episode completed", base.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.schedules.RecordDelivery(schedID, strings.Repeat("a", 40), "awaiting_ci", 701, "https://github.com/sunholo-data/ailang-world/pull/701", "PR #701 open awaiting green CI", base.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify AwaitingReviewEpisode is empty.
+	rec, _ := a.d.schedules.Get(schedID)
+	if rec.AwaitingReviewEpisode != "" {
+		t.Fatalf("expected empty AwaitingReviewEpisode, got %q", rec.AwaitingReviewEpisode)
+	}
+
+	// Tick 1 (before due): CI still pending -> does not merge, remains awaiting_ci.
+	logPath := installFakeGH(t, fakeGHConfig{
+		prStateJSON: `{"state":"OPEN"}`,
+		checksJSON:  `{"statusCheckRollup":[{"status":"IN_PROGRESS","conclusion":""}]}`,
+	})
+	a.d.runSchedulerTick(ctx, base.Add(5*time.Minute))
+	rec, _ = a.d.schedules.Get(schedID)
+	if rec.LastDeliveryStatus != "awaiting_ci" || rec.AwaitingReviewEpisode != "" {
+		t.Fatalf("pending CI: status=%q awaiting=%q", rec.LastDeliveryStatus, rec.AwaitingReviewEpisode)
+	}
+	if raw, _ := os.ReadFile(logPath); strings.Contains(string(raw), "pr merge") {
+		t.Fatalf("pending CI must not merge, log:\n%s", string(raw))
+	}
+
+	// Tick 2 (still before due): CI turns green -> non-blocking reconcile squash-merges PR #701
+	// even though AwaitingReviewEpisode == "", and resets stale local mission branch.
+	logPath = installFakeGH(t, fakeGHConfig{
+		prStateJSON: `{"state":"OPEN"}`,
+		checksJSON:  `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]}`,
+	})
+	a.d.runSchedulerTick(ctx, base.Add(6*time.Minute))
+	rec, _ = a.d.schedules.Get(schedID)
+	if rec.LastDeliveryStatus != "merged" || rec.AwaitingReviewEpisode != "" {
+		t.Fatalf("green CI: status=%q awaiting=%q, want merged and empty", rec.LastDeliveryStatus, rec.AwaitingReviewEpisode)
+	}
+	if raw, _ := os.ReadFile(logPath); !strings.Contains(string(raw), "pr merge 701 --squash --delete-branch") {
+		t.Fatalf("expected squash-merge of PR #701, log:\n%s", string(raw))
+	}
+	if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "show-ref", "--verify", "refs/heads/" + missionBranch}); err == nil {
+		t.Fatalf("expected stale local branch %s to be deleted after merge", missionBranch)
+	}
+
+	// Tick 3 (past due): launches fresh without --branch.
+	a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+	if len(launched) != 1 {
+		t.Fatalf("expected 1 launch, got %d", len(launched))
+	}
+	if slices.Contains(launched[0].Args, "--branch") {
+		t.Fatalf("expected fresh launch without --branch after merge, got %v", launched[0].Args)
+	}
+}
+
+func TestHandsFreeTickSelfHealsPreExistingAwaitingReview(t *testing.T) {
+	a, presetsDir, _ := setupEpisodeLaunchRig(t)
+	ctx := boundedTestContext(t)
+	repoDir := initTestGitRepoForDelivery(t)
+
+	presetBytes, err := json.Marshal(map[string]any{
+		"name": "demo-preset",
+		"repo": repoDir,
+		"base": "main",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(presetsDir, "demo-preset.json"), presetBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(presetBytes)
+	presetSHA := hex.EncodeToString(sum[:])
+
+	wsRoot := filepath.Join(t.TempDir(), "workspaces")
+	if err := os.MkdirAll(wsRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a.d.cfg.WorkspaceRoot = wsRoot
+	a.d.workspace.root = wsRoot
+
+	base := time.Unix(a.d.approveNow(), 0).UTC()
+	seedStandingAllowance(t, a, "demo-preset", presetSHA, 10, base.Unix()+86400*7)
+
+	var launched []episodeLaunchExec
+	a.d.episodeLauncher = func(req episodeLaunchExec) error {
+		launched = append(launched, req)
+		return nil
+	}
+
+	const schedID = "self-heal-hands-free"
+	spec := approval.ScheduleSpec{
+		Schema:             approval.ScheduleSchema,
+		ID:                 schedID,
+		Name:               "Self-Heal Hands-Free",
+		Preset:             "demo-preset",
+		PresetSHA256:       presetSHA,
+		Task:               "Keep shipping",
+		TriggerKind:        approval.TriggerInterval,
+		EverySeconds:       600,
+		AllowAutonomous:    true,
+		PauseUntilFinished: false,
+		DeliveryMode:       approval.DeliveryModeAutoMergeOnGreen,
+		Quotas:             approval.QuotaPolicy{Daily: approval.QuotaWindow{MaxRuns: 10}},
+	}
+	if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+
+	// Simulate pre-upgrade schedules.json state where awaiting_review_episode + blocked were set
+	// AND the old worktree still exists on disk (so isEpisodeFinishedOrCleaned is false).
+	ep1 := "sched-20261209t090000z-cccc9999"
+	if err := os.MkdirAll(filepath.Join(wsRoot, ep1), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.schedules.RecordStart(schedID, ep1, base); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.schedules.RecordFinish(schedID, ep1, true, 0, "episode completed", base.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.d.schedules.RecordDelivery(schedID, strings.Repeat("c", 40), "downgraded_to_draft", 801, "https://github.com/sunholo-data/ailang-world/pull/801", "outside allowed_paths", base.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.schedules.SetAwaitingReview(schedID, ep1, base.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.schedules.SetBlocked(schedID, "awaiting_review", ep1, base.Add(10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Next due tick self-heals AwaitingReviewEpisode + Blocked and immediately launches!
+	a.d.runSchedulerTick(ctx, base.Add(15*time.Minute))
+
+	rec, _ := a.d.schedules.Get(schedID)
+	if rec.AwaitingReviewEpisode != "" {
+		t.Fatalf("expected pre-existing AwaitingReviewEpisode to self-heal, got %q", rec.AwaitingReviewEpisode)
+	}
+	if rec.Blocked != (schedule.BlockState{}) {
+		t.Fatalf("expected Blocked to clear on self-heal, got %+v", rec.Blocked)
+	}
+	if len(launched) != 1 {
+		t.Fatalf("expected due hands-free schedule to launch immediately after self-heal, got %d launches", len(launched))
 	}
 }

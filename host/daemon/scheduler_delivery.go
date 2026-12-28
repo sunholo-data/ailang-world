@@ -151,22 +151,31 @@ func (d *Daemon) missionBranchExists(ctx context.Context, rec schedule.ScheduleR
 	return strings.TrimSpace(rec.LastMissionCommit) != ""
 }
 
-// reconcileAwaitingCIPR checks whether a schedule blocked on an `awaiting_ci`,
-// `downgraded_to_draft`, or `draft_pr` PR has since been merged or closed on
-// GitHub — or, for `awaiting_ci` `auto_merge_on_green_ci` schedules on repos
-// where `gh pr merge --auto` is unavailable (no branch protection rule),
-// directly squash-merges the open PR once all CI checks are green. When
-// resolved, it updates delivery state (marking "merged" or "closed"), deletes
-// any stale local mission branch for `branch_mode: "continue"`, clears
-// awaiting_review_episode, and returns the updated record with cleared=true.
+// reconcileAwaitingCIPR checks whether a schedule's open PR has since been
+// merged or closed on GitHub — or, for `awaiting_ci` `auto_merge_on_green_ci`
+// schedules on repos where `gh pr merge --auto` is unavailable (no branch
+// protection rule), directly squash-merges the open PR once all CI checks are
+// green. When `AwaitingReviewEpisode` is set, it reconciles `awaiting_ci`,
+// `downgraded_to_draft`, and `draft_pr` PRs and clears `awaiting_review_episode`
+// on resolution. When `AwaitingReviewEpisode` is empty (hands-free schedules),
+// it reconciles `awaiting_ci` PRs non-blockingly. When resolved, it updates
+// delivery state (marking "merged" or "closed"), deletes any stale local
+// mission branch for `branch_mode: "continue"` when idle, and returns the
+// updated record with resolved=true.
 func (d *Daemon) reconcileAwaitingCIPR(ctx context.Context, rec schedule.ScheduleRecord, nowUTC time.Time) (schedule.ScheduleRecord, bool) {
-	if rec.LastOutcome == schedule.OutcomeFailed || rec.AwaitingReviewEpisode == "" || rec.LastPRNumber <= 0 {
+	if rec.LastOutcome == schedule.OutcomeFailed || rec.LastPRNumber <= 0 {
 		return rec, false
 	}
-	switch rec.LastDeliveryStatus {
-	case "awaiting_ci", "downgraded_to_draft", "draft_pr":
-	default:
-		return rec, false
+	if rec.AwaitingReviewEpisode == "" {
+		if rec.LastDeliveryStatus != "awaiting_ci" {
+			return rec, false
+		}
+	} else {
+		switch rec.LastDeliveryStatus {
+		case "awaiting_ci", "downgraded_to_draft", "draft_pr":
+		default:
+			return rec, false
+		}
 	}
 	repoDir, baseBranch := d.presetRepoAndBase(rec.Spec.Preset)
 	if repoDir == "" {
@@ -218,11 +227,13 @@ func (d *Daemon) reconcileAwaitingCIPR(ctx context.Context, rec schedule.Schedul
 			nowUTC,
 		)
 	}
-	if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue {
+	if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue && rec.ActiveEpisode == "" {
 		resetLocalMissionBranch(ctx, repoDir, missionBranchForSpec(rec.Spec))
 	}
-	if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, "", nowUTC); err == nil {
-		return updated, true
+	if rec.AwaitingReviewEpisode != "" {
+		if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, "", nowUTC); err == nil {
+			return updated, true
+		}
 	}
 	if updated, ok := d.schedules.Get(rec.Spec.ID); ok {
 		return updated, true

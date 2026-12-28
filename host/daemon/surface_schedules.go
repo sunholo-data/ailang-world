@@ -1112,6 +1112,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		}
 		activeLive := false
 		justSetAwaitingReview := false
+		justDelivered := false
 		if rec.ActiveEpisode == "" {
 			d.noteEarlyEnd(rec.Spec.ID, "", "", nowUnix)
 		}
@@ -1180,11 +1181,12 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					}
 				}
 				readableFailedAuto := err == nil && everMinted && !operator && outcome == schedule.OutcomeFailed && effectiveDeliveryMode(rec.Spec) == approval.DeliveryModeAutoMergeOnGreen
-				if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue && (err != nil || readableFailedAuto) {
+				if rec.Spec.PauseUntilFinished && effectiveBranchMode(rec.Spec) == approval.BranchModeContinue && (err != nil || readableFailedAuto) {
 					if _, err := d.schedules.SetAwaitingReview(id, finishedEpisode, nowUTC); err != nil {
 						fmt.Fprintf(d.errLog, "ailang-worldd: scheduler review %s failed: %v\n", id, err)
 						return false
 					}
+					justSetAwaitingReview = true
 				}
 				if err := d.schedules.RecordFinish(id, finishedEpisode, outcome == schedule.OutcomeOK, 0, reason, nowUTC); err != nil {
 					fmt.Fprintf(d.errLog, "ailang-worldd: scheduler record finish %s failed: %v\n", id, err)
@@ -1208,10 +1210,10 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				if everMinted && !operator {
 					branchMode := effectiveBranchMode(rec.Spec)
 					deliveryMode := effectiveDeliveryMode(rec.Spec)
-					failedAuto := rec.LastOutcome == schedule.OutcomeFailed && deliveryMode == approval.DeliveryModeAutoMergeOnGreen
 					var deliveryRes schedulerDeliveryResult
 					var deliveryErr error
 					if branchMode == approval.BranchModeContinue || deliveryMode != approval.DeliveryModeWorktreeOnly {
+						justDelivered = true
 						deliveryRes, deliveryErr = d.runSchedulerDelivery(ctx, rec, finishedEpisode, nowUTC)
 						if deliveryErr != nil {
 							fmt.Fprintf(d.errLog, "ailang-worldd: scheduler delivery %s (%s) failed: %v\n", rec.Spec.ID, finishedEpisode, deliveryErr)
@@ -1232,18 +1234,20 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					}
 
 					needsReview := false
-					switch {
-					case deliveryRes.NeedsReview:
-						needsReview = true
-					case deliveryErr != nil && (rec.Spec.PauseUntilFinished || failedAuto):
-						needsReview = true
-					case branchMode == approval.BranchModeContinue && deliveryErr == nil:
-						// Chained mission branch succeeded without downgrade: keep advancing overnight.
-						needsReview = false
-					case deliveryMode == approval.DeliveryModeAutoMergeOnGreen && (deliveryRes.Status == "merged" || deliveryRes.Status == "auto_merge_armed"):
-						needsReview = false
-					case rec.Spec.PauseUntilFinished && d.episodeHasPendingReview(ctx, finishedEpisode):
-						needsReview = true
+					if rec.Spec.PauseUntilFinished {
+						switch {
+						case deliveryRes.NeedsReview:
+							needsReview = true
+						case deliveryErr != nil:
+							needsReview = true
+						case branchMode == approval.BranchModeContinue && deliveryErr == nil:
+							// Chained mission branch succeeded without downgrade: keep advancing overnight.
+							needsReview = false
+						case deliveryMode == approval.DeliveryModeAutoMergeOnGreen && (deliveryRes.Status == "merged" || deliveryRes.Status == "auto_merge_armed"):
+							needsReview = false
+						case d.episodeHasPendingReview(ctx, finishedEpisode):
+							needsReview = true
+						}
 					}
 					if needsReview && rec.AwaitingReviewEpisode != finishedEpisode {
 						if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, finishedEpisode, nowUTC); err == nil {
@@ -1267,7 +1271,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		}
 
 		if rec.AwaitingReviewEpisode != "" {
-			if d.isEpisodeFinishedOrCleaned(ctx, rec.AwaitingReviewEpisode) {
+			if !rec.Spec.PauseUntilFinished || d.isEpisodeFinishedOrCleaned(ctx, rec.AwaitingReviewEpisode) {
 				if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, "", nowUTC); err == nil {
 					rec = updated
 				}
@@ -1281,6 +1285,12 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			} else {
 				d.recordScheduleBlock(ctx, rec, "awaiting_review", rec.AwaitingReviewEpisode, nowUTC)
 				continue
+			}
+		}
+
+		if rec.AwaitingReviewEpisode == "" && !justDelivered && rec.LastDeliveryStatus == "awaiting_ci" && rec.LastPRNumber > 0 {
+			if updated, reconciled := d.reconcileAwaitingCIPR(ctx, rec, nowUTC); reconciled {
+				rec = updated
 			}
 		}
 
@@ -1605,7 +1615,7 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 		ctx, cancel := d.readCtx(r)
 		defer cancel()
 
-		if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue && rec.AwaitingReviewEpisode != "" {
+		if rec.Spec.PauseUntilFinished && effectiveBranchMode(rec.Spec) == approval.BranchModeContinue && rec.AwaitingReviewEpisode != "" {
 			writeApprovalRefusal(w, http.StatusConflict, "AwaitingReview", "awaiting review of episode "+rec.AwaitingReviewEpisode)
 			return
 		}
