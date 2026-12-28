@@ -347,6 +347,7 @@ func TestCredentialsMethodsRequireADeadline(t *testing.T) {
 	errs["FailOnboarding"] = c.FailOnboarding(ctx, "oa-00000000000000000000000000000001", 1, OperatorOwner{}, 1000)
 	errs["ExpireClaimedOnboarding"] = c.ExpireClaimedOnboarding(ctx, "oa-00000000000000000000000000000001", 1, 1600)
 	errs["CancelClaimedOnboarding"] = c.CancelClaimedOnboarding(ctx, "oa-00000000000000000000000000000001", 1, 1000)
+	_, errs["ReadOnboardingEffect"] = c.ReadOnboardingEffect(ctx, "oa-00000000000000000000000000000001")
 	for name, err := range errs {
 		if !errors.Is(err, ErrNoDeadline) {
 			t.Errorf("%s(Background) = %v, want ErrNoDeadline", name, err)

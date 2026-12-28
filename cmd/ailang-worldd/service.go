@@ -110,6 +110,8 @@ type serviceEnv struct {
 	operatorAgentRun      operatorAgentRunner
 	operatorSupervisorCap func(time.Duration) (<-chan time.Time, func())
 	operatorCatalogue     func(runnerConfig) []byte
+	onboardingLoop        bool
+	onboardingHooks       *onboardingPublishHooks
 
 	// epochRegistry and worldPublish are install's nomination seams (service_nominate.go).
 	epochRegistry func(db string) (transitionreg.EpochRegistry, bool, error)

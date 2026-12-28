@@ -110,7 +110,7 @@ func runOperatorRunner(args []string, errOut io.Writer, e serviceEnv) int {
 
 func (e serviceEnv) runOperatorPreparationLoop(errOut io.Writer, c runnerConfig, h store.OperatorHeartbeat,
 	src operatorStartSource, stops <-chan os.Signal, ticks <-chan time.Time, lock *os.File) int {
-	var recoveryCursor string
+	var recoveryCursor, onboardingCursor string
 	for {
 		select {
 		case <-stops:
@@ -171,6 +171,17 @@ func (e serviceEnv) runOperatorPreparationLoop(errOut io.Writer, c runnerConfig,
 				fmt.Fprintln(errOut, busy.Error())
 			case err != nil && !errors.Is(err, store.ErrOperatorMissing):
 				fmt.Fprintln(errOut, finishRefusal(err))
+			}
+		}
+		if e.onboardingLoop {
+			onbCtx, onbCancel := e.operatorContext(onboardingTurnBudget)
+			_, onbErr := e.runOnboardingTurn(onbCtx, h, &onboardingCursor, stops, lock, errOut, e.onboardingHooks)
+			onbCancel()
+			if errors.Is(onbErr, errOperatorDraining) {
+				return 0
+			}
+			if onbErr != nil && !errors.Is(onbErr, store.ErrOperatorMissing) {
+				fmt.Fprintf(errOut, "onboarding turn: %v\n", onbErr)
 			}
 		}
 		select {
@@ -300,7 +311,34 @@ func runnerCancel(c runnerConfig, id string, now int64) error {
 	return runnerWrite(c.Credentials, func(db *store.Credentials) error {
 		ctx, cancel := budgetContext(time.Second)
 		defer cancel()
-		return db.CancelUnstartedOperatorAction(ctx, id, now)
+		_, opErr := db.OperatorAction(ctx, id, now)
+		inOp := opErr == nil
+		if opErr != nil && !errors.Is(opErr, store.ErrOperatorMissing) {
+			return opErr
+		}
+		onbRow, onbErr := db.ReadOnboardingAction(ctx, id, now)
+		inOnb := onbErr == nil
+		var older *store.OlderCredentialsStoreError
+		if onbErr != nil && !errors.Is(onbErr, store.ErrOperatorMissing) && !errors.As(onbErr, &older) {
+			return onbErr
+		}
+		switch {
+		case inOp && inOnb:
+			return store.ErrOperatorConflict
+		case inOp:
+			return db.CancelUnstartedOperatorAction(ctx, id, now)
+		case inOnb:
+			switch onbRow.State {
+			case "claimed":
+				return db.CancelClaimedOnboarding(ctx, onbRow.ID, onbRow.Generation, now)
+			case "draft", "requested", "confirmed":
+				return db.CancelOnboarding(ctx, onbRow.ID, onbRow.Generation, now)
+			default:
+				return store.ErrOperatorConflict
+			}
+		default:
+			return store.ErrOperatorConflict
+		}
 	})
 }
 
