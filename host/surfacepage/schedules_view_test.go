@@ -1,0 +1,423 @@
+package surfacepage
+
+import (
+	"bytes"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestSchedulesViewMarkupAndCSP(t *testing.T) {
+	for _, want := range []string{
+		`<a href="/surface#schedules" id="schedules-angle">Schedules<span class="angle-count" id="schedules-angle-count" hidden></span></a>`,
+		`<section id="schedules-stage" aria-label="Schedules and quotas" hidden inert></section>`,
+	} {
+		if !bytes.Contains(AppShell, []byte(want)) {
+			t.Errorf("AppShell missing %s", want)
+		}
+	}
+	if !bytes.Contains(ReposPage, []byte(`<a href="/surface#schedules" id="schedules-angle">Schedules</a>`)) {
+		t.Error("ReposPage missing top-nav Schedules link")
+	}
+	schedIdx, appIdx := bytes.Index(AppScript, schedulesViewScript), bytes.Index(AppScript, timelineScript)
+	if schedIdx < 0 || schedIdx > appIdx {
+		t.Error("schedules-view.js must be embedded in AppScript before app.js")
+	}
+	for _, want := range []string{
+		`#schedules-stage[hidden]`,
+		`#stage[data-view="schedules"] #L0`,
+		`.sched-qbar-fill`,
+		`.sched-drawer`,
+		`prefers-reduced-motion: reduce`,
+	} {
+		if !bytes.Contains(AppStyle, []byte(want)) {
+			t.Errorf("AppStyle missing %s", want)
+		}
+	}
+
+	src := string(schedulesViewScript)
+	if m := regexp.MustCompile(`\b(innerHTML|outerHTML|insertAdjacentHTML|eval)\b`).FindString(src); m != "" {
+		t.Errorf("schedules-view.js violates strict CSP by using %q", m)
+	}
+	if !strings.Contains(src, "credentials: 'omit'") || !strings.Contains(src, "cache: 'no-store'") {
+		t.Error("schedules-view.js must pass credentials: 'omit' and cache: 'no-store' on fetches")
+	}
+}
+
+func TestSchedulesViewNode(t *testing.T) {
+	runNodeHarness(t, schedulesViewHarness, map[string][]byte{
+		"schedules-view.js": schedulesViewScript,
+	})
+}
+
+const schedulesViewHarness = `
+'use strict';
+const assert = require('node:assert/strict');
+require('./schedules-view.js');
+const sv = globalThis.WorldSchedulesView;
+assert.ok(sv, 'WorldSchedulesView must be exported');
+
+// 1. quotaTier matches Z3-verified assistantail/policy.quotaTier inline rows
+const tierRows = [
+  [0, 0, 'unlimited'],
+  [5, 0, 'unlimited'],
+  [0, -1, 'unlimited'],
+  [0, 4, 'ok'],
+  [2, 4, 'ok'],
+  [3, 4, 'warn'],
+  [4, 4, 'capped'],
+  [6, 4, 'capped'],
+  [14, 20, 'ok'],
+  [15, 20, 'warn'],
+  [20, 20, 'capped'],
+];
+for (const [used, limit, want] of tierRows) {
+  assert.equal(sv.quotaTier(used, limit), want, 'quotaTier(' + used + ',' + limit + ')');
+}
+
+// 2. Formatting helpers
+assert.equal(sv.formatInterval(3600), 'every 1h');
+assert.equal(sv.formatInterval(5400), 'every 90m');
+assert.equal(sv.formatInterval(10800), 'every 3h');
+assert.equal(sv.formatInterval(86400), 'every 24h');
+assert.equal(sv.formatInterval(90), 'every 90s');
+assert.equal(sv.formatTrigger({ trigger_kind: 'interval', every_seconds: 10800 }), 'every 3h');
+assert.equal(sv.formatTrigger({ trigger_kind: 'cron', cron_expr: '23 1,13 * * *' }), 'cron: 23 1,13 * * *');
+assert.equal(sv.formatTrigger({ trigger_kind: 'event', event_source: 'github:pr' }), 'event: github:pr');
+
+assert.deepEqual(sv.formatDelivery({ delivery_mode: 'auto_merge_on_green_ci', allow_autonomous: true, pause_until_finished: false, branch_mode: 'fresh' }), {
+  mode: 'auto_merge_on_green_ci',
+  modeLabel: 'auto-merge',
+  autonomyLabel: 'hands-free',
+  branchLabel: 'fresh branch',
+});
+assert.equal(sv.formatDelivery({ delivery_mode: 'auto_draft_pr', pause_until_finished: true }).modeLabel, 'draft PR');
+assert.equal(sv.formatDelivery({ delivery_mode: 'auto_draft_pr', pause_until_finished: true }).autonomyLabel, 'pause until finished');
+
+// 3. UTC reset countdowns (2026-12-28T20:15:00Z is a Monday)
+const monEvening = Date.UTC(2026, 11, 28, 20, 15, 0);
+const dailyReset = sv.dailyResetCountdown(monEvening);
+assert.equal(dailyReset.text, 'Resets in 3h 45m');
+assert.equal(dailyReset.nextUTCISO, '2026-12-29T00:00:00.000Z');
+const weeklyReset = sv.weeklyResetCountdown(monEvening);
+assert.equal(weeklyReset.text, 'Resets Mon 00:00Z');
+assert.equal(weeklyReset.nextUTCISO, '2027-01-04T00:00:00.000Z');
+
+// 4. Safe GitHub PR URL validation
+assert.equal(sv.isSafeGitHubPRURL('https://github.com/sunholo-data/ailang-world/pull/1234'), true);
+assert.equal(sv.isSafeGitHubPRURL('javascript:alert(1)'), false);
+assert.equal(sv.isSafeGitHubPRURL('http://github.com/sunholo-data/ailang-world/pull/1234'), false);
+assert.equal(sv.isSafeGitHubPRURL('https://evil.example/sunholo-data/ailang-world/pull/1234'), false);
+
+// 5. buildUpsertSpec preserves advanced fields on edit and handles trigger switching
+const existingSpec = {
+  schema: 'world/schedule/v1',
+  id: 'world-ui-polish',
+  name: 'World UI Polish',
+  preset: 'world-ui',
+  preset_sha256: 'a'.repeat(64),
+  fallback_presets: ['world-ui-codex'],
+  task: 'Polish UI notes',
+  trigger_kind: 'interval',
+  every_seconds: 10800,
+  allow_autonomous: true,
+  pause_until_finished: false,
+  skip_without_open_bad_ui_notes: true,
+  delivery_mode: 'auto_merge_on_green_ci',
+  branch_mode: 'fresh',
+  delivery_guardrails: {
+    allowed_paths: ['host/surfacepage/**'],
+    max_changed_files: 12,
+    max_diff_lines: 600,
+  },
+  circuit_breaker: {
+    max_consecutive_failures: 3,
+    cooldown_seconds: 1800,
+    pause_on_drift: true,
+  },
+  quotas: {
+    daily: { max_runs: 4, max_cost_usd: 15.0 },
+    weekly: { max_runs: 20 },
+  },
+};
+
+{
+  const { spec, error } = sv.buildUpsertSpec({
+    id: 'attempted-change',
+    name: 'World UI Polish v2',
+    preset: 'world-ui',
+    fallback_presets: 'world-ui-codex, world-ui-agy',
+    trigger_kind: 'cron',
+    every_seconds: 10800,
+    cron_expr: '23 1,13 * * *',
+    daily_max_runs: 6,
+    weekly_max_runs: 24,
+    monthly_max_runs: 0,
+    delivery_mode: 'auto_merge_on_green_ci',
+    branch_mode: 'fresh',
+    allow_autonomous: true,
+    pause_until_finished: false,
+    min_free_memory_mb: 2048,
+    task: 'Polish UI notes updated',
+  }, existingSpec);
+  assert.equal(error, '');
+  assert.equal(spec.id, 'world-ui-polish', 'ID stays locked on edit');
+  assert.equal(spec.preset_sha256, 'a'.repeat(64), 'preset_sha256 preserved when preset unchanged');
+  assert.deepEqual(spec.delivery_guardrails, existingSpec.delivery_guardrails, 'delivery_guardrails preserved');
+  assert.deepEqual(spec.circuit_breaker, existingSpec.circuit_breaker, 'circuit_breaker preserved');
+  assert.equal(spec.skip_without_open_bad_ui_notes, true, 'skip_without_open_bad_ui_notes preserved');
+  assert.equal(spec.quotas.daily.max_runs, 6);
+  assert.equal(spec.quotas.daily.max_cost_usd, 15.0, 'max_cost_usd preserved');
+  assert.equal(spec.quotas.weekly.max_runs, 24);
+  assert.equal(spec.quotas.monthly, undefined);
+  assert.equal(spec.trigger_kind, 'cron');
+  assert.equal(spec.cron_expr, '23 1,13 * * *');
+  assert.equal('every_seconds' in spec, false, 'cron trigger clears every_seconds');
+  assert.deepEqual(spec.fallback_presets, ['world-ui-codex', 'world-ui-agy']);
+}
+
+{
+  const { spec, error } = sv.buildUpsertSpec({
+    name: 'Switched preset',
+    preset: 'world-ui-codex',
+    fallback_presets: '',
+    trigger_kind: 'interval',
+    every_seconds: 5400,
+    daily_max_runs: 4,
+    weekly_max_runs: 20,
+    monthly_max_runs: 0,
+    delivery_mode: 'auto_draft_pr',
+    branch_mode: 'continue',
+    allow_autonomous: true,
+    pause_until_finished: true,
+    task: 'Run task',
+  }, existingSpec);
+  assert.equal(error, '');
+  assert.equal('preset_sha256' in spec, false, 'preset_sha256 cleared when preset changes');
+  assert.equal('cron_expr' in spec, false);
+  assert.equal(spec.every_seconds, 5400);
+}
+
+// Validation failures
+assert.ok(sv.buildUpsertSpec({ id: '', name: 'x', preset: 'p', task: 't', trigger_kind: 'interval', every_seconds: 3600 }, null).error);
+assert.ok(sv.buildUpsertSpec({ id: 'ok', name: 'x', preset: 'p', task: 't', trigger_kind: 'interval', every_seconds: 3600, fallback_presets: 'a,b,c,d,e' }, null).error);
+
+// 6. Fleet summary & filtering
+const nowUnix = Math.floor(monEvening / 1000);
+const sampleSchedules = [
+  {
+    spec: existingSpec,
+    paused: false,
+    active_episode: 'sched-ep-1',
+    next_run_at_unix: nowUnix + 3600,
+    last_delivery_status: 'merged',
+    last_pr_number: 1205,
+    last_pr_url: 'https://github.com/sunholo-data/ailang-world/pull/1205',
+    usage: { daily_runs: 3, weekly_runs: 15, monthly_runs: 40, daily_cost_usd: 1.5 },
+    autonomy: { clean_streak_h0: 8, h0: 8, h1: 0, h2: 0, h3: 0, window_days: 30, hint: 'promote_ready' },
+  },
+  {
+    spec: {
+      schema: 'world/schedule/v1',
+      id: 'nightly-audit',
+      name: 'Nightly Audit',
+      preset: 'world-audit',
+      task: 'Run audit checks',
+      trigger_kind: 'cron',
+      cron_expr: '0 2 * * *',
+      allow_autonomous: true,
+      delivery_mode: 'auto_draft_pr',
+      quotas: { daily: { max_runs: 2 }, weekly: { max_runs: 10 } },
+    },
+    paused: true,
+    pause_reason: 'paused from surface',
+    usage: { daily_runs: 2, weekly_runs: 10, monthly_runs: 22 },
+    autonomy: { clean_streak_h0: 0, h0: 4, h1: 2, h2: 1, h3: 0, window_days: 30, hint: 'demote_watch' },
+  },
+];
+const sampleAllowances = [
+  { allowance_id: 'al-1', preset_name: 'world-ui', repo: 'sunholo-data/ailang-world', draws_today: 8, max_per_day: 10, expires_at: nowUnix + 864000, stale: false },
+  { allowance_id: 'al-2', preset_name: 'world-audit', repo: 'sunholo-data/ailang-world', draws_today: 0, max_per_day: 10, expires_at: nowUnix + 864000, stale: true, stale_reason: 'preset changed' },
+];
+const samplePresets = [
+  { name: 'world-ui', repo: 'sunholo-data/ailang-world', agent: 'claude' },
+  { name: 'world-ui-codex', repo: 'sunholo-data/ailang-world', agent: 'codex' },
+  { name: 'world-audit', repo: 'sunholo-data/ailang-world', agent: 'claude' },
+];
+
+const sum = sv.computeFleetSummary(sampleSchedules, sampleAllowances, nowUnix);
+assert.equal(sum.schedules.total, 2);
+assert.equal(sum.schedules.active, 1);
+assert.equal(sum.schedules.running, 1);
+assert.equal(sum.schedules.paused, 1);
+assert.equal(sum.schedules.attentionCount, 1);
+assert.equal(sum.daily.used, 5);
+assert.equal(sum.daily.limit, 6);
+assert.equal(sum.daily.tier, 'warn');
+assert.equal(sum.allowances.active, 1);
+assert.equal(sum.allowances.stale, 1);
+
+assert.equal(sv.filterSchedules(sampleSchedules, { filter: 'running' }).length, 1);
+assert.equal(sv.filterSchedules(sampleSchedules, { filter: 'paused' }).length, 1);
+assert.equal(sv.filterSchedules(sampleSchedules, { filter: 'capped' }).length, 2);
+assert.equal(sv.filterSchedules(sampleSchedules, { query: 'audit' }).length, 1);
+
+// 7. Full DOM rendering & interaction test
+class FakeNode {
+  constructor(tag) {
+    this.tagName = String(tag).toUpperCase();
+    this.id = '';
+    this.className = '';
+    this.children = [];
+    this.attrs = {};
+    this.style = {};
+    this.on = {};
+    this.hidden = false;
+    this.disabled = false;
+    this.checked = false;
+    this.selected = false;
+    this.value = '';
+    this.href = '';
+    this._text = '';
+    const classes = new Set();
+    this.classList = {
+      add: (...cs) => cs.forEach(c => classes.add(c)),
+      remove: (...cs) => cs.forEach(c => classes.delete(c)),
+      toggle: (c, force) => { const next = force === undefined ? !classes.has(c) : Boolean(force); if (next) classes.add(c); else classes.delete(c); return next; },
+      contains: c => classes.has(c),
+    };
+  }
+  get textContent() { return this.children.length ? this.children.map(c => c.textContent).join(' ') : this._text; }
+  set textContent(v) { this._text = String(v); this.children = []; }
+  append(...kids) { this.children.push(...kids); }
+  replaceChildren(...kids) { this._text = ''; this.children = kids; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k]; }
+  addEventListener(ev, fn) { (this.on[ev] ||= []).push(fn); }
+  focus() {}
+  async fire(ev, payload = {}) {
+    for (const fn of this.on[ev] || []) await fn({ target: this, preventDefault() {}, stopPropagation() {}, ...payload });
+  }
+  findAll(pred, out = []) {
+    for (const c of this.children) {
+      if (pred(c)) out.push(c);
+      c.findAll(pred, out);
+    }
+    return out;
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  querySelectorAll(sel) {
+    if (sel.startsWith('#')) return this.findAll(c => c.id === sel.slice(1));
+    if (sel.startsWith('.')) return this.findAll(c => String(c.className).split(/\s+/).includes(sel.slice(1)));
+    const m = /^\[([\w-]+)="([^"]+)"\]$/.exec(sel);
+    if (m) return this.findAll(c => c.attrs[m[1]] === m[2]);
+    return this.findAll(c => c.tagName === sel.toUpperCase());
+  }
+}
+
+const settle = () => new Promise(r => setImmediate(r));
+
+(async () => {
+  const badge = new FakeNode('span');
+  badge.id = 'schedules-angle-count';
+  badge.hidden = true;
+  const stage = new FakeNode('section');
+  const fetches = [];
+  const doc = {
+    createElement: tag => new FakeNode(tag),
+    getElementById: id => id === 'schedules-angle-count' ? badge : null,
+  };
+  const win = {
+    setInterval: () => 1,
+    clearInterval: () => {},
+    fetch: async (url, opts) => {
+      fetches.push({ url, opts });
+      if (opts && opts.method === 'POST') {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ v: 1, ok: true }) };
+      }
+      if (url === '/surface/schedules.json') {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-schedules/v1', now: nowUnix, schedules: sampleSchedules }) };
+      }
+      if (url === '/surface/allowances.json') {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-allowances/v1', now: nowUnix, allowances: sampleAllowances }) };
+      }
+      if (url === '/surface/presets.json') {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-presets/v1', presets: samplePresets }) };
+      }
+      return { ok: false, status: 404, text: async () => '{}' };
+    },
+  };
+
+  const view = sv.createSchedulesView(doc, win);
+  view.open(stage);
+  await settle();
+  await settle();
+
+  // Every fetch used Tailscale-safe credentials: 'omit' & cache: 'no-store'
+  assert.equal(fetches.length, 3);
+  for (const f of fetches) {
+    assert.equal(f.opts.credentials, 'omit', f.url + ' must omit credentials');
+    assert.equal(f.opts.cache, 'no-store', f.url + ' must set cache: no-store');
+  }
+
+  // Badge updated with attention count
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, '1');
+
+  // Rendered KPI cards, allowances panel (auto-shown because world-audit is stale), and 2 schedule cards
+  assert.equal(stage.querySelectorAll('.sched-kpi-card').length, 4);
+  const alPanel = stage.querySelector('#sched-allowances-panel');
+  assert.ok(alPanel && alPanel.hidden === false, 'allowances panel auto-opens when stale allowances exist');
+  assert.ok(alPanel.textContent.includes('STALE'));
+  assert.ok(alPanel.querySelector('.sched-renew-link').href.includes('/surface/repos?preset=world-audit'));
+
+  const cards = stage.querySelectorAll('.sched-card');
+  assert.equal(cards.length, 2);
+  assert.ok(cards[0].textContent.includes('World UI Polish'));
+  assert.ok(cards[0].textContent.includes('promote_ready'));
+  assert.ok(cards[0].textContent.includes('PR #1205'));
+
+  // Two-step remove does NOT post on first click
+  const removeBtn = cards[1].querySelectorAll('button').find(b => b.textContent === 'Remove');
+  assert.ok(removeBtn, 'Remove button present');
+  const postCountBefore = fetches.filter(f => f.opts.method === 'POST').length;
+  await removeBtn.fire('click');
+  assert.equal(fetches.filter(f => f.opts.method === 'POST').length, postCountBefore, 'first Remove click only asks confirmation');
+  const confirmBtn = stage.querySelectorAll('button').find(b => b.textContent === 'Confirm remove');
+  assert.ok(confirmBtn, 'Confirm remove button rendered');
+  await confirmBtn.fire('click');
+  await settle();
+  const rmPost = fetches.find(f => f.opts.method === 'POST' && JSON.parse(f.opts.body).action === 'remove');
+  assert.ok(rmPost, 'Confirm remove posts remove action');
+  assert.equal(JSON.parse(rmPost.opts.body).id, 'nightly-audit');
+
+  // Edit drawer preserves delivery_guardrails and submits upsert
+  const editBtn = stage.querySelectorAll('.sched-card')[0].querySelectorAll('button').find(b => b.textContent === 'Edit');
+  await editBtn.fire('click');
+  assert.ok(stage.querySelector('.sched-drawer'), 'Edit opens drawer');
+  assert.equal(stage.querySelector('#sched-form-id').disabled, true, 'ID locked on edit');
+  const dailyInp = stage.querySelector('#sched-form-q-daily');
+  dailyInp.value = '8';
+  await dailyInp.fire('input');
+  await stage.querySelector('.sched-drawer-form').fire('submit');
+  await settle();
+  const upsertPost = fetches.find(f => f.opts.method === 'POST' && JSON.parse(f.opts.body).action === 'upsert');
+  assert.ok(upsertPost, 'Submitting drawer posts upsert');
+  const upsertBody = JSON.parse(upsertPost.opts.body);
+  assert.equal(upsertBody.spec.quotas.daily.max_runs, 8);
+  assert.deepEqual(upsertBody.spec.delivery_guardrails, existingSpec.delivery_guardrails, 'upsert preserves delivery_guardrails');
+  assert.equal(stage.querySelector('.sched-drawer'), null, 'drawer closes on success');
+
+  // Escape closes drawer when open
+  view.openDrawer(null);
+  assert.ok(stage.querySelector('.sched-drawer'));
+  assert.equal(view.handleEscape(), true);
+  assert.equal(stage.querySelector('.sched-drawer'), null);
+  assert.equal(view.handleEscape(), false);
+
+  console.log('HARNESS PASS');
+})().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
+`
