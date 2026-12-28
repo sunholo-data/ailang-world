@@ -867,8 +867,12 @@ func TestSchedulerTickRecordsBlockedReason(t *testing.T) {
 		a, due, launched, log := blockedTickRig(t)
 		st := a.d.schedules
 		ctx := boundedTestContext(t)
+		rec, _ := st.Get("s")
+		rec.Spec.PauseUntilFinished = true
+		_, err := st.Upsert(rec.Spec, due.Add(-600*time.Second))
+		scheduleTestOK(t, err)
 		scheduleTestOK(t, os.MkdirAll(a.d.episodeWorktreeDir(reviewEpisode), 0700))
-		_, err := st.SetAwaitingReview("s", reviewEpisode, due)
+		_, err = st.SetAwaitingReview("s", reviewEpisode, due)
 		scheduleTestOK(t, err)
 		scheduleTestOK(t, st.RecordDelivery("s", "", tc.status, 0, tc.pr, "", due))
 		before, err := os.Open(st.Path())
@@ -897,7 +901,7 @@ func TestSchedulerTickRecordsBlockedReason(t *testing.T) {
 			}
 		}
 		scheduleTestOK(t, first.Close())
-		rec, _ := st.Get("s")
+		rec, _ = st.Get("s")
 		want := fmt.Sprintf("ailang-worldd: scheduler s not launched: awaiting_review %s (since %s)%s\n", reviewEpisode, due.Format(time.RFC3339), tc.suffix)
 		if rec.Blocked != (schedule.BlockState{Kind: "awaiting_review", Detail: reviewEpisode, SinceUnix: due.Unix()}) || *launched != 0 || log.String() != want {
 			t.Fatalf("%s: block=%+v launches=%d log=%q want %q", tc.status, rec.Blocked, *launched, log.String(), want)
@@ -941,8 +945,14 @@ func TestSchedulerTickClearsStaleBlock(t *testing.T) {
 		other, err := schedule.Open(st.Path())
 		scheduleTestOK(t, err)
 		rec, _ := other.Get("s")
+		if kind == "paused-review" || kind == "event" || kind == "cleaned" {
+			rec.Spec.PauseUntilFinished = true
+		}
 		if kind == "future" || kind == "cleaned" {
 			_, err = other.Upsert(rec.Spec, due)
+			scheduleTestOK(t, err)
+		} else if rec.Spec.PauseUntilFinished {
+			_, err = other.Upsert(rec.Spec, due.Add(-600*time.Second))
 			scheduleTestOK(t, err)
 		}
 		if kind == "paused" || kind == "paused-review" {
@@ -1900,7 +1910,7 @@ func TestUnreadEpisodeBlocksContinueBranchUntilReview(t *testing.T) {
 			rec, _ := st.Get("s")
 			rec.Spec.PresetSHA256 = d.presetSHA256(rec.Spec.Preset)
 			rec.Spec.BranchMode, rec.Spec.DeliveryMode = approval.BranchModeContinue, approval.DeliveryModeAutoMergeOnGreen
-			rec.Spec.AllowAutonomous, rec.Spec.CircuitBreaker.MaxConsecutiveFailures = true, 0
+			rec.Spec.AllowAutonomous, rec.Spec.PauseUntilFinished, rec.Spec.CircuitBreaker.MaxConsecutiveFailures = true, true, 0
 			_, err = st.Upsert(rec.Spec, due)
 			scheduleTestOK(t, err)
 			seedStandingAllowance(t, a, rec.Spec.Preset, rec.Spec.PresetSHA256, 5, due.Unix()+86400)
@@ -1951,6 +1961,7 @@ func TestUnreadEpisodeBlocksContinueBranchUntilReview(t *testing.T) {
 		st := a.d.schedules
 		rec, _ := st.Get("s")
 		rec.Spec.BranchMode = approval.BranchModeContinue
+		rec.Spec.PauseUntilFinished = true
 		_, err := st.Upsert(rec.Spec, due)
 		scheduleTestOK(t, err)
 		scheduleTestOK(t, st.RecordStart("s", reviewEpisode, due))
