@@ -3209,6 +3209,8 @@
     const p = new URLSearchParams(String(search || '').replace(/^\?/, ''));
     const keys = [...p.keys()];
     if (keys.length === 0) return {};
+    // Links World.app opens in the system browser for a Passkey step name no state.
+    if (keys.every(k => k === 'upgrade' || k === 'allow_domain' || k === 'subdomains')) return {};
     if (keys.length !== 2 || p.getAll('brane').length !== 1 || p.getAll('at').length !== 1) return null;
     return { brane: p.get('brane'), at: p.get('at') };
   }
