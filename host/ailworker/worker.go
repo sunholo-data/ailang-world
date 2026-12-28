@@ -60,8 +60,9 @@ func ResolveAilangBin() (string, error) {
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		for _, rel := range []string{
-			filepath.Join(".pinned-ailang", "ailang"),
 			filepath.Join(".pinned-ailang", pins.ReleaseFor(pins.RoleInterpreter).Release, "ailang"),
+			filepath.Join(".pinned-ailang-tools", pins.ReleaseFor(pins.RoleTool).Release, "ailang"),
+			filepath.Join(".pinned-ailang", "ailang"),
 			filepath.Join(".local", "bin", "ailang"),
 		} {
 			cand := filepath.Join(home, rel)

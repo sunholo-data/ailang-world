@@ -2,9 +2,40 @@ package ailworker
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/sunholo-data/ailang-world/host/pins"
 )
+
+func TestResolveAilangBinPrefersVersionedPin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("AILANG_BIN", "")
+	SetDefaultBin("")
+	t.Cleanup(func() { SetDefaultBin("") })
+
+	rel := pins.ReleaseFor(pins.RoleInterpreter).Release
+	unversioned := filepath.Join(home, ".pinned-ailang", "ailang")
+	versioned := filepath.Join(home, ".pinned-ailang", rel, "ailang")
+	for _, p := range []string{unversioned, versioned} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ResolveAilangBin()
+	if err != nil {
+		t.Fatalf("ResolveAilangBin: %v", err)
+	}
+	if got != versioned {
+		t.Fatalf("ResolveAilangBin = %q, want versioned pin %q (must not pick stale unversioned %q)", got, versioned, unversioned)
+	}
+}
 
 func TestWarmPureAILANGWorkerSubMillisecondCalls(t *testing.T) {
 	if _, err := ResolveAilangBin(); err != nil {
