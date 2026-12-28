@@ -76,6 +76,16 @@ type surfaceUIFeedbackItem struct {
 	Viewport     string             `json:"viewport,omitempty"`
 	ClickTrail   []uiTelemetryEvent `json:"click_trail,omitempty"`
 	RecentErrors []uiTelemetryEvent `json:"recent_errors,omitempty"`
+
+	// The episode currently working on this note, and the PR it opened.
+	ClaimedEpisode  string `json:"claimed_episode,omitempty"`
+	ClaimedPreset   string `json:"claimed_preset,omitempty"`
+	ClaimedAt       string `json:"claimed_at,omitempty"`
+	ClaimedPRNumber int    `json:"claimed_pr_number,omitempty"`
+	ClaimedPRURL    string `json:"claimed_pr_url,omitempty"`
+	// The episode and merged PR that resolved it, when a person did not.
+	ResolvedEpisode string `json:"resolved_episode,omitempty"`
+	ResolvedPRURL   string `json:"resolved_pr_url,omitempty"`
 }
 
 type surfaceUIFeedbackResponse struct {
@@ -554,9 +564,11 @@ func (d *Daemon) handleSurfaceUIFeedbackPost(w http.ResponseWriter, r *http.Requ
 		if action == "resolve" {
 			items[idx].Status = "resolved"
 			items[idx].ResolvedAt = nowRFC3339
+			items[idx].releaseClaim()
 		} else {
 			items[idx].Status = "open"
 			items[idx].ResolvedAt = ""
+			items[idx].ResolvedEpisode, items[idx].ResolvedPRURL = "", ""
 		}
 		updated := items[idx]
 		writeErr := writeUIFeedbackAtomicLocked(path, items)
@@ -663,30 +675,15 @@ func formatUIFeedbackPromptItem(it surfaceUIFeedbackItem) string {
 	return fmt.Sprintf("- [%s]: %q", it.ID, comment)
 }
 
-// formatOpenUIFeedbackForPrompt formats open operator UI feedback items from
-// ui-feedback.jsonl as a compact markdown section for Surface UI schedules.
-// Returns "" when no open items exist.
-func (d *Daemon) formatOpenUIFeedbackForPrompt() string {
-	if d == nil {
-		return ""
-	}
-	path := d.uiFeedbackPath()
-	if path == "" {
-		return ""
-	}
-
-	d.uiFeedbackMu.Lock()
-	rawItems, err := readUIFeedbackLocked(path)
-	d.uiFeedbackMu.Unlock()
-	if err != nil || len(rawItems) == 0 {
-		return ""
-	}
-
+// formatUIFeedbackForPrompt renders the newest open notes as a markdown section
+// for Surface UI schedules, and returns the IDs of the "bad" notes it handed over.
+// A "bad" note is included only when policy selected it. Returns "" for no notes.
+func formatUIFeedbackForPrompt(rawItems []surfaceUIFeedbackItem, selectable map[string]bool) (string, []string) {
 	var badItems, goodItems []surfaceUIFeedbackItem
 	openCount := 0
 	for i := len(rawItems) - 1; i >= 0 && openCount < maxUIFeedbackPromptItems; i-- {
 		it := rawItems[i]
-		if it.Status != "open" {
+		if it.Status != "open" || (it.Sentiment != "good" && !selectable[it.ID]) {
 			continue
 		}
 		openCount++
@@ -697,7 +694,11 @@ func (d *Daemon) formatOpenUIFeedbackForPrompt() string {
 		}
 	}
 	if openCount == 0 {
-		return ""
+		return "", nil
+	}
+	given := make([]string, 0, len(badItems))
+	for _, it := range badItems {
+		given = append(given, it.ID)
 	}
 
 	var b strings.Builder
@@ -721,7 +722,10 @@ func (d *Daemon) formatOpenUIFeedbackForPrompt() string {
 		}
 	}
 	b.WriteString("\nAddress the top open `👎 Needs work` item(s) first, protect `👍 Looks good` items from regressions, and cite any addressed feedback IDs (e.g. `fb-1797416401-f12f26`) in your commit message.")
-	return b.String()
+	if len(given) > 0 {
+		b.WriteString("\nEnd your final message with one line, `UI-Notes-Addressed: <note IDs>`, listing only the `👎 Needs work` notes you actually fixed (or `none`). World marks exactly those notes resolved once the PR is merged.")
+	}
+	return b.String(), given
 }
 
 func readUITelemetryLocked(path string) ([]uiTelemetryEvent, error) {

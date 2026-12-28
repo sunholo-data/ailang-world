@@ -13,6 +13,7 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/authority"
+	"github.com/sunholo-data/ailang-world/host/episodeguard"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
 
@@ -104,6 +105,31 @@ func (e serviceEnv) prepareOperatorStart(ctx context.Context, c runnerConfig, ow
 		if err := runnerPath(c.Home, filepath.Dir(in.TokenPath), c.UID, true, 0700); err != nil {
 			return fmt.Errorf("private session directory: %w", err)
 		}
+		// Shared duplicate-launch guard: runs BEFORE claiming, worktree creation,
+		// or session minting in the operator runner.
+		var guardRes episodeguard.Reservation
+		if in.Start.Task != nil && strings.TrimSpace(in.Start.Task.SHA256) != "" {
+			_, altDigest := episodeguard.TaskTextDigests(action.Task)
+			var guardErr error
+			guardRes, guardErr = episodeGuardCheck(ctx, episodeguard.Request{
+				CredentialsPath: c.Credentials,
+				Preset:          in.Start.Preset.Name,
+				EpisodeID:       in.Start.Episode,
+				TaskSHA256:      in.Start.Task.SHA256,
+				AltTaskSHA256:   altDigest,
+				Source:          "operator",
+				Now:             src.clock(),
+			})
+			if guardErr != nil {
+				return guardErr
+			}
+		}
+		minted := false
+		defer func() {
+			if !minted {
+				_ = guardRes.Release(src.clock())
+			}
+		}()
 		// Hold lifecycle exclusion across the last stop check and claim.
 		// The exclusive episode description covers all later effects.
 		admission, err := runnerLifecycleLock(filepath.Dir(e.paths.Record))
@@ -154,6 +180,8 @@ func (e serviceEnv) prepareOperatorStart(ctx context.Context, c runnerConfig, ow
 		}); err != nil {
 			return fmt.Errorf("%w; %s", err, reconcileStartCommand(row.ID))
 		}
+		minted = true
+		_ = guardRes.BindEpisode(in.Start.Episode, true, src.clock())
 		if err := publishOperatorStartFiles(ctx, c, held, row.ID, token, src.clock, checkpoint); err != nil {
 			return fmt.Errorf("%w; %s", err, reconcileStartCommand(row.ID))
 		}

@@ -2868,7 +2868,7 @@ ailang-worldd schedule add --file apps/world-assistant/heartbeat.schedule.json -
 ailang-worldd schedule list --schedules-file "$dir/schedules.json"
 ailang-worldd schedule list --schedules-file "$dir/schedules.json" --json
 ```
-An overdue schedule may report awaiting_review, overlap, cooldown, quota, breaker_limit, allowance, exec_profile or claude_token. Illustrative text: `  blocked since 2026-12-22T09:00:00Z: quota daily`.
+An overdue schedule may report awaiting_review, overlap, cooldown, quota, breaker_limit, allowance, exec_profile, claude_token, duplicate or ui_notes. Illustrative text: `  blocked since 2026-12-22T09:00:00Z: quota daily`.
 
 claude_token means the daemon needs CLAUDE_CODE_OAUTH_TOKEN. Run claude setup-token and save the export in ~/.config/ailang/secrets.env with mode 600.
 
@@ -2882,4 +2882,8 @@ The scheduler can finish after the launcher exits and the episode has been quiet
 GET `/surface/schedules.json` includes the optional `early_end_wait` object with `reason` and `since_unix` (the first second that reason was observed for the active episode). Reasons are `lock_held`, `lock_error`, `count_absent`, `count_ahead`, `resumed`, `exit_unproven` (the launcher did not confirm that the agent's processes were gone, which includes every interactive and ACP launch), `launch_lock_left`, `finish_record_present`, `read_error`, `not_quiet` and `in_flight`. While early reconciliation holds the episode admission guard, a commit request can return HTTP 503 `EpisodeFinishing`. Retry shortly.
 
 If episode state is unreadable, scheduled reconciliation retries until 12 hours 30 minutes from the run start, then records failure and retains the worktree. Continue-mode schedules await operator review.
+A launch is refused when an episode with the same preset and the same task is already running. This holds for the terminal, the web app, operator starts and schedules. `--confirm-duplicate` on `ailang-worldd run`, `episode start` or `schedule run-now` launches it anyway. A schedule refused this way records `duplicate` and stays due.
+
+For a schedule that works through UI notes, `schedule add --skip-without-open-bad-ui-notes` skips a due run, recording `ui_notes`, while no "Needs work" note is available. A note is held by one episode at a time, including while that episode's PR is open. It is resolved when the PR merges and the episode's final message lists its ID on a line starting `UI-Notes-Addressed:`. Closing the PR without merging makes the note available again.
+
 For the same-origin surface, POST to `/surface/schedules` with `Content-Type: application/json` and `{"v":1,"action":"run-now","id":"<id>"}`. A 409 `OverlapActive` means a previous episode is live, `PreviousFinishing` means retry after the scheduler tick reconciles it, and `AwaitingReview` means resolve the review or explicitly resume as operator. The synchronous CLI `schedule run-now` accounts for its own launched wrapper.

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/episodeguard"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/verbs"
 )
@@ -278,6 +279,17 @@ func (d *Daemon) handleOperatorRequest(w http.ResponseWriter, r *http.Request, o
 		}
 		writeApprovalJSON(w, http.StatusOK, operatorStatusFor(row, now))
 		return
+	}
+	if a.Intent.Kind == "start" {
+		if dupCheckErr := d.checkEpisodeDuplicateOnly(ctx, a.Intent.Preset, body.Task, now); dupCheckErr != nil {
+			var dupErr *episodeguard.DuplicateError
+			if errors.As(dupCheckErr, &dupErr) {
+				writeDuplicateEpisodeRefusal(w, dupErr)
+				return
+			}
+			d.operatorError(w, dupCheckErr)
+			return
+		}
 	}
 	wr, err := d.openConfirmationWriter()
 	if err != nil {

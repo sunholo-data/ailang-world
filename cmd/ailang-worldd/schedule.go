@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/episodeguard"
 	"github.com/sunholo-data/ailang-world/host/schedule"
+	"github.com/sunholo-data/ailang-world/host/store"
 )
 
 const scheduleHelp = `usage: ailang-worldd schedule <list|add|pause|resume|remove|run-now> [flags]
@@ -220,6 +222,7 @@ func runScheduleAdd(args []string, stdout, stderr io.Writer, env sessionEnv) int
 	maxCostWeek := fs.Float64("max-cost-week", 0, "max USD cost per rolling 7 days")
 	maxCostMonth := fs.Float64("max-cost-month", 0, "max USD cost per rolling 30 days")
 	allowAutonomous := fs.Bool("allow-autonomous", false, "opt into bounded autonomous scheduling")
+	skipWithoutBadUINotes := fs.Bool("skip-without-open-bad-ui-notes", false, "skip due Surface UI schedule runs when no open bad UI feedback notes exist")
 	presetsDir := fs.String("presets-dir", defaultPresetsDir(), "presets directory used to resolve preset_sha256 when omitted")
 	asJSON := fs.Bool("json", false, "emit JSON")
 
@@ -247,16 +250,17 @@ func runScheduleAdd(args []string, stdout, stderr io.Writer, env sessionEnv) int
 		}
 	} else {
 		spec = approval.ScheduleSpec{
-			Schema:          approval.ScheduleSchema,
-			ID:              strings.TrimSpace(*id),
-			Name:            strings.TrimSpace(*name),
-			Preset:          strings.TrimSpace(*preset),
-			FallbackPresets: []string(fallbackPresets),
-			MinFreeMemoryMB: *minFreeMemoryMB,
-			Task:            strings.TrimSpace(*task),
-			Agent:           strings.TrimSpace(*agent),
-			Model:           strings.TrimSpace(*model),
-			AllowAutonomous: *allowAutonomous,
+			Schema:                    approval.ScheduleSchema,
+			ID:                        strings.TrimSpace(*id),
+			Name:                      strings.TrimSpace(*name),
+			Preset:                    strings.TrimSpace(*preset),
+			FallbackPresets:           []string(fallbackPresets),
+			MinFreeMemoryMB:           *minFreeMemoryMB,
+			Task:                      strings.TrimSpace(*task),
+			Agent:                     strings.TrimSpace(*agent),
+			Model:                     strings.TrimSpace(*model),
+			AllowAutonomous:           *allowAutonomous,
+			SkipWithoutOpenBadUINotes: *skipWithoutBadUINotes,
 			Quotas: approval.QuotaPolicy{
 				Daily:   approval.QuotaWindow{MaxRuns: *maxDay, MaxCostUSD: *maxCostDay},
 				Weekly:  approval.QuotaWindow{MaxRuns: *maxWeek, MaxCostUSD: *maxCostWeek},
@@ -443,6 +447,7 @@ func runScheduleRunNow(args []string, stdout, stderr io.Writer, env sessionEnv) 
 	fs.Usage = func() {}
 	schedFile := fs.String("schedules-file", defaultSchedulesFile(), "path to schedules.json")
 	presetsDir := fs.String("presets-dir", defaultPresetsDir(), "launch presets directory")
+	confirmDuplicate := fs.Bool("confirm-duplicate", false, "allow running even when an identical preset+task episode is already running")
 
 	target, flagArgs := splitScheduleTargetAndFlags(args, map[string]bool{
 		"--schedules-file": true, "-schedules-file": true,
@@ -481,13 +486,47 @@ func runScheduleRunNow(args []string, stdout, stderr io.Writer, env sessionEnv) 
 		return exitUsage
 	}
 
-	sessionsDir := filepath.Join(filepath.Dir(filepath.Clean(*schedFile)), "sessions")
+	var randSuffix [4]byte
+	_, _ = rand.Read(randSuffix[:])
+	episodeID := fmt.Sprintf("sched-%s-%s", now.Format("20060102t150405z"), hex.EncodeToString(randSuffix[:]))
+
+	worldDir := filepath.Dir(filepath.Clean(*schedFile))
+	credPath := filepath.Join(worldDir, store.CredentialsFileName)
+	worldDBPath := filepath.Join(worldDir, "world.db")
+	fileDigest, rawDigest := episodeguard.TaskTextDigests(rec.Spec.Task)
+	guardCtx, cancelGuard := budgetContext(15 * time.Second)
+	guardRes, guardErr := episodeGuardCheck(guardCtx, episodeguard.Request{
+		CredentialsPath:  credPath,
+		WorldDBPath:      worldDBPath,
+		Preset:           rec.Spec.Preset,
+		EpisodeID:        episodeID,
+		TaskSHA256:       fileDigest,
+		AltTaskSHA256:    rawDigest,
+		ConfirmDuplicate: *confirmDuplicate,
+		Source:           "schedule",
+		Now:              now.Unix(),
+	})
+	cancelGuard()
+	if guardErr != nil {
+		var dupErr *episodeguard.DuplicateError
+		if errors.As(guardErr, &dupErr) {
+			_ = st.RecordSkip(target, "duplicate: "+dupErr.Error(), now)
+			fmt.Fprintf(stderr, "ailang-worldd schedule run-now: refused: %s (pass --confirm-duplicate to run anyway)\n", dupErr.Error())
+			return exitUsage
+		}
+		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: %v\n", guardErr)
+		return exitFatal
+	}
+
+	sessionsDir := filepath.Join(worldDir, "sessions")
 	if err := os.MkdirAll(sessionsDir, 0o700); err != nil {
+		_ = guardRes.Release(now.Unix())
 		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: %v\n", err)
 		return exitFatal
 	}
 	tmpTask, err := os.CreateTemp(sessionsDir, "sched-cli-*.task.md")
 	if err != nil {
+		_ = guardRes.Release(now.Unix())
 		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: %v\n", err)
 		return exitFatal
 	}
@@ -496,15 +535,20 @@ func runScheduleRunNow(args []string, stdout, stderr io.Writer, env sessionEnv) 
 	_, _ = io.WriteString(tmpTask, rec.Spec.Task+"\n")
 	_ = tmpTask.Close()
 
-	var randSuffix [4]byte
-	_, _ = rand.Read(randSuffix[:])
-	episodeID := fmt.Sprintf("sched-%s-%s", now.Format("20060102t150405z"), hex.EncodeToString(randSuffix[:]))
 	if err := st.RecordStart(target, episodeID, now); err != nil {
+		_ = os.Remove(taskPath)
+		_ = guardRes.Release(now.Unix())
 		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: %v\n", err)
 		return exitFatal
 	}
 
 	runArgs := []string{rec.Spec.Preset, "--episode", episodeID, "--task", taskPath}
+	if guardRes.LaunchID != "" {
+		runArgs = append(runArgs, "--launch-id", guardRes.LaunchID)
+	}
+	if *confirmDuplicate {
+		runArgs = append(runArgs, "--confirm-duplicate")
+	}
 	if *presetsDir != "" {
 		runArgs = append(runArgs, "--presets-dir", *presetsDir)
 	}
