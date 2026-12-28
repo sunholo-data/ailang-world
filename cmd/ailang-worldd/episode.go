@@ -258,6 +258,8 @@ func runEpisodeStart(args []string, stdout, stderr io.Writer, env sessionEnv) in
 	ephemeralContainer := fs.Bool("ephemeral-container", false, "unattended single-episode container mint (Linux-only, gated by container fence)")
 	acpFlag := fs.Bool("acp", false, "launch headless via Agent Client Protocol (ACP) over stdio; requires --launch")
 	acpCmd := fs.String("acp-cmd", "", "explicit ACP harness command (implies --acp); requires --launch")
+	confirmDuplicate := fs.Bool("confirm-duplicate", false, "allow starting an episode even when an identical preset+task episode is already running")
+	launchID := fs.String("launch-id", "", "durable server launch identifier to bind to this episode")
 	if episodeFlagSetSeen != nil {
 		episodeFlagSetSeen(fs)
 	}
@@ -356,7 +358,7 @@ func runEpisodeStart(args []string, stdout, stderr io.Writer, env sessionEnv) in
 
 	// Launch presets validate before daemon contact and share the existing fence.
 	if *preset != "" && *preset != "se-tools" {
-		return runPresetEpisodeStart(fs, positional, *preset, *presetsDir, *profilesDir, *task, grantSpecs, *fromAllowance, stdout, stderr, env)
+		return runPresetEpisodeStart(fs, positional, *preset, *presetsDir, *profilesDir, *task, grantSpecs, *fromAllowance, *confirmDuplicate, *launchID, stdout, stderr, env)
 	}
 
 	// 1. Validate everything before the daemon check and the fence.

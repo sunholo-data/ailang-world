@@ -691,11 +691,22 @@ func (d *Daemon) buildAssistantPolicyEnvelope(
 			Paused: s.Paused,
 		})
 	}
+	episodes := make([]assistantail.RelatedEpisodeCandidate, 0, len(snap.Daemon.Episodes))
+	for _, ep := range snap.Daemon.Episodes {
+		episodes = append(episodes, assistantail.RelatedEpisodeCandidate{
+			ID:        ep.ID,
+			Preset:    ep.Preset,
+			App:       ep.App,
+			Status:    ep.Status,
+			TaskTitle: ep.TaskTitle,
+		})
+	}
 	env := assistantail.Envelope{
 		Proposals:  proposals,
 		A2UICards:  a2uiCards,
 		Presets:    presets,
 		Schedules:  schedules,
+		Episodes:   episodes,
 		UserPrompt: strings.TrimSpace(userPrompt),
 	}
 	if viewCtx != nil {

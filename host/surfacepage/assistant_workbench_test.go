@@ -1935,7 +1935,8 @@ const doc = {
 };
 
 const storageMap = new Map();
-let activeEpisodes = [];
+let launches = [];
+let episodes = [];
 
 const win = {
   location: { href: 'http://127.0.0.1:7644/surface#apps', pathname: '/surface', search: '', hash: '#apps' },
@@ -1953,22 +1954,16 @@ const win = {
   requestAnimationFrame(fn) { fn(); },
   fetch: async (url) => {
     if (url === '/surface/episode-launch') {
-      // Real daemon returns preset without episode ID (spawned asynchronously).
+      // The daemon reserves the launch, then the episode is spawned asynchronously.
+      launches = [{ launch_id: 'lnch-1', preset: 'ailang-world', task_sha256: 'sha256:aa', status: 'launching', running: true }];
       return {
         ok: true,
         status: 200,
-        json: async () => ({ schema: 'world/surface-episode-launch/v1', status: 'launching', preset: 'ailang-world' }),
+        json: async () => ({ schema: 'world/surface-episode-launch/v1', status: 'launching', preset: 'ailang-world', launch_id: 'lnch-1', task_sha256: 'sha256:aa' }),
       };
     }
-    if (url === '/v1/health') {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          status: 'ok',
-          active: { in_flight: 0, sessions: activeEpisodes.map(ep => ({ episode: ep, last_call_unix: 1 })) },
-        }),
-      };
+    if (url === '/surface/episode-launches.json') {
+      return { ok: true, status: 200, json: async () => ({ launches, episodes }) };
     }
     return { ok: true, status: 200, json: async () => ({}) };
   },
@@ -1991,7 +1986,7 @@ const api = ctxObj.WorldAssistantWorkbench;
     },
   ]));
 
-  const inst = api.initAssistantWorkbench(doc, win);
+  let inst = api.initAssistantWorkbench(doc, win);
   inst.openDrawer();
   await new Promise(r => setImmediate(r));
 
@@ -2002,27 +1997,47 @@ const api = ctxObj.WorldAssistantWorkbench;
   await new Promise(r => setImmediate(r));
   await new Promise(r => setImmediate(r));
 
-  // Now daemon health reports the spawned episode ID.
-  activeEpisodes = ['ailang-world-2612262306'];
-  // Backdate launchedAt > 15s to reproduce the regression where preset-name mismatch falsely marked it finished!
-  inst.state.turns[1].actions[0].launchedAt = Date.now() - 20000;
-  await inst.loadHealth();
+  const action = () => inst.state.turns[1].actions[0];
+  const buttons = (label) => body.findAll(n => n.tagName === 'BUTTON' && n.textContent === label).length;
+  const link = (text) => body.findAll(n => n.tagName === 'A' && n.textContent.includes(text))[0];
+  const other = { id: 'ailang-world-2612262299', preset: 'ailang-world', task_sha256: 'sha256:other', status: 'running' };
+  assert.equal(action().launchId, 'lnch-1', 'keeps the server launch ID');
+  assert.equal(buttons('Launch'), 0, 'no plain Launch while the launch is starting');
 
-  const action = inst.state.turns[1].actions[0];
-  assert.equal(action.launchedEpisode, 'ailang-world-2612262306', 'bound real episode ID from /v1/health');
-  assert.equal(action.launchState, 'working', 'stays working past 15s while active');
-  assert.equal(body.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Launch').length, 0, 'Launch button stays hidden while working');
-  const epLink = body.findAll(n => n.tagName === 'A' && n.href === '#review/ailang-world-2612262306')[0];
-  assert.ok(epLink, 'direct #review/<episode> link rendered while working');
-
-  // Once episode exits from /v1/health active sessions, transitions cleanly to Finished + Review & finish PR link.
-  activeEpisodes = [];
+  // The server binds the launch to its episode. Another episode of the same preset is not ours.
+  const ep = 'ailang-world-2612262306';
+  episodes = [other, { id: ep, preset: 'ailang-world', task_sha256: 'sha256:aa', status: 'running' }];
+  launches = [{ launch_id: 'lnch-1', episode_id: ep, preset: 'ailang-world', task_sha256: 'sha256:aa', status: 'running', running: true }];
   await inst.loadHealth();
-  assert.equal(action.launchState, 'finished', 'transitions to finished when episode leaves active sessions');
-  const runAgainBtn = body.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Run again')[0];
-  assert.ok(runAgainBtn, 'Run again button rendered when finished');
-  const finishLink = body.findAll(n => n.tagName === 'A' && n.textContent.includes('Review & finish PR'))[0];
-  assert.ok(finishLink && finishLink.href === '#review/ailang-world-2612262306', 'Review & finish PR link points to #review/<episode>');
+  assert.equal(action().launchedEpisode, ep, 'bound the episode ID the server reported');
+  assert.equal(buttons('Launch') + buttons('Run again'), 0, 'no launch button while working');
+  assert.equal(link('Open episode').href, '#review/' + ep);
+
+  // A reload keeps the card working: the browser stores the launch ID, never a status.
+  const stored = JSON.parse(storageMap.get('world.assistant.messages.v1'))[1].actions[0];
+  assert.equal(stored.launchId, 'lnch-1');
+  assert.equal('launchState' in stored || '_inflightLaunch' in stored, false, 'no status in browser storage');
+  body.children = [space];
+  inst = api.initAssistantWorkbench(doc, win);
+  inst.openDrawer();
+  await inst.loadHealth();
+  assert.equal(buttons('Launch') + buttons('Run again'), 0, 'no launch button after a reload');
+  assert.equal(link('Open episode').href, '#review/' + ep);
+
+  // The server reports the end.
+  episodes = [other];
+  launches = [{ launch_id: 'lnch-1', episode_id: ep, preset: 'ailang-world', task_sha256: 'sha256:aa', status: 'awaiting_review', running: false }];
+  await inst.loadHealth();
+  assert.ok(buttons('Run again') > 0, 'Run again once the episode has ended');
+  assert.equal(link('Review & finish PR').href, '#review/' + ep);
+
+  // A card that was never launched is not working, even while its preset is busy. An old
+  // stored card that claims to be working is not believed either.
+  inst.state.turns[1].actions = [{ kind: 'episode_launch', label: 'New', preset: 'ailang-world', task: 'New work', task_sha256: 'sha256:new', launchState: 'working' }];
+  episodes = [other];
+  launches = [];
+  await inst.loadHealth();
+  assert.ok(buttons('Launch') > 0, 'an unlaunched card offers Launch');
 })().catch((err) => {
   console.error(err);
   process.exit(1);
@@ -2175,6 +2190,7 @@ const win = {
           status: 'launched',
           preset: 'ailang-world',
           episode: 'ailang-world-2612262399',
+          launch_id: 'lnch-2',
         }),
       };
     }
@@ -2237,7 +2253,9 @@ const api = ctxObj.WorldAssistantWorkbench;
   assert.equal(launchPayloads.length, 2, 'second launch POST sent on Launch anyway');
   assert.equal(launchPayloads[1].confirm_duplicate, true, 'Launch anyway sets confirm_duplicate: true');
   const action = inst.state.turns[1].actions[0];
-  assert.equal(action.launchState, 'working', 'transitions to working after confirmed launch');
+  assert.equal(action.launchId, 'lnch-2', 'keeps the confirmed launch ID');
+  assert.ok(body.findAll(n => n.tagName === 'A' && n.href === '#review/ailang-world-2612262399')[0], 'the card links to the new episode');
+  assert.equal(body.findAll(n => n.tagName === 'BUTTON' && n.textContent === 'Launch').length, 0, 'the card is working');
   assert.equal(action.launchedEpisode, 'ailang-world-2612262399', 'binds new episode ID');
 })().catch((err) => {
   console.error(err);

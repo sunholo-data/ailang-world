@@ -658,6 +658,22 @@
   color: var(--text);
 }
 
+.asw-action-overlap {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: rgba(217, 119, 6, 0.08);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.asw-action-overlap-label {
+  font-weight: 600;
+  color: #b45309;
+}
+
 .asw-action-status {
   font: 600 11.5px/1.3 var(--mono);
   color: var(--sub);

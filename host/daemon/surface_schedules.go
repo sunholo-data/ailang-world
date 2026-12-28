@@ -23,6 +23,7 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/episodeguard"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surface"
@@ -71,11 +72,12 @@ type surfaceSchedulesResponse struct {
 }
 
 type surfaceSchedulesPostBody struct {
-	V      int                    `json:"v,omitempty"`
-	Action string                 `json:"action"`
-	ID     string                 `json:"id,omitempty"`
-	Reason string                 `json:"reason,omitempty"`
-	Spec   *approval.ScheduleSpec `json:"spec,omitempty"`
+	V                int                    `json:"v,omitempty"`
+	Action           string                 `json:"action"`
+	ID               string                 `json:"id,omitempty"`
+	Reason           string                 `json:"reason,omitempty"`
+	Spec             *approval.ScheduleSpec `json:"spec,omitempty"`
+	ConfirmDuplicate bool                   `json:"confirm_duplicate,omitempty"`
 }
 
 func (d *Daemon) schedulesPath() string {
@@ -418,6 +420,10 @@ func (d *Daemon) spawnScheduledEpisode(ctx context.Context, rec schedule.Schedul
 }
 
 func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedule.ScheduleRecord, presetOverride string, now time.Time, env []string) (episodeID, taskPath string, err error) {
+	return d.spawnScheduledEpisodeWithOptions(ctx, rec, presetOverride, now, env, false)
+}
+
+func (d *Daemon) spawnScheduledEpisodeWithOptions(ctx context.Context, rec schedule.ScheduleRecord, presetOverride string, now time.Time, env []string, confirmDuplicate bool) (episodeID, taskPath string, err error) {
 	spec := rec.Spec
 	preset := strings.TrimSpace(presetOverride)
 	if preset == "" {
@@ -430,8 +436,17 @@ func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedu
 	if task == "" || !utf8.ValidString(task) || strings.ContainsRune(task, 0) {
 		return "", "", errors.New("invalid task brief")
 	}
+	var assignedUINoteIDs []string
 	if scheduleTargetsSurfaceUI(spec) {
-		if feedbackSection := d.formatOpenUIFeedbackForPrompt(); feedbackSection != "" {
+		// Held until the notes are claimed, so two launches cannot pick the same one.
+		d.uiNoteAssignMu.Lock()
+		defer d.uiNoteAssignMu.Unlock()
+		var feedbackSection string
+		feedbackSection, assignedUINoteIDs, err = d.actionableUIFeedbackForPrompt(ctx, now)
+		if err != nil {
+			return "", "", err
+		}
+		if feedbackSection != "" {
 			task = task + "\n\n" + feedbackSection
 		}
 	}
@@ -443,6 +458,35 @@ func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedu
 	if !isValidLaunchModel(model) {
 		return "", "", fmt.Errorf("invalid model %q", model)
 	}
+
+	nowUTC := now.UTC()
+	var randSuffix [4]byte
+	_, _ = rand.Read(randSuffix[:])
+	randHex := hex.EncodeToString(randSuffix[:])
+	episodeID = fmt.Sprintf("sched-%s-%s", nowUTC.Format("20060102t150405z"), randHex)
+
+	// Shared duplicate-launch guard: runs BEFORE writing any task file,
+	// claiming UI notes, spawning, drawing allowance, or creating a worktree.
+	guardRes, guardErr := d.checkAndReserveEpisodeLaunch(ctx, preset, episodeID, task, nowUTC.Unix(), confirmDuplicate, "schedule")
+	if guardErr != nil {
+		return "", "", guardErr
+	}
+	launched := false
+	defer func() {
+		if !launched {
+			_ = guardRes.Release(nowUTC.Unix())
+		}
+	}()
+
+	if err := d.claimUINotes(episodeID, preset, assignedUINoteIDs, nowUTC); err != nil {
+		return "", "", err
+	}
+	claimant := episodeID // a failed return clears the named result
+	defer func() {
+		if err != nil {
+			_ = d.releaseUINoteClaims(claimant)
+		}
+	}()
 
 	worldDir := filepath.Dir(filepath.Clean(d.cfg.DBPath))
 	sessionsDir := filepath.Join(worldDir, "sessions")
@@ -474,11 +518,6 @@ func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedu
 		return "", "", err
 	}
 
-	nowUTC := now.UTC()
-	var randSuffix [4]byte
-	_, _ = rand.Read(randSuffix[:])
-	randHex := hex.EncodeToString(randSuffix[:])
-	episodeID = fmt.Sprintf("sched-%s-%s", nowUTC.Format("20060102t150405z"), randHex)
 	logName := fmt.Sprintf("sched-%s-%s-%s.log",
 		preset,
 		nowUTC.Format("20060102T150405Z"),
@@ -491,6 +530,12 @@ func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedu
 		bin = "ailang-worldd"
 	}
 	args := []string{"run", preset, "--headless", "--episode", episodeID, "--task", taskPath}
+	if guardRes.LaunchID != "" {
+		args = append(args, "--launch-id", guardRes.LaunchID)
+	}
+	if confirmDuplicate {
+		args = append(args, "--confirm-duplicate")
+	}
 	if effectiveBranchMode(spec) == approval.BranchModeContinue {
 		missionBranch := missionBranchForSpec(spec)
 		if d.missionBranchExists(ctx, rec, missionBranch) {
@@ -523,8 +568,11 @@ func (d *Daemon) spawnScheduledEpisodeWithPreset(ctx context.Context, rec schedu
 		Preset:   preset,
 	}); err != nil {
 		_ = os.Remove(taskPath)
+		_ = guardRes.MarkFailed(err.Error(), nowUTC.Unix())
+		launched = true
 		return "", "", err
 	}
+	launched = true
 	return episodeID, taskPath, nil
 }
 
@@ -1045,6 +1093,8 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 	nowUTC := now.UTC()
 	nowUnix := nowUTC.Unix()
 
+	d.reconcileUINoteClaims(ctx, nowUTC)
+
 	records := d.schedules.List()
 	for key := range d.schedulerLogReasons {
 		if id := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(key, "early end "), "not evaluated "), "record block failed "), "episode unread "); !slices.ContainsFunc(records, func(rec schedule.ScheduleRecord) bool {
@@ -1170,6 +1220,9 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 							_ = d.schedules.RecordHarmGrade(rec.Spec.ID, finishedEpisode, grade, harmReason)
 						} else if deliveryRes.Status != "" {
 							_ = d.schedules.RecordDelivery(rec.Spec.ID, deliveryRes.CommitSHA, deliveryRes.Status, deliveryRes.PRNumber, deliveryRes.PRURL, deliveryRes.Note, nowUTC)
+							if err := d.recordUINotePR(finishedEpisode, deliveryRes.PRNumber, deliveryRes.PRURL); err != nil {
+								fmt.Fprintf(d.errLog, "ailang-worldd: record UI note PR for %s failed: %v\n", finishedEpisode, err)
+							}
 							grade, harmReason := schedule.ComputeHarmGrade(rec.LastOutcome, deliveryRes.Status, deliveryRes.Note, rec.Breaker.Paused)
 							_ = d.schedules.RecordHarmGrade(rec.Spec.ID, finishedEpisode, grade, harmReason)
 						}
@@ -1254,6 +1307,19 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			continue
 		}
 
+		if rec.Spec.SkipWithoutOpenBadUINotes {
+			run, reason, err := d.uiNotesScheduleShouldRun(ctx, rec.Spec, nowUTC)
+			if err != nil {
+				run, reason = false, "could not read UI notes: "+err.Error()
+			}
+			if !run {
+				if d.recordScheduleBlock(ctx, rec, "ui_notes", reason, nowUTC) {
+					_ = d.schedules.RecordSkip(rec.Spec.ID, reason, nowUTC)
+				}
+				continue
+			}
+		}
+
 		candidates := schedulePresetCandidates(rec.Spec)
 		var (
 			launched          bool
@@ -1291,6 +1357,14 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			}
 			episodeID, _, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, cand, nowUTC, env)
 			if err != nil {
+				var dupErr *episodeguard.DuplicateError
+				if errors.As(err, &dupErr) {
+					if singleBlockKind == "" {
+						singleBlockKind, singleBlockDetail = "duplicate", dupErr.Error()
+					}
+					skipReasons = append(skipReasons, fmt.Sprintf("%s: duplicate (%s)", cand, dupErr.RunningEpisode))
+					continue
+				}
 				fmt.Fprintf(d.errLog, "ailang-worldd: scheduler launch %s (preset %s) failed: %v\n", rec.Spec.ID, cand, err)
 				lastLaunchErr = err
 				skipReasons = append(skipReasons, fmt.Sprintf("%s: launch_failed", cand))
@@ -1308,6 +1382,11 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		if !launched {
 			if lastLaunchErr != nil {
 				_ = d.schedules.RecordFinish(rec.Spec.ID, "", false, 0, lastLaunchErr.Error(), nowUTC)
+			} else if singleBlockKind == "duplicate" {
+				reason := "duplicate: " + singleBlockDetail
+				if d.recordScheduleBlock(ctx, rec, "duplicate", singleBlockDetail, nowUTC) {
+					_ = d.schedules.RecordSkip(rec.Spec.ID, reason, nowUTC)
+				}
 			} else if len(rec.Spec.FallbackPresets) == 0 {
 				d.recordScheduleBlock(ctx, rec, singleBlockKind, singleBlockDetail, nowUTC)
 			} else {
@@ -1602,8 +1681,13 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 			return
 		}
 
-		episodeID, taskFile, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, selectedPreset, now, selectedEnv)
+		episodeID, taskFile, err := d.spawnScheduledEpisodeWithOptions(ctx, rec, selectedPreset, now, selectedEnv, body.ConfirmDuplicate)
 		if err != nil {
+			var dupErr *episodeguard.DuplicateError
+			if errors.As(err, &dupErr) {
+				writeDuplicateEpisodeRefusal(w, dupErr)
+				return
+			}
 			d.approvalInternal(w, r, err)
 			return
 		}

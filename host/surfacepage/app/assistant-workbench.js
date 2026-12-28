@@ -17,6 +17,7 @@
   const APP_EVOLUTION_JSON_URL = '/surface/app-evolution.json';
   const HEALTH_JSON_URL = '/v1/health';
   const EPISODE_LAUNCH_URL = '/surface/episode-launch';
+  const EPISODE_LAUNCHES_JSON_URL = '/surface/episode-launches.json';
 
   const MAX_HISTORY_TURNS = 10;
   const MAX_PERSISTED_TURNS = 30;
@@ -1048,6 +1049,15 @@
       }
     };
 
+    const sanitizeActionForStorage = (a) => {
+      if (!a || typeof a !== 'object') return a;
+      const copy = Object.assign({}, a);
+      delete copy._inflightLaunch;
+      delete copy.launchState;
+      delete copy.launchedAt;
+      return copy;
+    };
+
     const writeStoredMessages = (turns, scope) => {
       try {
         if (!win.localStorage || typeof win.localStorage.setItem !== 'function') return;
@@ -1057,7 +1067,7 @@
           text: String(t.content !== undefined ? t.content : (t.text || '')),
           content: String(t.content !== undefined ? t.content : (t.text || '')),
           engine: t.engine || '',
-          actions: Array.isArray(t.actions) ? t.actions : [],
+          actions: Array.isArray(t.actions) ? t.actions.map(sanitizeActionForStorage) : [],
           a2uiCards: normalizeA2UICards(t.a2uiCards),
           fallbackNote: t.fallbackNote || '',
           runId: t.runId || '',
@@ -1098,6 +1108,7 @@
       capturing: false,
       error: '',
       healthLoaded: false,
+      launchesLoaded: false,
       historyHydrated: initialScope !== 'world' || initialTurns.length > 0,
       health: {
         active_episodes: 0,
@@ -1106,6 +1117,9 @@
         open_ui_notes: 0,
       },
       activeSessions: new Set(),
+      launchesById: new Map(),
+      episodesById: new Map(),
+      runningByPresetTask: new Map(),
       turns: initialTurns,
       get messages() { return this.turns; },
       set messages(v) { this.turns = Array.isArray(v) ? v : []; },
@@ -1349,6 +1363,7 @@
       state.historyHydrated = nextScope !== 'world' || state.turns.length > 0;
       renderError();
       renderThread();
+      loadHealth();
       return true;
     };
 
@@ -1801,19 +1816,71 @@
       return true;
     };
 
-    const matchingActiveEpisode = (preset, excludeSet) => {
-      const p = String(preset || '').trim().toLowerCase();
-      if (!p || !state.activeSessions || state.activeSessions.size === 0) return '';
-      const prefix = p + '-';
-      let fallback = '';
-      for (const ep of state.activeSessions) {
-        const low = String(ep || '').toLowerCase();
-        if (low === p || low.startsWith(prefix)) {
-          if (!excludeSet || !excludeSet.has(ep)) return ep;
-          if (!fallback) fallback = ep;
+    const presetTaskKey = (preset, taskDigest) => {
+      const p = String(preset || '').trim();
+      const d = String(taskDigest || '').trim().toLowerCase();
+      if (!p || !d) return '';
+      return p + '\u0000' + d;
+    };
+
+    // resolveCardServerState derives a launch card's status strictly from
+    // server-reported state (launch_id -> episode_id -> server status, or exact
+    // preset + task_sha256 match for active runs). Never guesses by preset prefix
+    // and never marks an unlaunched card as working.
+    const resolveCardServerState = (action) => {
+      if (!action || action.kind !== 'episode_launch') {
+        return { status: '', episodeId: '', running: false, error: '' };
+      }
+      if (action._inflightLaunch) {
+        return { status: 'launching', episodeId: '', running: true, error: '' };
+      }
+      const launchId = String(action.launchId || action.launch_id || '').trim();
+      if (launchId) {
+        const srv = state.launchesById.get(launchId);
+        if (srv) {
+          const st = String(srv.status || '').trim();
+          return {
+            status: st,
+            episodeId: String(srv.episode_id || '').trim(),
+            running: Boolean(srv.running || st === 'launching' || st === 'running'),
+            error: String(srv.error || '').trim(),
+          };
+        }
+        if (!state.launchesLoaded) {
+          const ep = isRealEpisodeId(action.launchedEpisode, action.preset) ? String(action.launchedEpisode).trim() : '';
+          return { status: ep ? 'running' : 'launching', episodeId: ep, running: true, error: '' };
         }
       }
-      return fallback;
+      const legacyEp = isRealEpisodeId(action.launchedEpisode, action.preset) ? String(action.launchedEpisode).trim() : '';
+      if (legacyEp) {
+        const ep = state.episodesById.get(legacyEp);
+        if (ep) {
+          const st = String(ep.status || 'unknown').trim();
+          return {
+            status: st,
+            episodeId: legacyEp,
+            running: st === 'running',
+            error: '',
+          };
+        }
+        if (state.launchesLoaded) {
+          return { status: 'unknown', episodeId: legacyEp, running: false, error: '' };
+        }
+      }
+      const key = presetTaskKey(action.preset, action.task_sha256);
+      if (key) {
+        const active = state.runningByPresetTask.get(key);
+        if (active) {
+          const st = String(active.status || 'running').trim();
+          return {
+            status: st,
+            episodeId: String(active.episode_id || active.id || '').trim(),
+            running: st === 'launching' || st === 'running',
+            error: '',
+          };
+        }
+      }
+      return { status: '', episodeId: '', running: false, error: '' };
     };
 
     let episodePollTimer = null;
@@ -1828,12 +1895,18 @@
       for (const t of state.turns) {
         if (!t || !Array.isArray(t.actions)) continue;
         for (const a of t.actions) {
-          if (a && a.kind === 'episode_launch' && (a.launchState === 'working' || a.launchState === 'launching')) {
-            return true;
+          if (a && a.kind === 'episode_launch') {
+            const st = resolveCardServerState(a);
+            if (st.running) return true;
           }
         }
       }
-      return state.activeSessions && state.activeSessions.size > 0;
+      for (const item of state.launchesById.values()) {
+        if (item && (item.running || item.status === 'launching' || item.status === 'running')) {
+          return true;
+        }
+      }
+      return false;
     };
 
     const ensureEpisodePoll = () => {
@@ -1847,49 +1920,17 @@
       }, 5000);
     };
 
-    const reconcileEpisodeActionStates = () => {
+    const syncCardsWithServerLaunches = () => {
       let changed = false;
-      const now = Date.now();
-      const claimed = new Set();
       for (const t of state.turns) {
         if (!t || !Array.isArray(t.actions)) continue;
         for (const a of t.actions) {
           if (!a || a.kind !== 'episode_launch') continue;
-          const ep = String(a.launchedEpisode || '').trim();
-          if (isRealEpisodeId(ep, a.preset) && state.activeSessions.has(ep)) {
-            claimed.add(ep);
-          }
-        }
-      }
-      for (const t of state.turns) {
-        if (!t || !Array.isArray(t.actions)) continue;
-        for (const a of t.actions) {
-          if (!a || a.kind !== 'episode_launch') continue;
-          const ep = String(a.launchedEpisode || '').trim();
-          const realEp = isRealEpisodeId(ep, a.preset) ? ep : '';
-          if (realEp && state.activeSessions.has(realEp)) {
-            if (a.launchState !== 'working') {
-              a.launchState = 'working';
-              changed = true;
-            }
-          } else if (!realEp && (a.launchState === 'working' || (a.launchState === 'finished' && ep !== '' && (now - Number(a.launchedAt || 0)) < 3600000))) {
-            const liveEp = matchingActiveEpisode(a.preset, claimed);
-            if (liveEp) {
-              a.launchedEpisode = liveEp;
-              a.launchState = 'working';
-              claimed.add(liveEp);
-              changed = true;
-            } else if (a.launchState === 'working') {
-              const age = now - Number(a.launchedAt || 0);
-              if (age > 45000) {
-                a.launchState = 'finished';
-                changed = true;
-              }
-            }
-          } else if (realEp && a.launchState === 'working') {
-            const age = now - Number(a.launchedAt || 0);
-            if (age > 15000) {
-              a.launchState = 'finished';
+          const launchId = String(a.launchId || a.launch_id || '').trim();
+          if (launchId) {
+            const srv = state.launchesById.get(launchId);
+            if (srv && srv.episode_id && a.launchedEpisode !== srv.episode_id) {
+              a.launchedEpisode = srv.episode_id;
               changed = true;
             }
           }
@@ -1909,7 +1950,7 @@
     const executeEpisodeLaunch = async (action, cardBtn, statusEl, extraHost, chosenAgent, opts) => {
       const confirmDuplicate = Boolean(opts && opts.confirmDuplicate);
       cardBtn.disabled = true;
-      action.launchState = 'launching';
+      action._inflightLaunch = true;
       statusEl.textContent = 'Launching…';
       statusEl.className = 'asw-action-status';
       extraHost.textContent = '';
@@ -1926,12 +1967,32 @@
           body: JSON.stringify(launchPayload),
         });
         const data = await res.json().catch(() => ({}));
+        action._inflightLaunch = false;
         if (res.ok) {
+          const launchId = String(data.launch_id || '').trim();
           const epId = String(data.episode || '').trim();
-          action.launchState = 'working';
+          const taskDigest = String(data.task_sha256 || action.task_sha256 || '').trim();
+          if (launchId) action.launchId = launchId;
           action.launchedEpisode = isRealEpisodeId(epId, action.preset) ? epId : '';
-          action.launchedAt = Date.now();
+          if (taskDigest) action.task_sha256 = taskDigest;
+          delete action.launchState;
+          delete action.launchedAt;
           if (agent) action.agent = agent;
+          const seeded = {
+            launch_id: launchId,
+            episode_id: action.launchedEpisode,
+            preset: action.preset,
+            task_sha256: taskDigest,
+            status: action.launchedEpisode ? 'running' : 'launching',
+            running: true,
+          };
+          if (launchId) {
+            state.launchesById.set(launchId, seeded);
+          }
+          const ptKey = presetTaskKey(action.preset, taskDigest);
+          if (ptKey) {
+            state.runningByPresetTask.set(ptKey, seeded);
+          }
           if (action.launchedEpisode) state.activeSessions.add(action.launchedEpisode);
           writeStoredMessages(state.turns, state.threadScope);
           renderThread();
@@ -1942,7 +2003,6 @@
           }
           return;
         }
-        action.launchState = '';
         const approvalUrl = safeActionHref(data && data.approval_url);
         const errClass = data && typeof data.error === 'string'
           ? data.error
@@ -1986,7 +2046,7 @@
         }
         cardBtn.disabled = false;
       } catch (err) {
-        action.launchState = '';
+        action._inflightLaunch = false;
         statusEl.textContent = 'Failed: ' + (err && err.message ? err.message : 'network error');
         statusEl.className = 'asw-action-status is-err';
         cardBtn.disabled = false;
@@ -2063,15 +2123,27 @@
         btn.addEventListener('click', () => executeScheduleAction(action, btn, statusEl));
         controls.append(btn, statusEl);
       } else if (action.kind === 'episode_launch') {
-        const realEp = isRealEpisodeId(action.launchedEpisode, action.preset) ? String(action.launchedEpisode).trim() : '';
-        const ownActive = Boolean(realEp && state.activeSessions.has(realEp));
-        const liveMatch = ownActive ? realEp : (action.launchState === 'working' ? matchingActiveEpisode(action.preset) : '');
-        const isWorking = action.launchState === 'working' || ownActive;
-        const isFinished = action.launchState === 'finished' && !ownActive;
-        const epLabel = realEp || liveMatch || '';
+        if (Array.isArray(action.related_episodes) && action.related_episodes.length > 0) {
+          const overlapBox = el('div', 'asw-action-overlap');
+          overlapBox.append(el('span', 'asw-action-overlap-label', 'Related active work: '));
+          for (let ri = 0; ri < action.related_episodes.length; ri++) {
+            const rel = action.related_episodes[ri];
+            if (!rel || !rel.id) continue;
+            if (ri > 0) overlapBox.append(doc.createTextNode(' · '));
+            const relLink = el('a', 'asw-inline-link', rel.id + ' (' + (rel.status || 'active') + ')' + (rel.task_title ? ' — ' + rel.task_title : ''));
+            relLink.href = safeHashTarget(rel.url) || ('#review/' + encodeURIComponent(rel.id));
+            overlapBox.append(relLink);
+          }
+          info.append(overlapBox);
+        }
 
-        if (isWorking) {
-          statusEl.textContent = epLabel ? ('● Working · ' + epLabel) : ('● Launching · ' + (action.preset || 'episode'));
+        const srvState = resolveCardServerState(action);
+        const epLabel = srvState.episodeId;
+
+        if (srvState.running) {
+          statusEl.textContent = epLabel
+            ? ('● Working · ' + epLabel)
+            : ('● Launching · ' + (action.preset || 'episode'));
           statusEl.className = 'asw-action-status is-ok';
           const targetLink = el('a', 'asw-inline-link', epLabel ? 'Open episode →' : 'Watch in #heads');
           targetLink.href = epLabel ? ('#review/' + encodeURIComponent(epLabel)) : '#heads';
@@ -2087,17 +2159,37 @@
             agentSel.append(o);
           }
           agentSel.value = defaultLaunchAgentFor(action, turnEngine);
-          const btn = el('button', 'asw-action-btn', isFinished ? 'Run again' : 'Launch');
+          const hasPriorStatus = Boolean(srvState.status);
+          const btn = el('button', 'asw-action-btn', hasPriorStatus ? 'Run again' : 'Launch');
           btn.type = 'button';
-          btn.disabled = action.launchState === 'launching';
-          if (action.launchState === 'launching') {
-            statusEl.textContent = 'Launching…';
-          } else if (isFinished) {
-            statusEl.textContent = '✓ Finished · ' + (epLabel || action.preset);
+          if (srvState.status === 'awaiting_review') {
+            statusEl.textContent = '● Awaiting review · ' + (epLabel || action.preset);
             statusEl.className = 'asw-action-status is-ok';
             const reviewLink = el('a', 'asw-inline-link', epLabel ? 'Review & finish PR →' : 'Review in #heads');
             reviewLink.href = epLabel ? ('#review/' + encodeURIComponent(epLabel)) : '#heads';
             extraHost.append(reviewLink);
+          } else if (srvState.status === 'finished') {
+            statusEl.textContent = '✓ Finished · ' + (epLabel || action.preset);
+            statusEl.className = 'asw-action-status is-ok';
+            const reviewLink = el('a', 'asw-inline-link', epLabel ? 'Open episode →' : 'Review in #heads');
+            reviewLink.href = epLabel ? ('#review/' + encodeURIComponent(epLabel)) : '#heads';
+            extraHost.append(reviewLink);
+          } else if (srvState.status === 'failed') {
+            statusEl.textContent = 'Failed · ' + (epLabel || action.preset) + (srvState.error ? ' (' + srvState.error + ')' : '');
+            statusEl.className = 'asw-action-status is-err';
+            if (epLabel) {
+              const epLink = el('a', 'asw-inline-link', 'Open episode →');
+              epLink.href = '#review/' + encodeURIComponent(epLabel);
+              extraHost.append(epLink);
+            }
+          } else if (srvState.status === 'unknown') {
+            statusEl.textContent = 'Status unknown · ' + (epLabel || action.preset);
+            statusEl.className = 'asw-action-status';
+            if (epLabel) {
+              const epLink = el('a', 'asw-inline-link', 'Open episode →');
+              epLink.href = '#review/' + encodeURIComponent(epLabel);
+              extraHost.append(epLink);
+            }
           }
           btn.addEventListener('click', () => executeEpisodeLaunch(action, btn, statusEl, extraHost, agentSel.value));
           controls.append(agentSel, btn, statusEl, extraHost);
@@ -2271,18 +2363,23 @@
     const loadHealth = async () => {
       state.healthLoaded = true;
       try {
-        const [schedRes, alwRes, fbRes, healthRes] = await Promise.all([
+        const [schedRes, alwRes, fbRes, healthRes, launchesRes] = await Promise.all([
           win.fetch(SCHEDULES_JSON_URL, { credentials: 'omit', cache: 'no-store' }),
           win.fetch(ALLOWANCES_JSON_URL, { credentials: 'omit', cache: 'no-store' }),
           win.fetch(UI_FEEDBACK_JSON_URL, { credentials: 'omit', cache: 'no-store' }),
           win.fetch(HEALTH_JSON_URL, { credentials: 'omit', cache: 'no-store' }).catch(() => null),
+          win.fetch(EPISODE_LAUNCHES_JSON_URL, { credentials: 'omit', cache: 'no-store' }).catch(() => null),
         ]);
         const schedDoc = schedRes && schedRes.ok ? await schedRes.json().catch(() => null) : null;
         const alwDoc = alwRes && alwRes.ok ? await alwRes.json().catch(() => null) : null;
         const fbDoc = fbRes && fbRes.ok ? await fbRes.json().catch(() => null) : null;
         const healthDoc = healthRes && healthRes.ok ? await healthRes.json().catch(() => null) : null;
+        const launchesDoc = launchesRes && launchesRes.ok ? await launchesRes.json().catch(() => null) : null;
         const nextHealth = summarizeHealthFromEndpoints(schedDoc, alwDoc, fbDoc);
-        const prevActive = Array.from(state.activeSessions || []).sort().join(',');
+        const prevSig = JSON.stringify({
+          launches: Array.from(state.launchesById.entries()),
+          episodes: Array.from(state.episodesById.entries()),
+        });
         const nextActiveSet = new Set();
         const sessions = healthDoc && healthDoc.active && Array.isArray(healthDoc.active.sessions)
           ? healthDoc.active.sessions
@@ -2291,14 +2388,54 @@
           if (s && s.episode) nextActiveSet.add(String(s.episode));
         }
         state.activeSessions = nextActiveSet;
-        if (nextActiveSet.size > nextHealth.active_episodes) {
+
+        if (launchesDoc && typeof launchesDoc === 'object') {
+          const nextLaunches = new Map();
+          const nextEpisodes = new Map();
+          const nextRunningPT = new Map();
+          const eps = Array.isArray(launchesDoc.episodes) ? launchesDoc.episodes : [];
+          let runningEpCount = 0;
+          for (const ep of eps) {
+            if (!ep || !ep.id) continue;
+            const id = String(ep.id);
+            nextEpisodes.set(id, ep);
+            if (ep.status === 'running') {
+              runningEpCount++;
+              const pt = presetTaskKey(ep.preset, ep.task_sha256);
+              if (pt && !nextRunningPT.has(pt)) {
+                nextRunningPT.set(pt, ep);
+              }
+            }
+          }
+          const lns = Array.isArray(launchesDoc.launches) ? launchesDoc.launches : [];
+          for (const ln of lns) {
+            if (!ln || !ln.launch_id) continue;
+            nextLaunches.set(String(ln.launch_id), ln);
+            if (ln.running || ln.status === 'launching' || ln.status === 'running') {
+              const pt = presetTaskKey(ln.preset, ln.task_sha256);
+              if (pt && !nextRunningPT.has(pt)) {
+                nextRunningPT.set(pt, ln);
+              }
+            }
+          }
+          state.launchesById = nextLaunches;
+          state.episodesById = nextEpisodes;
+          state.runningByPresetTask = nextRunningPT;
+          state.launchesLoaded = true;
+          if (runningEpCount > nextHealth.active_episodes) {
+            nextHealth.active_episodes = runningEpCount;
+          }
+        } else if (nextActiveSet.size > nextHealth.active_episodes) {
           nextHealth.active_episodes = nextActiveSet.size;
         }
         state.health = nextHealth;
         renderHealthStrip();
-        const nextActive = Array.from(nextActiveSet).sort().join(',');
-        const reconciled = reconcileEpisodeActionStates();
-        if (reconciled || prevActive !== nextActive) {
+        const nextSig = JSON.stringify({
+          launches: Array.from(state.launchesById.entries()),
+          episodes: Array.from(state.episodesById.entries()),
+        });
+        const synced = syncCardsWithServerLaunches();
+        if (synced || prevSig !== nextSig) {
           renderThread();
         }
       } catch (_) {
@@ -3074,6 +3211,7 @@
         if (ev.key === threadStorageKey(state.threadScope)) {
           state.turns = readStoredMessages(state.threadScope);
           renderThread();
+          loadHealth();
         } else if (ev.key === ENGINE_STORAGE_KEY) {
           state.engine = readStoredEngine();
           syncEngineSelects();

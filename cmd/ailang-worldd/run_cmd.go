@@ -40,6 +40,7 @@ Flags:
   --presets-dir <dir>     launch presets directory
   --exec-profiles-dir <d> exec profiles directory
   --hosts-dir <dir>       hosts init output directory
+  --confirm-duplicate     allow starting even when an identical preset+task episode is running
 
 Examples:
   ailang-worldd run                                  # interactive in current repo
@@ -173,6 +174,8 @@ func runWrapper(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 	presetsDir := fs.String("presets-dir", "", "launch presets directory")
 	profilesDir := fs.String("exec-profiles-dir", "", "exec profiles directory")
 	hostsDir := fs.String("hosts-dir", "", "hosts init output directory")
+	confirmDuplicate := fs.Bool("confirm-duplicate", false, "allow starting even when an identical preset+task episode is already running")
+	launchID := fs.String("launch-id", "", "durable server launch identifier to bind to this episode")
 
 	pos, err := verbs.ParseInterleaved(fs, args)
 	if err != nil {
@@ -291,6 +294,12 @@ func runWrapper(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 	}
 	if *hostsDir != "" {
 		startArgs = append(startArgs, "--hosts-dir", *hostsDir)
+	}
+	if *confirmDuplicate {
+		startArgs = append(startArgs, "--confirm-duplicate")
+	}
+	if strings.TrimSpace(*launchID) != "" {
+		startArgs = append(startArgs, "--launch-id", strings.TrimSpace(*launchID))
 	}
 	if *episodeID != "" {
 		startArgs = append(startArgs, *episodeID)

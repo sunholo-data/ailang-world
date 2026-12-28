@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/ailworker"
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/approval/approvaltest"
 	"github.com/sunholo-data/ailang-world/host/store"
@@ -38,6 +39,9 @@ type approvalRig struct {
 
 func newApprovalRig(t *testing.T) approvalRig {
 	t.Helper()
+	// The policy binary is process-wide: an earlier test's daemon may have set it
+	// to a fake that is gone by now. Production builds one daemon per process.
+	ailworker.SetDefaultBin("")
 	d, err := New(boundedTestContext(t), Config{DBPath: filepath.Join(t.TempDir(), "world.db"), BindHost: DefaultBindHost, ErrorLog: io.Discard})
 	if err != nil {
 		t.Fatal(err)

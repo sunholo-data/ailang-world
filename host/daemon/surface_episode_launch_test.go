@@ -295,8 +295,11 @@ func TestSurfaceEpisodeLaunchHappyPath(t *testing.T) {
 	if captured == nil {
 		t.Fatal("expected episodeLauncher to be invoked")
 	}
+	if resp.LaunchID == "" {
+		t.Fatal("the response carries no durable launch ID")
+	}
 	wantArgs := []string{
-		"run", "demo-preset", "--headless", "--task", resp.TaskFile,
+		"run", "demo-preset", "--headless", "--task", resp.TaskFile, "--launch-id", resp.LaunchID,
 		"--agent", "agy", "--model", "gemini-3-pro",
 		"--presets-dir", presetsDir,
 	}

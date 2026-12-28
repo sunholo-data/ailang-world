@@ -59,6 +59,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/capsule"
 	"github.com/sunholo-data/ailang-world/host/container"
 	"github.com/sunholo-data/ailang-world/host/coordinator"
+	"github.com/sunholo-data/ailang-world/host/episodeguard"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/procbound"
 	"github.com/sunholo-data/ailang-world/host/projection"
@@ -453,6 +454,8 @@ type Daemon struct {
 	allowanceChallenges     allowanceChallengeStore
 	uiErrors                surfaceUIErrorLog
 	uiFeedbackMu            sync.Mutex
+	uiNoteAssignMu          sync.Mutex
+	uiNoteSweepAfter        int64 // unix time; only the scheduler tick touches it
 	uiTelemetryMu           sync.Mutex
 	appRunsMu               sync.Mutex
 	docparseBin             string
@@ -465,9 +468,7 @@ type Daemon struct {
 	assistantPolicyRunner     func(ctx context.Context, env assistantail.Envelope) (assistantail.Result, error)
 	earlyEnd                earlyEndState
 	episodeLauncher         func(episodeLaunchExec) error
-	episodeLaunchMu         sync.Mutex
-	pendingEpisodeLaunches  map[string]pendingEpisodeLaunch
-	pendingEpisodeLaunchSeq uint64
+	episodeGuardCheck       func(context.Context, episodeguard.Request) (episodeguard.Reservation, error)
 	claudeTokenLookup       func() (string, string)
 	freeMemoryMB            func(context.Context) (int64, error)
 	schedulerDeliveryRunner func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
@@ -1345,6 +1346,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /surface/schedules.json", d.approvalRoute(d.handleSurfaceSchedules))
 	mux.HandleFunc("POST /surface/schedules", d.approvalRoute(d.handleSurfaceSchedulesPost))
 	mux.HandleFunc("POST /surface/episode-launch", d.approvalRoute(d.handleSurfaceEpisodeLaunch))
+	mux.HandleFunc("GET /surface/episode-launches.json", d.approvalRoute(d.handleSurfaceEpisodeLaunches))
 	mux.HandleFunc("GET /surface/resources.json", d.approvalRoute(d.handleSurfaceResources))
 	mux.HandleFunc("POST /surface/client-error", d.approvalRoute(d.handleSurfaceClientError))
 	mux.HandleFunc("GET /surface/ui-feedback.json", d.approvalRoute(d.handleSurfaceUIFeedback))

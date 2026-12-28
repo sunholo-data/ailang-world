@@ -22,7 +22,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sunholo-data/ailang-world/host/ailworker"
 	"github.com/sunholo-data/ailang-world/host/assistantail"
+	"github.com/sunholo-data/ailang-world/host/episodeguard"
 	"github.com/sunholo-data/ailang-world/host/pins"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
@@ -161,18 +163,21 @@ type AssistantUITarget struct {
 
 // AssistantAction describes one clickable, verified action card returned by the Assistant.
 type AssistantAction struct {
-	Kind        string             `json:"kind"` // "schedule_resume" | "schedule_run_now" | "episode_launch" | "open_url" | "open_hash" | "cli_inspect"
-	Label       string             `json:"label"`
-	Description string             `json:"description,omitempty"`
-	HowTo       string             `json:"how_to,omitempty"`
-	UITarget    *AssistantUITarget `json:"ui_target,omitempty"`
-	ScheduleID  string             `json:"schedule_id,omitempty"`
-	Preset      string             `json:"preset,omitempty"`
-	Task        string             `json:"task,omitempty"`
-	URL         string             `json:"url,omitempty"`
-	Hash        string             `json:"hash,omitempty"`
-	Command     string             `json:"command,omitempty"`
-	Arg         string             `json:"arg,omitempty"`
+	Kind            string                        `json:"kind"` // "schedule_resume" | "schedule_run_now" | "episode_launch" | "open_url" | "open_hash" | "cli_inspect"
+	Label           string                        `json:"label"`
+	Description     string                        `json:"description,omitempty"`
+	HowTo           string                        `json:"how_to,omitempty"`
+	UITarget        *AssistantUITarget            `json:"ui_target,omitempty"`
+	ScheduleID      string                        `json:"schedule_id,omitempty"`
+	Preset          string                        `json:"preset,omitempty"`
+	App             string                        `json:"app,omitempty"`
+	Task            string                        `json:"task,omitempty"`
+	TaskSHA256      string                        `json:"task_sha256,omitempty"`
+	RelatedEpisodes []assistantail.RelatedEpisode `json:"related_episodes,omitempty"`
+	URL             string                        `json:"url,omitempty"`
+	Hash            string                        `json:"hash,omitempty"`
+	Command         string                        `json:"command,omitempty"`
+	Arg             string                        `json:"arg,omitempty"`
 }
 
 // AssistantHealthSummary carries compact counts for the Surface Assistant health strip.
@@ -651,8 +656,11 @@ func (d *Daemon) runAssistantCLI(ctx context.Context, command, arg string) Assis
 	}
 
 	if cmdName == "episode_list" {
-		episodes, runningIDs, activeSessions := d.collectAssistantEpisodes(ctx)
+		episodes, runningIDs, activeSessions, err := d.collectAssistantEpisodesStrict(ctx)
 		out := formatAssistantEpisodeListOutput(episodes, len(runningIDs), activeSessions)
+		if err != nil {
+			out = "Episode statuses could not be decided, so do not treat any episode as finished: " + err.Error() + "\n" + out
+		}
 		bounded, truncated := boundAssistantCLIOutput(out, maxAssistantCLIOutputBytes)
 		return AssistantCLIResult{
 			Command:    cmdName,
@@ -1014,6 +1022,9 @@ func (d *Daemon) resolveAssistantAilangBin() string {
 			}
 		}
 	}
+	if bin, err := ailworker.ResolveAilangBin(); err == nil && bin != "" {
+		return bin
+	}
 	return ""
 }
 
@@ -1035,18 +1046,25 @@ func mergeValidatedAssistantActions(validated []assistantail.ValidatedAction, ex
 		return a.Kind + "|" + a.Preset + "|" + a.ScheduleID + "|" + a.Command + "|" + a.Arg + "|" + a.URL + "|" + a.Hash
 	}
 	for _, va := range validated {
+		taskDigest := ""
+		if va.Kind == "episode_launch" && strings.TrimSpace(va.Task) != "" {
+			taskDigest, _ = episodeguard.TaskTextDigests(va.Task)
+		}
 		a := AssistantAction{
-			Kind:        va.Kind,
-			Label:       va.Label,
-			Description: va.Description,
-			HowTo:       va.HowTo,
-			Preset:      va.Preset,
-			Task:        va.Task,
-			ScheduleID:  va.ScheduleID,
-			Command:     va.Command,
-			Arg:         va.Arg,
-			URL:         va.URL,
-			Hash:        va.Hash,
+			Kind:            va.Kind,
+			Label:           va.Label,
+			Description:     va.Description,
+			HowTo:           va.HowTo,
+			Preset:          va.Preset,
+			App:             va.App,
+			Task:            va.Task,
+			TaskSHA256:      taskDigest,
+			RelatedEpisodes: va.RelatedEpisodes,
+			ScheduleID:      va.ScheduleID,
+			Command:         va.Command,
+			Arg:             va.Arg,
+			URL:             va.URL,
+			Hash:            va.Hash,
 		}
 		k := keyOf(a)
 		if _, dup := seen[k]; dup {
@@ -1174,6 +1192,14 @@ func surfaceTaskDigests(trimmedTask string) (fileDigest, rawDigest string) {
 }
 
 func (d *Daemon) collectAssistantEpisodes(ctx context.Context) (episodes []AssistantEpisodeSummary, runningIDs []string, activeSessions int) {
+	episodes, runningIDs, activeSessions, err := d.collectAssistantEpisodesStrict(ctx)
+	if err != nil {
+		fmt.Fprintf(d.errLog, "ailang-worldd: assistant episode statuses unavailable: %v\n", err)
+	}
+	return episodes, runningIDs, activeSessions
+}
+
+func (d *Daemon) collectAssistantEpisodesStrict(ctx context.Context) (episodes []AssistantEpisodeSummary, runningIDs []string, activeSessions int, evalErr error) {
 	nowUnix := d.approveNow()
 	nowTime := time.Unix(nowUnix, 0).UTC()
 
@@ -1249,7 +1275,7 @@ func (d *Daemon) collectAssistantEpisodes(ctx context.Context) (episodes []Assis
 	}
 
 	if len(candidates) == 0 {
-		return []AssistantEpisodeSummary{}, []string{}, activeSessions
+		return []AssistantEpisodeSummary{}, []string{}, activeSessions, nil
 	}
 
 	ordered := make([]*epCandidate, 0, len(candidates))
@@ -1332,7 +1358,8 @@ func (d *Daemon) collectAssistantEpisodes(ctx context.Context) (episodes []Assis
 		}
 	}
 
-	statuses, _ := assistantail.EvaluateEpisodeStatuses(ctx, d.resolveAssistantAilangBin(), stateInputs)
+	// Without a verdict the episodes are still listed, as "unknown", and the error is returned.
+	statuses, evalErr := assistantail.EvaluateEpisodeStatuses(ctx, d.resolveAssistantAilangBin(), stateInputs)
 	statusByID := make(map[string]string, len(statuses))
 	for _, s := range statuses {
 		statusByID[s.ID] = s.Status
@@ -1403,7 +1430,7 @@ func (d *Daemon) collectAssistantEpisodes(ctx context.Context) (episodes []Assis
 		}
 	}
 	sort.Strings(runningIDs)
-	return episodes, runningIDs, activeSessions
+	return episodes, runningIDs, activeSessions, evalErr
 }
 
 func formatAssistantEpisodeListOutput(episodes []AssistantEpisodeSummary, runningCount, activeSessions int) string {
@@ -2400,7 +2427,176 @@ func orDash(s string) string {
 	return s
 }
 
+func assistantEpisodeCandidates(episodes []AssistantEpisodeSummary) []assistantail.RelatedEpisodeCandidate {
+	out := make([]assistantail.RelatedEpisodeCandidate, 0, len(episodes))
+	for _, ep := range episodes {
+		out = append(out, assistantail.RelatedEpisodeCandidate{
+			ID:        ep.ID,
+			Preset:    ep.Preset,
+			App:       ep.App,
+			Status:    ep.Status,
+			TaskTitle: ep.TaskTitle,
+		})
+	}
+	return out
+}
+
+func (d *Daemon) attachRelatedEpisodesToActions(ctx context.Context, snap AssistantSnapshot, viewCtx *assistantViewContext, actions []AssistantAction) error {
+	activeApp := ""
+	if viewCtx != nil {
+		activeApp = strings.ToLower(strings.TrimSpace(viewCtx.ActiveApp))
+	}
+	cands := assistantEpisodeCandidates(snap.Daemon.Episodes)
+	bin := d.resolveAssistantAilangBin()
+	for i := range actions {
+		if actions[i].Kind != "episode_launch" {
+			continue
+		}
+		if actions[i].TaskSHA256 == "" && strings.TrimSpace(actions[i].Task) != "" {
+			actions[i].TaskSHA256, _ = episodeguard.TaskTextDigests(actions[i].Task)
+		}
+		if len(actions[i].RelatedEpisodes) > 0 || len(cands) == 0 {
+			continue
+		}
+		targetApp := strings.TrimSpace(actions[i].App)
+		if targetApp == "" {
+			targetApp = activeApp
+		}
+		related, err := assistantail.EvaluateRelatedEpisodes(ctx, bin, assistantail.RelatedEpisodesInput{
+			TargetPreset: strings.TrimSpace(actions[i].Preset),
+			TargetApp:    targetApp,
+			Episodes:     cands,
+		})
+		if err != nil {
+			return err
+		}
+		if len(related) > 0 {
+			actions[i].RelatedEpisodes = related
+		}
+	}
+	return nil
+}
+
+func (d *Daemon) formatAssistantOverlapContext(ctx context.Context, req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction) string {
+	if len(snap.Daemon.Episodes) == 0 {
+		return ""
+	}
+	type targetKey struct{ preset, app string }
+	targets := []targetKey{}
+	seenTarget := map[targetKey]bool{}
+	addTarget := func(preset, app string) {
+		k := targetKey{preset: strings.TrimSpace(preset), app: strings.ToLower(strings.TrimSpace(app))}
+		if k.preset == "" && k.app == "" {
+			return
+		}
+		if !seenTarget[k] {
+			seenTarget[k] = true
+			targets = append(targets, k)
+		}
+	}
+	activeApp := ""
+	if req.ViewContext != nil {
+		activeApp = strings.ToLower(strings.TrimSpace(req.ViewContext.ActiveApp))
+		addTarget(req.ViewContext.SelectedPreset, activeApp)
+	}
+	for _, a := range actions {
+		if a.Kind == "episode_launch" {
+			app := a.App
+			if app == "" {
+				app = activeApp
+			}
+			addTarget(a.Preset, app)
+		}
+	}
+	// Also check any preset name mentioned in the operator prompt.
+	lowerPrompt := strings.ToLower(req.Prompt)
+	for _, p := range snap.Presets {
+		if p.Name != "" && strings.Contains(lowerPrompt, strings.ToLower(p.Name)) {
+			addTarget(p.Name, activeApp)
+		}
+	}
+	if len(targets) == 0 {
+		return ""
+	}
+
+	cands := assistantEpisodeCandidates(snap.Daemon.Episodes)
+	bin := d.resolveAssistantAilangBin()
+	seenEp := map[string]bool{}
+	var matched []assistantail.RelatedEpisode
+	for _, t := range targets {
+		rel, err := assistantail.EvaluateRelatedEpisodes(ctx, bin, assistantail.RelatedEpisodesInput{
+			TargetPreset: t.preset,
+			TargetApp:    t.app,
+			Episodes:     cands,
+		})
+		if err != nil {
+			continue
+		}
+		for _, r := range rel {
+			if !seenEp[r.ID] {
+				seenEp[r.ID] = true
+				matched = append(matched, r)
+			}
+		}
+	}
+	if len(matched) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Already running or awaiting review for this app or preset (warn the operator about likely overlap before proposing more work):\n")
+	for _, ep := range matched {
+		b.WriteString(fmt.Sprintf("- %s (%s)", ep.ID, ep.Status))
+		if ep.Preset != "" {
+			b.WriteString(" | preset=" + ep.Preset)
+		}
+		if ep.App != "" {
+			b.WriteString(" | app=" + ep.App)
+		}
+		if ep.TaskTitle != "" {
+			b.WriteString(fmt.Sprintf(" | task=%q", ep.TaskTitle))
+		}
+		if ep.URL != "" {
+			b.WriteString(" | link=" + ep.URL)
+		}
+		b.WriteByte('\n')
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func formatOverlapWarningMarkdown(actions []AssistantAction) string {
+	seen := map[string]bool{}
+	var items []assistantail.RelatedEpisode
+	for _, a := range actions {
+		if a.Kind != "episode_launch" {
+			continue
+		}
+		for _, ep := range a.RelatedEpisodes {
+			if ep.ID != "" && !seen[ep.ID] {
+				seen[ep.ID] = true
+				items = append(items, ep)
+			}
+		}
+	}
+	if len(items) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("**Likely overlap:** Existing episode(s) are already running or awaiting review for this app/preset — review them before starting more work:\n")
+	for _, ep := range items {
+		line := fmt.Sprintf("- [`%s`](%s) (`%s`)", ep.ID, ep.URL, ep.Status)
+		if ep.TaskTitle != "" {
+			line += " — " + ep.TaskTitle
+		}
+		b.WriteString(line + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
 func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, cliResults []AssistantCLIResult, hasScreenshot bool, activeAppCtx string) string {
+	return buildAssistantLLMPromptWithOverlap(req, snap, actions, cliResults, hasScreenshot, activeAppCtx, "")
+}
+
+func buildAssistantLLMPromptWithOverlap(req validatedAssistantRequest, snap AssistantSnapshot, actions []AssistantAction, cliResults []AssistantCLIResult, hasScreenshot bool, activeAppCtx, overlapCtx string) string {
 	snapJSON, _ := json.Marshal(snap)
 	var b strings.Builder
 	b.WriteString("You are the AILANG World OS Assistant embedded in /surface and /surface/repos.\n")
@@ -2408,6 +2604,7 @@ func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapsh
 	b.WriteString("Answer the operator concisely in clean Markdown.\n")
 	b.WriteString("Never invent episodes, schedules, PRs, presets, or errors that are not in the snapshot.\n")
 	b.WriteString("Episode status accuracy: `daemon.episodes` classifies each recent episode as `running`, `awaiting_review`, `finished`, `failed`, or `unknown`. Only episodes with `status: \"running\"` are currently running — an unexpired session credential does NOT mean an episode is running. If `status` is `unknown`, state that its running state cannot be proven rather than guessing. Compare `preset`, `task_title`, and `task_sha256` directly to detect duplicate tasks.\n")
+	b.WriteString("Overlap warning (same job, different wording): before proposing any `episode_launch` card, check the running and `awaiting_review` episodes for the same app or preset listed below (and in `daemon.episodes`). If any exist, explicitly warn the operator about the likely overlap — naming each episode ID, its status (`running` or `awaiting_review`), and its task title — before offering more work. Still allow offering the `episode_launch` card when the task wording or scope differs: overlap is a warning, not a refusal (only an identical preset+task digest is refused on launch).\n")
 	b.WriteString("Never hand the operator `cli_inspect` cards for information that is already present in `daemon.episodes` or `Read-Only World CLI Inspection Outputs` — answer directly from that data instead.\n")
 	b.WriteString("Never claim you executed mutations yourself — the Surface UI renders clickable Action Cards below your reply.\n")
 	b.WriteString("When guiding the operator through UI steps, include concise \"How to do this yourself\" paths (e.g. `Top Bar → Repos → Filter \"world\" → Grant standing allowance`) matching the Action Card `how_to` / `ui_target` guidance.\n")
@@ -2454,6 +2651,11 @@ func buildAssistantLLMPrompt(req validatedAssistantRequest, snap AssistantSnapsh
 	if strings.TrimSpace(activeAppCtx) != "" {
 		b.WriteString("\nActive World App Context (source files & recent evolution history):\n")
 		b.WriteString(activeAppCtx)
+		b.WriteString("\n")
+	}
+	if strings.TrimSpace(overlapCtx) != "" {
+		b.WriteString("\nRelated Episodes Already Running or Awaiting Review:\n")
+		b.WriteString(overlapCtx)
 		b.WriteString("\n")
 	}
 	if hasScreenshot {
@@ -2638,7 +2840,7 @@ func (d *Daemon) streamAssistantEngine(ctx context.Context, req validatedAssista
 		sink.delta([]byte(deterministicMD))
 		return deterministicMD, "instant", ""
 	}
-	fullPrompt := buildAssistantLLMPrompt(req, snap, actions, cliResults, screenshotPath != "", activeAppCtx)
+	fullPrompt := buildAssistantLLMPromptWithOverlap(req, snap, actions, cliResults, screenshotPath != "", activeAppCtx, d.formatAssistantOverlapContext(ctx, req, snap, actions))
 
 	engines := []string{req.Engine}
 	if req.Engine == "auto" {
@@ -2874,6 +3076,10 @@ func (d *Daemon) executeAssistantRun(ctx context.Context, validated validatedAss
 	if validated.Engine == "instant" {
 		d.enrichAssistantAppEvolution(ctx, validated.Prompt, validated.ViewContext, snap, &deterministicMD, &actions, &deterministicCards)
 	}
+	_ = d.attachRelatedEpisodesToActions(ctx, snap, validated.ViewContext, actions)
+	if warnMD := formatOverlapWarningMarkdown(actions); warnMD != "" {
+		deterministicMD = warnMD + "\n\n" + deterministicMD
+	}
 	activeAppCtx := d.formatActiveAppPromptContext(ctx, validated.ViewContext)
 	rawReplyMD, engineUsed, fallbackNote := d.streamAssistantEngine(ctx, validated, snap, actions, cliResults, deterministicMD, screenshotPath, activeAppCtx, sink)
 	replyMD, parsedCards := extractAssistantA2UICards(rawReplyMD)
@@ -2902,6 +3108,7 @@ func (d *Daemon) executeAssistantRun(ctx context.Context, validated validatedAss
 			}
 		}
 	}
+	_ = d.attachRelatedEpisodesToActions(ctx, snap, validated.ViewContext, actions)
 	a2uiCards := ailCards
 	if len(a2uiCards) == 0 {
 		a2uiCards = parsedCards
