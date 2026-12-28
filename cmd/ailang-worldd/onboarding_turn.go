@@ -46,19 +46,26 @@ func (e serviceEnv) runOnboardingDraftTurnWithRand(ctx context.Context, cursor *
 	if item.Class != store.OnboardingWorkDraft {
 		return false, nil
 	}
+	return e.processOnboardingDraft(ctx, pol, item.Row, errOut, rng)
+}
+
+func (e serviceEnv) processOnboardingDraft(ctx context.Context, pol onboardingValidatedPolicy, row store.OnboardingActionRow, errOut io.Writer, rng io.Reader) (bool, error) {
+	if rng == nil {
+		rng = rand.Reader
+	}
 	var inputDigest [32]byte
-	copy(inputDigest[:], item.Row.InputDigest)
-	prepared, err := buildOnboardingProfileDraft(item.Row, pol)
+	copy(inputDigest[:], row.InputDigest)
+	prepared, err := buildOnboardingProfileDraft(row, pol)
 	if err != nil {
 		var ref *onboardingDraftRefusal
 		if !errors.As(err, &ref) {
 			return false, err
 		}
 		if errOut != nil {
-			fmt.Fprintf(errOut, "onboarding draft %s (%s): %v\n", item.Row.ID, item.Row.Basename, err)
+			fmt.Fprintf(errOut, "onboarding draft %s (%s): %v\n", row.ID, row.Basename, err)
 		}
 		werr := runnerWrite(pol.Store, func(wr *store.Credentials) error {
-			return wr.FailOnboarding(ctx, item.Row.ID, item.Row.Generation, store.OperatorOwner{}, e.terminal.now())
+			return wr.FailOnboarding(ctx, row.ID, row.Generation, store.OperatorOwner{}, e.terminal.now())
 		})
 		return werr == nil, ignoreOnboardingTurnRace(werr)
 	}
@@ -67,7 +74,7 @@ func (e serviceEnv) runOnboardingDraftTurnWithRand(ctx context.Context, cursor *
 		return false, errors.New("onboarding challenge generation failed")
 	}
 	werr := runnerWrite(pol.Store, func(wr *store.Credentials) error {
-		_, ferr := wr.FreezeOnboardingDraft(ctx, item.Row.ID, item.Row.Generation, inputDigest, prepared.Canonical, prepared.File, challenge, e.terminal.now())
+		_, ferr := wr.FreezeOnboardingDraft(ctx, row.ID, row.Generation, inputDigest, prepared.Canonical, prepared.File, challenge, e.terminal.now())
 		return ferr
 	})
 	return werr == nil, ignoreOnboardingTurnRace(werr)
