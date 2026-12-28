@@ -8938,6 +8938,7 @@
   const look = lookOf(stored, !!(darkQ && darkQ.matches), !!(reducedQ && reducedQ.matches));
   function applyLook() {
     document.documentElement.dataset.theme = 'paper';
+    document.documentElement.dataset.motion = look.motion;
     $('root').classList.toggle('reduced', look.motion === 'reduced');
   }
   function saveLook() {
@@ -9196,7 +9197,8 @@
 
   function renderLook() {
     const opt = (key, v, label) => `<button type="button" data-look="${key}:${v}" aria-pressed="${look[key] === v}">${label}</button>`;
-    $('look').innerHTML = `<div class="look-row"><span class="look-label">Motion</span><div class="look-seg" role="group" aria-label="Motion">${opt('motion', 'full', 'Full')}${opt('motion', 'reduced', 'Reduced')}</div></div>
+    $('look').innerHTML = `<div class="look-row"><span class="look-label">Motion</span><div class="look-seg" role="group" aria-label="Motion" aria-describedby="look-motion-hint">${opt('motion', 'full', 'Full')}${opt('motion', 'reduced', 'Reduced')}</div></div>
+      <p class="look-hint" id="look-motion-hint">Controls 3D camera flights, pan/zoom easing, and status pulses.</p>
       ${startViewHTML()}
       <div class="look-div" role="separator"></div>
       <div class="look-upgrade" id="look-upgrade"></div>`;

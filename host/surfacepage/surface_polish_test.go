@@ -63,3 +63,34 @@ func TestCallPulseIsComposited(t *testing.T) {
 		t.Error("head-status.css blurs an opaque toolbar")
 	}
 }
+
+// Motion: Full / Reduced in Settings (#look) controls camera flights, pan/zoom easing, and status
+// pulses. Keep its DOM wiring, reduced-motion CSS hooks, and brief explanation aligned (fb-1798322987-7b583f).
+func TestReducedMotionWiring(t *testing.T) {
+	js := readAppFile(t, "app.js")
+	for _, want := range []string{
+		`document.documentElement.dataset.motion = look.motion;`,
+		`$('root').classList.toggle('reduced', look.motion === 'reduced');`,
+		`aria-label="Motion" aria-describedby="look-motion-hint"`,
+		`id="look-motion-hint"`,
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("app.js missing reduced-motion wiring %q", want)
+		}
+	}
+	css := readAppFile(t, "app.css")
+	for _, want := range []string{
+		`[data-motion="reduced"] .live-pulse`,
+		`#root.reduced .live-pulse { animation: none; }`,
+		`[data-motion="reduced"] .draft-voice-indicator.is-listening .draft-voice-dot { animation: none; }`,
+		`[data-motion="reduced"] #tl .node[data-elevation="low"] .halo`,
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("app.css missing reduced-motion rule %q", want)
+		}
+	}
+	headCSS := readAppFile(t, "head-scene.css")
+	if !strings.Contains(headCSS, `[data-motion="reduced"] .hc-face`) {
+		t.Error("head-scene.css must also honor [data-motion=\"reduced\"]")
+	}
+}

@@ -562,4 +562,10 @@
     animation: none !important;
   }
 }
+[data-motion="reduced"] .hc-face,
+[data-motion="reduced"] .hc-face .hc-front-content,
+[data-motion="reduced"] .hc-repo-band {
+  transition: none !important;
+  animation: none !important;
+}
 
