@@ -297,6 +297,17 @@ assert.ok(cardByName.get('excluded').textContent.includes('Excluded: fixture ref
 `)
 }
 
+func TestReposPageRevealsFocusedRepository(t *testing.T) {
+	runReposDOM(t, `
+const presets = [{ name: 'first', repo: 'org/a' }, { name: 'target', repo: 'org/b' }];
+api.renderPresets(presets, new Map(), new Map(), null, { focusedPreset: 'target' });
+const [first, target] = byId.get('presets').childNodes;
+assert.equal(first.open, false);
+assert.equal(target.open, true);
+assert.equal(target.childNodes[1].childNodes[0].scrolledIntoView, true);
+`)
+}
+
 func TestReposPageSortFilterAndPresetDeepLink(t *testing.T) {
 	page := string(ReposPage)
 	for _, want := range []string{
@@ -337,12 +348,30 @@ const allowances = new Map([
   ['mid-ui', { allowance_id: 'al-ok', preset_name: 'mid-ui', stale: false, expires_at: 2000000000, draws_today: 1, max_per_day: 10, approved_by: 'mark' }],
 ]);
 
-const cardNames = () => byId.get('presets').childNodes.map((c) => c.childNodes[0].childNodes[0].textContent);
+const rows = () => byId.get('presets').childNodes;
+const cardNames = () => rows().flatMap(c => c.tagName === 'DETAILS' ? c.childNodes[1].childNodes : [c])
+  .map(c => c.getAttribute('data-preset'));
 
 // Stale repositories lead, then active, then ungranted. Keep siblings together.
 const sibling = { ...presets[0], name: 'another-preset' };
 api.renderPresets([sibling, ...presets], profiles, allowances, null);
 assert.deepEqual(cardNames(), ['zeta-docs', 'another-preset', 'mid-ui', 'alpha-core']);
+assert.deepEqual(rows().map(r => r.open), [true, false, false]);
+assert.equal(rows()[0].childNodes[0].tagName, 'SUMMARY');
+assert.ok(rows()[0].childNodes[0].textContent.includes('2 presets'));
+assert.ok(rows()[0].childNodes[0].textContent.includes('1 stale'));
+assert.ok(rows()[1].childNodes[0].textContent.includes('Active allowance'));
+assert.ok(rows()[2].childNodes[0].textContent.includes('No allowance'));
+api.renderPresets([{ ...presets[1], error: 'invalid' }, presets[2]], profiles, allowances, null);
+assert.equal(rows()[1].open, true);
+assert.ok(rows()[1].childNodes[0].textContent.includes('Preset error'));
+api.renderPresets(presets, profiles, allowances, null, { filter: 'sunholo-data' });
+assert.ok(rows().every(r => r.open));
+api.renderPresets([sibling, ...presets], profiles, allowances, null);
+rows()[1].open = true;
+rows()[1].trigger('toggle');
+api.renderPresets([sibling, ...presets], profiles, allowances, null);
+assert.deepEqual(rows().map(r => r.open), [true, true, false]);
 const picker = byId.get('repo-filter');
 assert.deepEqual(picker.childNodes.map(o => o.value), ['', 'sunholo-data/zeta', 'sunholo-data/alpha-ui', 'sunholo-data/world']);
 assert.equal(picker.childNodes[1].textContent, 'sunholo-data/zeta (2) · 1 stale');

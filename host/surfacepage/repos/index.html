@@ -233,6 +233,21 @@
     flex-wrap: wrap;
     gap: 6px;
   }
+  .repo-group {
+    grid-column: 1 / -1;
+    min-width: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .repo-group summary {
+    cursor: pointer;
+    padding: 10px 6px;
+    font: 600 14px/1.5 var(--font);
+    overflow-wrap: anywhere;
+  }
+  .repo-group summary:hover { background: var(--accent-bg); }
+  .repo-group summary:focus-visible { outline: 2px solid var(--accent); }
+  .repo-group summary span { margin-left: 8px; }
+  .repo-group .grid { padding: 4px 0 16px; }
   #repo-shortcuts:not([hidden]) {
     position: relative;
     display: flex;
