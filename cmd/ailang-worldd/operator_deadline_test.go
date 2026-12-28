@@ -45,5 +45,16 @@ func TestOperatorProductionDeadlines(t *testing.T) {
 		if !reflect.DeepEqual(requested, []time.Duration{time.Second, 22 * time.Second}) {
 			t.Fatalf("production child contexts: %v", requested)
 		}
+		requested = nil
+		withOnboarding := f.config
+		withOnboarding.onboardingEnabled = true
+		ticks2 := make(chan time.Time)
+		close(ticks2)
+		if rc := e.runOperatorPreparationLoop(io.Discard, withOnboarding, h, operatorStartSource{workspace: r.Workspace, clock: e.terminal.now}, nil, ticks2, lock); rc != exitOK {
+			t.Fatalf("onboarding-hook empty loop: %d", rc)
+		}
+		if !reflect.DeepEqual(requested, []time.Duration{time.Second, 22 * time.Second, 22 * time.Second}) {
+			t.Fatalf("onboarding-hook child contexts: %v", requested)
+		}
 	}
 }

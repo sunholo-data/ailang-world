@@ -36,6 +36,10 @@ Landed iteration 603 in PR #1202 (merge `b332c78b`): 960 of 1,000 lines plus A1'
 - **C2** must expire `claimed` actions durably. Until then a clock that steps back can make an expired claim reservable again.
 - The phase check in the effect evidence is equivalent under the schema's CHECK, so no test can kill its removal.
 
+## S3d attended reconciliation boundary (Amendment 5)
+
+S3d retains `uncertain` whenever an action fails after `ReserveOnboarding` without positive durable inode + exact-byte proof (`ObserveOnboarding`), keeping the `onboarding_effects` reservation and `onboarding_active_target` lock intact and building no unapproved release power. The proposed attended command shape for Mark's approval before building is `ailang-worldd service runner reconcile-onboarding ACTION-ID` (stopped runner + lifecycle lock + typed `y` confirmation): under held destination FD it may either (a) record `ObserveOnboarding` (`uncertain → succeeded`) if `<project>.proposed.json` matches the recorded `staging_ino`, device, mode `0600`, and exact frozen bytes after `fsync`, or (b) transition `uncertain → failed` releasing the target lock only after positively proving that `<project>.proposed.json` does not exist at `staging_ino` and unlinking any proven private `.onboarding-stage.<id>.*.tmp` residue; it may never force `succeeded` without inode + byte proof.
+
 ## Controller amendments
 
 Iteration 603, after the plan judge's PASS 84 (no blocking finding). These win over older text below.
