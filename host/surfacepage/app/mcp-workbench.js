@@ -9,6 +9,7 @@
   const RUN_AIL_URL = '/surface/apps/run-ail';
   const CONNECTORS_URL = '/surface/apps/connectors.json';
   const CONNECTOR_CALL_URL = '/surface/apps/connectors/call';
+  const CONNECTOR_ALLOW_DOMAIN_URL = '/surface/apps/connectors/allow-domain';
   const APP_RUNS_BASE_URL = '/surface/app-runs.json';
 
   const SUPPORTED_APPS = Object.freeze(['bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
@@ -42,11 +43,11 @@
     browser: Object.freeze({
       slug: 'browser',
       title: 'Confined Browser',
-      subtitle: 'Domain-allowlisted Playwright MCP · AILANG-validated',
+      subtitle: 'Single address bar · screenshot + interactive accessibility snapshot · Passkey-gated domain allowlist',
       ailAction: 'browse_plan',
       defaultTool: 'browser_snapshot',
-      runLabel: 'Capture',
-      busyRunLabel: 'Capturing…',
+      runLabel: 'Open',
+      busyRunLabel: 'Browsing…',
       fallbackHint:
         'ailang-worldd connector setup browser',
     }),
@@ -99,11 +100,6 @@
 
   const BQ_LIMIT_OPTIONS = Object.freeze([50, 100, 500]);
   const SENTRY_LEVEL_OPTIONS = Object.freeze(['error', 'fatal', 'warning', 'all']);
-  const BROWSER_ACTION_OPTIONS = Object.freeze([
-    Object.freeze({ value: 'browser_snapshot', label: 'Snapshot' }),
-    Object.freeze({ value: 'browser_take_screenshot', label: 'Screenshot' }),
-    Object.freeze({ value: 'browser_console_messages', label: 'Console' }),
-  ]);
   const EMAIL_TOOL_OPTIONS = Object.freeze([
     Object.freeze({ value: 'email_search', label: 'Semantic + keyword search' }),
     Object.freeze({ value: 'email_query', label: 'Header filter query' }),
@@ -143,6 +139,42 @@
     if (!u || !u.startsWith('/surface/app-runs/blob')) return '';
     if (u.includes('download=1')) return u;
     return u + (u.includes('?') ? '&download=1' : '?download=1');
+  }
+
+  function safeInlineBlobHref(raw) {
+    const u = String(raw || '').trim();
+    if (!u || !u.startsWith('/surface/app-runs/blob')) return '';
+    return u.replace(/([?&])download=1(&|$)/, (_, p, s) => (s === '&' ? p : ''));
+  }
+
+  function normalizeBrowserAddressInput(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^(localhost|127\.0\.0\.1)([:/?#]|$)/i.test(s)) return 'http://' + s;
+    // "example.com:8443" is a host and port; any other "word:" is a scheme, left for the policy to judge.
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s) && !/^[a-zA-Z0-9.-]+:\d+([/?#]|$)/.test(s)) return s;
+    return 'https://' + s;
+  }
+
+  function extractBlockedBrowserHost(callData, fallbackUrl) {
+    if (callData && typeof callData === 'object') {
+      const direct = String(callData.blocked_host || '').trim().toLowerCase();
+      if (direct) return direct;
+    }
+    const errText = String(
+      (callData && typeof callData === 'object')
+        ? (callData.error || (callData.run && callData.run.error) || '')
+        : (callData || '')
+    );
+    const m = errText.match(/browser url host "([^"]+)" is not in allowed_domains/i);
+    if (m && m[1]) return m[1].trim().toLowerCase();
+    if (/allowed_domains is empty/i.test(errText) && fallbackUrl) {
+      try {
+        const u = new URL(normalizeBrowserAddressInput(fallbackUrl));
+        if (u.hostname) return u.hostname.toLowerCase();
+      } catch (_) {}
+    }
+    return '';
   }
 
   function formatAppRunRef(app, runId, fileName) {
@@ -279,11 +311,12 @@
       };
     }
     if (key === 'browser') {
+      const normalizedUrl = normalizeBrowserAddressInput(fv.url);
       return {
         app: 'browser',
         action: 'browse_plan',
         params: {
-          url: String(fv.url || '').trim(),
+          url: normalizedUrl,
           tool: String(fv.tool || 'browser_snapshot').trim(),
           viewport_w: 1280,
           viewport_h: 800,
@@ -391,12 +424,15 @@
     if (key === 'browser') {
       const chosen = String(fv.tool || spec.defaultTool).trim() || spec.defaultTool;
       const tool = typeof plan.tool === 'string' && plan.tool.trim() ? plan.tool.trim() : chosen;
+      const normalizedUrl = normalizeBrowserAddressInput(fv.url);
+      const args = { url: normalizedUrl };
+      if (tool === 'browser_snapshot') {
+        args.include_screenshot = true;
+      }
       return {
         connector: 'browser',
         tool,
-        args: {
-          url: String(fv.url || '').trim(),
-        },
+        args,
       };
     }
     if (key === 'email') {
@@ -1129,6 +1165,549 @@
       out.push({ mimeType: mime, data: data.replace(/\s+/g, '') });
     }
     return out;
+  }
+
+  function mcpwUnhex(s) {
+    const clean = String(s || '').trim();
+    if (!clean || clean.length % 2 !== 0) return new Uint8Array(0);
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+    }
+    return out;
+  }
+
+  function mcpwUnb64u(s) {
+    const str = String(s || '').replace(/-/g, '+').replace(/_/g, '/');
+    const pad = str.length % 4 === 0 ? '' : '='.repeat(4 - (str.length % 4));
+    const bin = typeof atob === 'function'
+      ? atob(str + pad)
+      : Buffer.from(str + pad, 'base64').toString('binary');
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function mcpwB64u(buf) {
+    const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    if (typeof btoa === 'function') {
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    return Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  async function signApprovalAssertionWithPasskey(prep, win) {
+    const w = win || globalThis;
+    const groups = Array.isArray(prep && prep.passkeys) ? prep.passkeys : [];
+    const curOrigin = (w.location && w.location.origin) ? w.location.origin : '';
+    const group = groups.find(g => g && g.origin === curOrigin) || null;
+    if (!group && groups.length > 0) {
+      throw new Error('Your Passkey is enrolled for ' + groups[0].origin + '. Open World there to approve.');
+    }
+    if (!group || !Array.isArray(group.allow) || group.allow.length === 0) {
+      throw new Error('No Passkey enrolled for ' + (curOrigin || 'this origin'));
+    }
+    if (!w.navigator || !w.navigator.credentials || typeof w.navigator.credentials.get !== 'function') {
+      throw new Error('WebAuthn Passkey API is unavailable in this browser');
+    }
+    const subtle = (w.crypto && w.crypto.subtle) ? w.crypto.subtle : (globalThis.crypto && globalThis.crypto.subtle);
+    if (!subtle || typeof subtle.digest !== 'function') {
+      throw new Error('WebCrypto SHA-256 is unavailable in this browser');
+    }
+    const digestBytes = mcpwUnhex(prep.digest);
+    const challengeBytes = mcpwUnhex(prep.challenge);
+    if (digestBytes.length !== 32 || challengeBytes.length !== 32) {
+      throw new Error('Invalid Passkey challenge payload from daemon');
+    }
+    const msg = new Uint8Array(90);
+    msg.set(new TextEncoder().encode('world-approval/v1'), 0);
+    msg.set(digestBytes, 18);
+    msg.set(challengeBytes, 50);
+    new DataView(msg.buffer).setBigUint64(82, BigInt(prep.expires_at));
+    const hash = new Uint8Array(await subtle.digest('SHA-256', msg));
+    const rpId = group.rp || (w.location && w.location.hostname) || 'localhost';
+    const cred = await w.navigator.credentials.get({
+      publicKey: {
+        challenge: hash,
+        rpId,
+        allowCredentials: group.allow.map(a => ({ type: 'public-key', id: mcpwUnb64u(a) })),
+        userVerification: 'required',
+        timeout: 120000,
+      },
+    });
+    if (!cred || !cred.response) {
+      throw new Error('Passkey approval cancelled');
+    }
+    return {
+      id: cred.id,
+      rawId: mcpwB64u(cred.rawId),
+      type: cred.type || 'public-key',
+      response: {
+        clientDataJSON: mcpwB64u(cred.response.clientDataJSON),
+        authenticatorData: mcpwB64u(cred.response.authenticatorData),
+        signature: mcpwB64u(cred.response.signature),
+        userHandle: cred.response.userHandle ? mcpwB64u(cred.response.userHandle) : null,
+      },
+    };
+  }
+
+  function safeBrowserNavigationHref(rawHref, baseUrl) {
+    const raw = String(rawHref || '').trim();
+    if (!raw || raw.startsWith('#')) return '';
+    try {
+      const resolved = baseUrl ? new URL(raw, baseUrl) : new URL(raw);
+      const scheme = resolved.protocol.toLowerCase();
+      const host = resolved.hostname.toLowerCase();
+      if (scheme === 'https:') return resolved.toString();
+      if (scheme === 'http:' && (host === 'localhost' || host === '127.0.0.1')) {
+        return resolved.toString();
+      }
+      return '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  const A11Y_CONTROL_ROLES = Object.freeze([
+    'button', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'switch', 'slider', 'menuitem', 'tab', 'option',
+  ]);
+
+  function a11yRoleCategory(role) {
+    const r = String(role || '').trim().toLowerCase();
+    if (r === 'link') return 'link';
+    if (r === 'heading') return 'heading';
+    if (A11Y_CONTROL_ROLES.includes(r)) return 'control';
+    return 'other';
+  }
+
+  function parseAccessibilitySnapshot(text, fallbackUrl) {
+    const rawText = String(text || '').replace(/\r\n/g, '\n');
+    let pageUrl = String(fallbackUrl || '').trim();
+    let pageTitle = '';
+
+    const urlMatch = rawText.match(/^-?\s*Page URL:\s*(.+)$/im);
+    if (urlMatch && urlMatch[1]) {
+      const u = urlMatch[1].trim();
+      if (u) pageUrl = u;
+    }
+    const titleMatch = rawText.match(/^-?\s*Page Title:\s*(.+)$/im);
+    if (titleMatch && titleMatch[1]) {
+      pageTitle = titleMatch[1].trim();
+    }
+
+    let yamlBody = rawText;
+    const fenceMatch = rawText.match(/```(?:yaml|yml)?\n([\s\S]*?)```/i);
+    if (fenceMatch && fenceMatch[1]) {
+      yamlBody = fenceMatch[1];
+    }
+
+    const roots = [];
+    const stack = [];
+    let seq = 0;
+    const stats = { nodes: 0, links: 0, headings: 0, controls: 0 };
+
+    const lines = yamlBody.split('\n');
+    for (const line of lines) {
+      const m = line.match(/^(\s*)-\s+(.*)$/);
+      if (!m) continue;
+      const indent = m[1].length;
+      const body = m[2].trim();
+      if (!body) continue;
+
+      if (/^Page (URL|Title):/i.test(body)) continue;
+
+      // Attach /url metadata to parent node in stack
+      const hrefMeta = body.match(/^\/url:\s*(.+)$/);
+      if (hrefMeta) {
+        while (stack.length > 0 && stack[stack.length - 1].indent >= indent) {
+          stack.pop();
+        }
+        const parent = stack.length > 0 ? stack[stack.length - 1].node : null;
+        if (parent) {
+          const cleanHref = hrefMeta[1].trim().replace(/^["']|["']$/g, '');
+          parent.rawHref = cleanHref;
+          parent.href = safeBrowserNavigationHref(cleanHref, pageUrl);
+        }
+        continue;
+      }
+
+      if (/^\/[a-zA-Z0-9_-]+:/.test(body)) {
+        continue;
+      }
+
+      let rest = body.endsWith(':') ? body.slice(0, -1).trim() : body;
+      let ref = '';
+      const refMatch = rest.match(/\[ref=([^\]]+)\]/);
+      if (refMatch) {
+        ref = refMatch[1].trim();
+        rest = rest.replace(refMatch[0], '').trim();
+      }
+
+      const attrs = [];
+      rest = rest.replace(/\[([^\]]+)\]/g, (_, a) => {
+        const clean = String(a || '').trim();
+        if (clean) attrs.push(clean);
+        return '';
+      }).trim();
+
+      let role = '';
+      let name = '';
+      const roleQuoted = rest.match(/^([a-zA-Z][a-zA-Z0-9_-]*)\s+"((?:\\.|[^"\\])*)"(.*)$/);
+      if (roleQuoted) {
+        role = roleQuoted[1].toLowerCase();
+        name = roleQuoted[2].replace(/\\"/g, '"').trim();
+        const trailing = roleQuoted[3].replace(/^:\s*/, '').trim();
+        if (trailing && !name) name = trailing;
+      } else {
+        const roleColon = rest.match(/^([a-zA-Z][a-zA-Z0-9_-]*)\s*:\s*(.*)$/);
+        if (roleColon) {
+          role = roleColon[1].toLowerCase();
+          name = roleColon[2].replace(/^["']|["']$/g, '').trim();
+        } else {
+          const roleOnly = rest.match(/^([a-zA-Z][a-zA-Z0-9_-]*)(?:\s+(.*))?$/);
+          if (roleOnly) {
+            role = roleOnly[1].toLowerCase();
+            name = String(roleOnly[2] || '').replace(/^["']|["']$/g, '').trim();
+          } else {
+            role = 'text';
+            name = rest;
+          }
+        }
+      }
+
+      const node = {
+        id: 'a11y-' + (++seq),
+        role,
+        name,
+        ref,
+        attrs,
+        href: '',
+        rawHref: '',
+        children: [],
+      };
+      stats.nodes++;
+      const cat = a11yRoleCategory(role);
+      if (cat === 'link') stats.links++;
+      else if (cat === 'heading') stats.headings++;
+      else if (cat === 'control') stats.controls++;
+
+      while (stack.length > 0 && stack[stack.length - 1].indent >= indent) {
+        stack.pop();
+      }
+      if (stack.length > 0) {
+        stack[stack.length - 1].node.children.push(node);
+      } else {
+        roots.push(node);
+      }
+      stack.push({ indent, node });
+    }
+
+    return {
+      url: pageUrl,
+      title: pageTitle,
+      rawText: yamlBody.trim() || rawText.trim(),
+      roots,
+      stats,
+    };
+  }
+
+  function extractBrowserCaptureData(raw, meta) {
+    const m = (meta && typeof meta === 'object') ? meta : {};
+    const unwrapped = unwrapConnectorEnvelope(raw);
+    const parsed = unwrapped.payload;
+    const images = extractMCPImages(raw);
+    const inlineBlobShot = safeInlineBlobHref(m.screenshotUrl || '');
+    const visualSources = images.map(img => ({
+      src: `data:${img.mimeType};base64,${img.data}`,
+      mimeType: img.mimeType,
+    }));
+    if (visualSources.length === 0 && inlineBlobShot) {
+      visualSources.push({ src: inlineBlobShot, mimeType: 'image/png' });
+    }
+
+    let payloadUrl = String(m.url || '').trim();
+    let snapshotText = '';
+    let screenshotError = '';
+
+    if (parsed && typeof parsed === 'object') {
+      if (typeof parsed.url === 'string' && parsed.url.trim()) {
+        payloadUrl = parsed.url.trim();
+      }
+      if (typeof parsed.screenshot_error === 'string' && parsed.screenshot_error.trim()) {
+        screenshotError = parsed.screenshot_error.trim();
+      }
+      if (Array.isArray(parsed.content)) {
+        const texts = parsed.content
+          .filter(c => c && c.type === 'text' && typeof c.text === 'string')
+          .map(c => c.text.trim())
+          .filter(Boolean);
+        if (texts.length > 0) {
+          snapshotText = texts.join('\n\n');
+        }
+      }
+      if (!snapshotText && parsed.snapshot) {
+        if (typeof parsed.snapshot === 'string') {
+          snapshotText = parsed.snapshot;
+        } else if (typeof parsed.snapshot === 'object' && Array.isArray(parsed.snapshot.content)) {
+          snapshotText = parsed.snapshot.content
+            .filter(c => c && c.type === 'text' && typeof c.text === 'string')
+            .map(c => c.text.trim())
+            .filter(Boolean)
+            .join('\n\n');
+        } else {
+          try { snapshotText = JSON.stringify(parsed.snapshot, null, 2); } catch (_) {}
+        }
+      }
+    }
+    if (!snapshotText) {
+      snapshotText = formatPrettyOutput(raw);
+    }
+
+    const a11y = parseAccessibilitySnapshot(snapshotText, payloadUrl);
+    return {
+      url: a11y.url || payloadUrl,
+      title: a11y.title || '',
+      images: visualSources,
+      screenshotError,
+      snapshotText: a11y.rawText || snapshotText,
+      roots: a11y.roots,
+      stats: a11y.stats,
+    };
+  }
+
+  function filterA11yTree(nodes, query, roleFilter) {
+    const q = String(query || '').trim().toLowerCase();
+    const rf = String(roleFilter || 'all').trim().toLowerCase();
+    const out = [];
+    for (const node of (nodes || [])) {
+      const filteredChildren = filterA11yTree(node.children, q, rf);
+      const hay = `${node.role} ${node.name} ${node.ref} ${node.href} ${(node.attrs || []).join(' ')}`.toLowerCase();
+      const queryMatch = !q || hay.includes(q);
+      const roleMatch = rf === 'all' || a11yRoleCategory(node.role) === rf;
+      const selfMatch = queryMatch && roleMatch;
+      if (selfMatch || filteredChildren.length > 0) {
+        out.push({
+          ...node,
+          _matched: selfMatch,
+          children: filteredChildren,
+        });
+      }
+    }
+    return out;
+  }
+
+  function renderBrowserCaptureToDOM(container, data, doc, opts) {
+    if (!container || !data || !doc) return;
+    const options = (opts && typeof opts === 'object') ? opts : {};
+    const el = (tag, cls, text) => {
+      const n = doc.createElement(tag);
+      if (cls) n.className = cls;
+      if (text !== undefined && text !== null) n.textContent = String(text);
+      return n;
+    };
+
+    const stage = el('div', 'mcpw-browser-stage');
+
+    // Page header bar
+    const pageBar = el('div', 'mcpw-browser-pagebar');
+    const ident = el('div', 'mcpw-browser-page-ident');
+    ident.appendChild(el('strong', 'mcpw-browser-page-title', data.title || data.url || 'Captured Page'));
+    if (data.url) {
+      ident.appendChild(el('span', 'mcpw-browser-page-url', data.url));
+    }
+    const statsBar = el('div', 'mcpw-browser-page-stats');
+    if (data.images && data.images.length > 0) {
+      statsBar.appendChild(el('span', 'mcpw-docs-meta-pill', `${data.images.length} screenshot`));
+    }
+    if (data.stats && data.stats.nodes > 0) {
+      statsBar.appendChild(el('span', 'mcpw-docs-meta-pill', `${data.stats.nodes} nodes`));
+      if (data.stats.links > 0) statsBar.appendChild(el('span', 'mcpw-docs-meta-pill', `${data.stats.links} links`));
+      if (data.stats.headings > 0) statsBar.appendChild(el('span', 'mcpw-docs-meta-pill', `${data.stats.headings} headings`));
+    }
+    pageBar.appendChild(ident);
+    pageBar.appendChild(statsBar);
+    stage.appendChild(pageBar);
+
+    const hasImages = Array.isArray(data.images) && data.images.length > 0;
+    const split = el('div', 'mcpw-browser-split' + (hasImages ? '' : ' is-single'));
+
+    // Left pane: Viewport Screenshot
+    if (hasImages) {
+      const vp = el('section', 'mcpw-browser-viewport');
+      const vpHead = el('div', 'mcpw-browser-pane-head');
+      vpHead.appendChild(el('span', 'mcpw-browser-pane-label', 'Viewport Screenshot'));
+      const zoomBtn = el('button', 'mcpw-ghost-btn', 'Actual size');
+      zoomBtn.type = 'button';
+      const shotWrap = el('div', 'mcpw-browser-shot-wrap');
+      let zoomed = false;
+      zoomBtn.addEventListener('click', () => {
+        zoomed = !zoomed;
+        shotWrap.className = 'mcpw-browser-shot-wrap' + (zoomed ? ' is-zoomed' : '');
+        zoomBtn.textContent = zoomed ? 'Fit width' : 'Actual size';
+      });
+      vpHead.appendChild(zoomBtn);
+      vp.appendChild(vpHead);
+
+      for (const imgObj of data.images) {
+        const img = doc.createElement('img');
+        img.className = 'mcpw-browser-shot';
+        img.setAttribute('src', imgObj.src);
+        img.setAttribute('alt', data.title ? `Screenshot of ${data.title}` : 'Confined browser screenshot');
+        shotWrap.appendChild(img);
+      }
+      vp.appendChild(shotWrap);
+      split.appendChild(vp);
+    }
+
+    // Right pane: Interactive Accessibility Snapshot
+    const a11yPane = el('section', 'mcpw-browser-a11y');
+    const a11yHead = el('div', 'mcpw-browser-pane-head');
+    a11yHead.appendChild(el('span', 'mcpw-browser-pane-label', 'Interactive Accessibility Snapshot'));
+    const rawToggleBtn = el('button', 'mcpw-ghost-btn', 'Raw YAML');
+    rawToggleBtn.type = 'button';
+    a11yHead.appendChild(rawToggleBtn);
+    a11yPane.appendChild(a11yHead);
+
+    if (data.screenshotError && !hasImages) {
+      const warn = el('p', 'mcpw-browser-allow-status is-error', 'Screenshot unavailable: ' + data.screenshotError);
+      warn.className = 'mcpw-browser-allow-status is-error';
+      a11yPane.appendChild(warn);
+    }
+
+    const hasTree = Array.isArray(data.roots) && data.roots.length > 0;
+    let showRaw = !hasTree;
+    let queryText = '';
+    let activeRole = 'all';
+
+    const toolbar = el('div', 'mcpw-a11y-toolbar');
+    toolbar.hidden = !hasTree;
+    const filterInput = el('input', 'mcpw-a11y-filter');
+    filterInput.type = 'search';
+    filterInput.id = 'mcpw-a11y-filter';
+    filterInput.placeholder = 'Filter accessibility tree (role, label, ref, url)…';
+    toolbar.appendChild(filterInput);
+
+    const pillsWrap = el('div', 'mcpw-a11y-pills');
+    const roleButtons = [];
+    const roleSpecs = [
+      { id: 'all', label: 'All' },
+      { id: 'link', label: 'Links' },
+      { id: 'heading', label: 'Headings' },
+      { id: 'control', label: 'Controls' },
+    ];
+    for (const rs of roleSpecs) {
+      const btn = el('button', 'mcpw-a11y-pill' + (rs.id === 'all' ? ' is-active' : ''), rs.label);
+      btn.type = 'button';
+      btn.setAttribute('data-role-filter', rs.id);
+      btn.addEventListener('click', () => {
+        activeRole = rs.id;
+        for (const rb of roleButtons) {
+          rb.className = 'mcpw-a11y-pill' + (rb.getAttribute('data-role-filter') === activeRole ? ' is-active' : '');
+        }
+        renderTreeBody();
+      });
+      roleButtons.push(btn);
+      pillsWrap.appendChild(btn);
+    }
+    toolbar.appendChild(pillsWrap);
+    a11yPane.appendChild(toolbar);
+
+    const bodySlot = el('div', 'mcpw-a11y-tree');
+    bodySlot.id = 'mcpw-a11y-tree';
+    a11yPane.appendChild(bodySlot);
+
+    const buildRowContent = (rowEl, node) => {
+      const cat = a11yRoleCategory(node.role);
+      const roleCls = cat === 'other' ? 'mcpw-a11y-role' : `mcpw-a11y-role is-${cat}`;
+      rowEl.appendChild(el('span', roleCls, node.role || 'node'));
+      if (node.name) {
+        rowEl.appendChild(el('span', 'mcpw-a11y-name', node.name));
+      } else if (node.attrs && node.attrs.length > 0) {
+        rowEl.appendChild(el('span', 'mcpw-a11y-name', node.attrs.join(', ')));
+      }
+      if (node.ref) {
+        const refBtn = el('button', 'mcpw-a11y-ref', node.ref);
+        refBtn.type = 'button';
+        refBtn.title = 'Copy accessibility ref ' + node.ref;
+        refBtn.addEventListener('click', (ev) => {
+          if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+          if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+          if (options.onCopyRef) options.onCopyRef(node.ref);
+        });
+        rowEl.appendChild(refBtn);
+      }
+      if (node.href) {
+        const navBtn = el('button', 'mcpw-a11y-nav-btn', 'Open →');
+        navBtn.type = 'button';
+        navBtn.title = 'Navigate Confined Browser to ' + node.href;
+        navBtn.setAttribute('data-nav-href', node.href);
+        navBtn.addEventListener('click', (ev) => {
+          if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+          if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+          if (options.onNavigate) options.onNavigate(node.href);
+        });
+        rowEl.appendChild(navBtn);
+      }
+    };
+
+    const renderNodeList = (parent, list, depth) => {
+      for (const node of list) {
+        if (node.children && node.children.length > 0) {
+          const det = el('details', 'mcpw-a11y-branch');
+          if (depth < 2 || queryText !== '' || activeRole !== 'all') {
+            det.setAttribute('open', 'open');
+          }
+          const sum = el('summary', 'mcpw-a11y-row');
+          buildRowContent(sum, node);
+          det.appendChild(sum);
+          const childWrap = el('div', 'mcpw-a11y-children');
+          renderNodeList(childWrap, node.children, depth + 1);
+          det.appendChild(childWrap);
+          parent.appendChild(det);
+        } else {
+          const leaf = el('div', 'mcpw-a11y-leaf mcpw-a11y-row');
+          buildRowContent(leaf, node);
+          parent.appendChild(leaf);
+        }
+      }
+    };
+
+    const renderTreeBody = () => {
+      bodySlot.replaceChildren();
+      if (showRaw || !hasTree) {
+        rawToggleBtn.textContent = hasTree ? 'Tree view' : 'Raw YAML';
+        rawToggleBtn.hidden = !hasTree;
+        toolbar.hidden = true;
+        bodySlot.appendChild(el('pre', 'mcpw-a11y-raw', data.snapshotText || '(empty snapshot)'));
+        return;
+      }
+      rawToggleBtn.hidden = false;
+      rawToggleBtn.textContent = 'Raw YAML';
+      toolbar.hidden = false;
+      const filtered = filterA11yTree(data.roots, queryText, activeRole);
+      if (filtered.length === 0) {
+        bodySlot.appendChild(el('p', 'mcpw-domain-empty', 'No accessibility nodes match the current filter.'));
+        return;
+      }
+      renderNodeList(bodySlot, filtered, 0);
+    };
+
+    filterInput.addEventListener('input', () => {
+      queryText = filterInput.value || '';
+      renderTreeBody();
+    });
+
+    rawToggleBtn.addEventListener('click', () => {
+      showRaw = !showRaw;
+      renderTreeBody();
+    });
+
+    renderTreeBody();
+    split.appendChild(a11yPane);
+    stage.appendChild(split);
+    container.appendChild(stage);
   }
 
   function appendInlineMarkdownDOM(parent, text, doc) {
@@ -2481,6 +3060,9 @@
       runsByApp: {},
       runsLoadedByApp: {},
       selectedRunIdByApp: {},
+      // The Allow domain card: domain is what the person asked for, prep is the
+      // server's prepared approval naming the exact entries it would add.
+      browserAllow: { open: false, blocked: false, domain: '', wildcard: false, prep: null, busy: false, statusText: '', statusTone: '' },
     };
 
     const shell = el('section', 'mcpw-shell');
@@ -2561,12 +3143,17 @@
     const formFieldsSlot = el('div', 'mcpw-form-fields');
     formFieldsSlot.id = 'mcpw-form-fields';
     const formActions = el('div', 'mcpw-form-actions');
+    const browserConsoleBtn = el('button', 'mcpw-ghost-btn', 'Console');
+    browserConsoleBtn.type = 'button';
+    browserConsoleBtn.id = 'mcpw-browser-console-btn';
+    browserConsoleBtn.hidden = true;
     const planBtn = el('button', 'mcpw-secondary-btn', 'Plan (AILANG)');
     planBtn.type = 'button';
     planBtn.id = 'mcpw-plan-btn';
     const runBtn = el('button', 'mcpw-primary-btn', 'Run');
     runBtn.type = 'submit';
     runBtn.id = 'mcpw-run-btn';
+    formActions.appendChild(browserConsoleBtn);
     formActions.appendChild(planBtn);
     formActions.appendChild(runBtn);
     formCard.appendChild(formFieldsSlot);
@@ -2677,6 +3264,8 @@
       statusPill.textContent = info.label;
       statusPill.className = `mcpw-status-pill is-${info.tone}`;
       statusPill.title = info.detail;
+      browserConsoleBtn.hidden = state.activeApp !== 'browser';
+      browserConsoleBtn.disabled = state.busy;
 
       if (state.connectorsLoaded && !info.ready) {
         setupCard.hidden = false;
@@ -2693,6 +3282,180 @@
       runBtn.disabled = state.busy;
       planBtn.textContent = state.busy && state.busyKind === 'plan' ? 'Planning…' : 'Plan (AILANG)';
       runBtn.textContent = state.busy && state.busyKind === 'run' ? spec.busyRunLabel : spec.runLabel;
+    };
+
+    const findInForm = (id) => {
+      const walk = (n) => {
+        for (const c of Array.from((n && n.children) || [])) {
+          if (c.id === id) return c;
+          const hit = walk(c);
+          if (hit) return hit;
+        }
+        return null;
+      };
+      return walk(formFieldsSlot);
+    };
+
+    const renderBrowserDomains = () => {
+      const box = findInForm('mcpw-browser-domains');
+      if (!box) return;
+      box.replaceChildren();
+      const conn = state.connectorsByName.browser;
+      const domains = conn && Array.isArray(conn.allowed_domains) ? conn.allowed_domains : [];
+      const head = el('div', 'mcpw-browser-domains-head');
+      const title = el('span', 'mcpw-browser-domains-title', 'Allowed domains');
+      title.appendChild(el('span', 'mcpw-browser-domains-count', String(domains.length)));
+      head.appendChild(title);
+      const add = el('button', 'mcpw-ghost-btn', 'Allow a domain');
+      add.type = 'button';
+      add.id = 'mcpw-browser-allow-open';
+      add.hidden = !(conn && conn.installed);
+      add.addEventListener('click', () => openAllowCard('', false));
+      head.appendChild(add);
+      box.appendChild(head);
+      const chips = el('div', 'mcpw-browser-domain-chips');
+      for (const d of domains) {
+        const wild = String(d).startsWith('*.');
+        const chip = el(wild ? 'span' : 'button', 'mcpw-domain-chip' + (wild ? ' is-wildcard' : ''), d);
+        if (!wild) {
+          chip.type = 'button';
+          chip.title = 'Open ' + d;
+          chip.addEventListener('click', () => navigateBrowser(normalizeBrowserAddressInput(d)));
+        }
+        chips.appendChild(chip);
+      }
+      if (!domains.length) {
+        chips.appendChild(el('span', 'mcpw-domain-empty', state.connectorsLoaded ? 'None. Every address is blocked.' : 'Checking…'));
+      }
+      box.appendChild(chips);
+    };
+
+    const openAllowCard = (domain, blocked) => {
+      state.browserAllow = { open: true, blocked: Boolean(blocked), domain: String(domain || ''), wildcard: false, prep: null, busy: false, statusText: '', statusTone: '' };
+      renderAllowCard();
+    };
+
+    const renderAllowCard = () => {
+      const card = findInForm('mcpw-browser-allow-card');
+      if (!card) return;
+      const a = state.browserAllow;
+      card.replaceChildren();
+      card.hidden = !a.open;
+      if (!a.open) return;
+      const head = el('div', 'mcpw-browser-allow-head');
+      head.appendChild(el('strong', 'mcpw-browser-allow-title', a.blocked ? 'This site is not allowed yet' : 'Allow a domain'));
+      if (a.blocked) head.appendChild(el('span', 'mcpw-browser-allow-host', a.domain));
+      card.appendChild(head);
+
+      const controls = el('div', 'mcpw-browser-allow-controls');
+      const actions = el('div', 'mcpw-browser-allow-actions');
+      const go = el('button', 'mcpw-primary-btn', a.prep ? 'Approve with Passkey' : 'Review');
+      go.type = 'button';
+      go.id = 'mcpw-browser-allow-go';
+      go.disabled = a.busy;
+      if (a.prep) {
+        card.appendChild(el('p', 'mcpw-browser-allow-desc', 'The browser, here and in running agent sessions, will be able to open:'));
+        controls.appendChild(el('span', 'mcpw-browser-allow-preview', a.prep.domains.join('   ')));
+        go.addEventListener('click', confirmAllowDomain);
+      } else {
+        if (!a.blocked) {
+          const input = el('input', 'mcpw-input');
+          input.type = 'text';
+          input.id = 'mcpw-browser-allow-domain';
+          input.setAttribute('aria-label', 'Domain');
+          input.placeholder = 'example.com';
+          input.value = a.domain;
+          input.addEventListener('input', () => { a.domain = input.value; });
+          controls.appendChild(input);
+        }
+        const label = el('label', 'mcpw-browser-allow-check');
+        const box = el('input');
+        box.type = 'checkbox';
+        box.id = 'mcpw-browser-allow-wildcard';
+        box.checked = a.wildcard;
+        box.addEventListener('change', () => { a.wildcard = Boolean(box.checked); });
+        label.appendChild(box);
+        label.appendChild(el('span', '', 'Include all its subdomains'));
+        controls.appendChild(label);
+        go.addEventListener('click', prepareAllowDomain);
+      }
+      card.appendChild(controls);
+      actions.appendChild(go);
+      const cancel = el('button', 'mcpw-ghost-btn', 'Cancel');
+      cancel.type = 'button';
+      cancel.disabled = a.busy;
+      cancel.addEventListener('click', () => { a.open = false; renderAllowCard(); });
+      actions.appendChild(cancel);
+      card.appendChild(actions);
+      if (a.statusText) {
+        card.appendChild(el('p', 'mcpw-browser-allow-status' + (a.statusTone ? ' is-' + a.statusTone : ''), a.statusText));
+      }
+    };
+
+    const postAllowDomain = async (body) => {
+      const resp = await win.fetch(CONNECTOR_ALLOW_DOMAIN_URL, {
+        method: 'POST',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ v: 1, ...body }),
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data) {
+        throw new Error((data && (data.reason || data.error)) || `Allow domain failed (${resp.status})`);
+      }
+      return data;
+    };
+
+    const runAllowStep = async (step) => {
+      const a = state.browserAllow;
+      if (a.busy) return;
+      a.busy = true;
+      a.statusText = '';
+      renderAllowCard();
+      try {
+        await step(a);
+      } catch (err) {
+        // A challenge is used once, so any failure goes back to Review.
+        a.prep = null;
+        a.statusTone = 'error';
+        a.statusText = (err && err.message) ? err.message : 'Could not allow this domain';
+      } finally {
+        a.busy = false;
+        renderAllowCard();
+      }
+    };
+
+    const prepareAllowDomain = () => runAllowStep(async (a) => {
+      const prep = await postAllowDomain({ action: 'prepare', connector: 'browser', domain: a.domain.trim(), wildcard: a.wildcard });
+      if (!Array.isArray(prep.domains) || prep.domains.length === 0) throw new Error('The server named no domain to allow');
+      a.prep = prep;
+    });
+
+    const confirmAllowDomain = async () => {
+      let allowed = false;
+      await runAllowStep(async (a) => {
+        const webauthn = await signApprovalAssertionWithPasskey(a.prep, win);
+        await postAllowDomain({ action: 'confirm', challenge: a.prep.challenge, webauthn });
+        allowed = true;
+        a.open = false;
+      });
+      if (!allowed) return;
+      const retry = state.browserAllow.blocked;
+      await loadConnectors();
+      if (state.activeApp !== 'browser') return;
+      state.noticeTone = 'ok';
+      state.noticeText = 'Domain allowed.';
+      renderNotice();
+      if (retry) await handleRunSubmit();
+    };
+
+    const navigateBrowser = (url) => {
+      state.forms.browser.url = url;
+      state.forms.browser.tool = 'browser_snapshot';
+      const input = findInForm('mcpw-browser-url');
+      if (input) input.value = url;
+      return handleRunSubmit();
     };
 
     const renderFormFields = () => {
@@ -2788,34 +3551,30 @@
 
       if (slug === 'browser') {
         const f = state.forms.browser;
-        const row = el('div', 'mcpw-field-row');
-
-        const urlGroup = el('label', 'mcpw-field');
-        urlGroup.appendChild(el('span', 'mcpw-label', 'Allowlisted URL'));
-        const urlInput = el('input', 'mcpw-input');
-        urlInput.type = 'url';
+        f.tool = 'browser_snapshot';
+        const bar = el('label', 'mcpw-browser-addressbar');
+        bar.appendChild(el('span', 'mcpw-browser-lock', 'Confined'));
+        const urlInput = el('input', 'mcpw-browser-url-input');
+        urlInput.type = 'text';
         urlInput.id = 'mcpw-browser-url';
-        urlInput.placeholder = 'http://127.0.0.1:7644/surface';
+        urlInput.setAttribute('aria-label', 'Address');
+        urlInput.setAttribute('inputmode', 'url');
+        urlInput.setAttribute('autocomplete', 'off');
+        urlInput.setAttribute('spellcheck', 'false');
+        urlInput.placeholder = 'Enter an address, e.g. sunholo.com';
         urlInput.value = f.url;
         urlInput.addEventListener('input', () => { f.url = urlInput.value; });
-        urlGroup.appendChild(urlInput);
+        bar.appendChild(urlInput);
+        formFieldsSlot.appendChild(bar);
 
-        const actGroup = el('label', 'mcpw-field mcpw-field-compact');
-        actGroup.appendChild(el('span', 'mcpw-label', 'Action'));
-        const actSel = el('select', 'mcpw-select');
-        actSel.id = 'mcpw-browser-action';
-        for (const item of BROWSER_ACTION_OPTIONS) {
-          const opt = el('option', '', item.label);
-          opt.value = item.value;
-          actSel.appendChild(opt);
-        }
-        actSel.value = f.tool || 'browser_snapshot';
-        actSel.addEventListener('change', () => { f.tool = actSel.value; });
-        actGroup.appendChild(actSel);
-
-        row.appendChild(urlGroup);
-        row.appendChild(actGroup);
-        formFieldsSlot.appendChild(row);
+        const domains = el('div', 'mcpw-browser-domains');
+        domains.id = 'mcpw-browser-domains';
+        formFieldsSlot.appendChild(domains);
+        const card = el('section', 'mcpw-browser-allow-card');
+        card.id = 'mcpw-browser-allow-card';
+        formFieldsSlot.appendChild(card);
+        renderBrowserDomains();
+        renderAllowCard();
         return;
       }
 
@@ -3096,6 +3855,9 @@
         query: out.query || '',
         language: out.language || '',
       }) : null;
+      const browserData = state.activeApp === 'browser' && out.tool === 'browser_snapshot' && rawText && !out.failed
+        ? extractBrowserCaptureData(rawText, { url: out.url || '', screenshotUrl: out.screenshotUrl || '' })
+        : null;
       const images = extractMCPImages(rawText);
       let a2uiCards = Array.isArray(out.a2uiCards) ? out.a2uiCards : [];
       let a2uiSummary = typeof out.summaryMarkdown === 'string' ? out.summaryMarkdown : '';
@@ -3113,7 +3875,7 @@
       const tab = emailData || docsData || a2uiCards.length > 0 ? null : extractTabularRows(rawText);
       const prettyText = formatPrettyOutput(rawText) || '';
       const isRichMarkdown = !emailData && !docsData && a2uiCards.length === 0 && !tab && images.length === 0 && prettyText !== '' && prettyText[0] !== '{' && prettyText[0] !== '[';
-      const hasRichView = Boolean(emailData || docsData || a2uiCards.length > 0 || tab || images.length > 0 || isRichMarkdown);
+      const hasRichView = Boolean(browserData || emailData || docsData || a2uiCards.length > 0 || tab || images.length > 0 || isRichMarkdown);
       if (hasRichView) {
         viewToggleBtn.hidden = false;
         viewToggleBtn.textContent = state.outputMode === 'table'
@@ -3124,7 +3886,16 @@
       }
 
       outputSlot.replaceChildren();
-      if (state.outputMode === 'table' && emailData) {
+      if (state.outputMode === 'table' && browserData) {
+        renderBrowserCaptureToDOM(outputSlot, browserData, doc, {
+          onNavigate: navigateBrowser,
+          onCopyRef: (ref) => {
+            if (win.navigator && win.navigator.clipboard && win.navigator.clipboard.writeText) {
+              win.navigator.clipboard.writeText(ref).catch(() => {});
+            }
+          },
+        });
+      } else if (state.outputMode === 'table' && emailData) {
         renderEmailResultsToDOM(outputSlot, emailData, doc);
       } else if (state.outputMode === 'table' && docsData) {
         renderDocsResultsToDOM(outputSlot, docsData, doc, win);
@@ -3247,6 +4018,7 @@
         durationMS: run.duration_ms,
         query: '',
         language: '',
+        screenshotUrl: (outputs.find(o => o && /^image\//.test(String(o.mime_type || ''))) || {}).download_url || '',
         runRef,
         studioRef,
         downloadUrl: outFile ? outFile.download_url : '',
@@ -3254,6 +4026,7 @@
         downloadMdUrl: mdFile ? mdFile.download_url : '',
         downloadMdName: mdFile ? mdFile.name : '',
         outputSHA256: outFile ? (outFile.sha256 || '') : '',
+        failed: run.status === 'error',
         previewJSON: run.preview_json || run.error || '',
         response: run.preview_json || run.error || '',
       };
@@ -3284,6 +4057,7 @@
           state.connectorsByName = map;
           state.connectorsLoaded = true;
           renderHeaderAndSetup();
+          renderBrowserDomains();
         }
       } catch (_) {}
     };
@@ -3413,12 +4187,21 @@
         if (data.run && data.run.status === 'error') {
           state.noticeTone = 'error';
           state.noticeText = data.error || data.run.error || 'Connector call returned an error';
+          const blockedHost = slug === 'browser' ? extractBlockedBrowserHost(data, state.forms.browser.url) : '';
+          if (blockedHost) {
+            state.noticeText = '';
+            openAllowCard(blockedHost, true);
+          }
           renderNotice();
           await loadConnectors();
           await loadRecentRuns(slug);
           return;
         }
 
+        if (slug === 'browser') {
+          state.browserAllow.open = false;
+          renderAllowCard();
+        }
         const outputs = (data.run && Array.isArray(data.run.outputs)) ? data.run.outputs : [];
         const outArt = outputs.find(o => o && o.name && /\.json$/i.test(o.name)) || outputs[0] || null;
         const mdArt = outputs.find(o => o && o.name && /\.md$/i.test(o.name)) || null;
@@ -3436,6 +4219,7 @@
           durationMS: data.run ? data.run.duration_ms : 0,
           query: String(callArgs.query || callArgs.chunk_id || '').trim(),
           language: String(callArgs.language || '').trim(),
+          url: String(callArgs.url || '').trim(),
           runRef,
           studioRef,
           downloadUrl: outArt ? outArt.download_url : '',
@@ -3466,6 +4250,14 @@
 
     // ── Wire Events ──
     planBtn.addEventListener('click', handlePlanClick);
+    browserConsoleBtn.addEventListener('click', async () => {
+      state.forms.browser.tool = 'browser_console_messages';
+      try {
+        await handleRunSubmit();
+      } finally {
+        state.forms.browser.tool = 'browser_snapshot';
+      }
+    });
     formCard.addEventListener('submit', handleRunSubmit);
     recheckBtn.addEventListener('click', () => loadConnectors());
     refreshRunsBtn.addEventListener('click', () => loadRecentRuns(state.activeApp));
@@ -3586,6 +4378,10 @@
     connectorStatusInfo,
     buildAILRequest,
     buildConnectorCallRequest,
+    normalizeBrowserAddressInput,
+    extractBlockedBrowserHost,
+    parseAccessibilitySnapshot,
+    extractBrowserCaptureData,
     unwrapConnectorEnvelope,
     extractConnectorProvenance,
     formatEmailDate,

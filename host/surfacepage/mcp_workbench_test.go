@@ -140,6 +140,17 @@ assert.equal(api.safeBlobHref('/surface/app-runs/blob?app=bigquery&run=run-1-abc
 assert.equal(api.safeBlobHref('javascript:alert(1)'), '');
 assert.equal(api.formatAppRunRef('bigquery', 'run-1-abcdef', 'output.json'), 'app-run:bigquery/run-1-abcdef/output.json');
 
+for (const [typed, url] of [
+  ['sunholo.com', 'https://sunholo.com'],
+  ['localhost:7644/surface', 'http://localhost:7644/surface'],
+  ['127.0.0.1', 'http://127.0.0.1'],
+  ['example.com:8443/a', 'https://example.com:8443/a'],
+  ['http://example.com', 'http://example.com'],
+  ['javascript:alert(1)', 'javascript:alert(1)'],
+  ['file:///etc/passwd', 'file:///etc/passwd'],
+  ['', ''],
+]) assert.equal(api.normalizeBrowserAddressInput(typed), url);
+
 // 3. Minimal strict Fake DOM (throws on innerHTML/outerHTML/insertBefore)
 class FakeNode {
   constructor(tag) {
@@ -260,9 +271,19 @@ async function runFlowTests() {
   ];
 
   const fetchLog = [];
+  const allowCalls = [];
+  let passkeyOrigin = 'http://localhost:7644';
+  let browserDomains = ['localhost', '127.0.0.1'];
   const copiedTexts = [];
   const fakeWin = {
+    location: { origin: 'http://localhost:7644', hostname: 'localhost' },
     navigator: {
+      credentials: {
+        get: async () => ({
+          id: 'aa', rawId: new Uint8Array([1]), type: 'public-key',
+          response: { clientDataJSON: new Uint8Array([2]), authenticatorData: new Uint8Array([3]), signature: new Uint8Array([4]) },
+        }),
+      },
       clipboard: {
         writeText: async (txt) => { copiedTexts.push(String(txt)); },
       },
@@ -273,7 +294,33 @@ async function runFlowTests() {
       const body = opts && opts.body ? JSON.parse(opts.body) : null;
       fetchLog.push({ url, method: (opts && opts.method) || 'GET', body });
 
+      if (url === '/surface/apps/connectors/allow-domain') {
+        allowCalls.push(body);
+        if (body.action === 'prepare') {
+          return { ok: true, status: 200, json: async () => ({
+            v: 1, connector: 'browser', domains: ['sunholo.com', '*.sunholo.com'], digest: 'ab'.repeat(32), challenge: 'cd'.repeat(32), expires_at: 1800000000,
+            passkeys: [{ origin: passkeyOrigin, rp: 'localhost', allow: ['AQ'] }],
+          }) };
+        }
+        browserDomains = [...browserDomains, 'sunholo.com', '*.sunholo.com'];
+        return { ok: true, status: 200, json: async () => ({ v: 1, ok: true }) };
+      }
+      if (url === '/surface/apps/connectors/call' && body.connector === 'browser') {
+        const host = new URL(body.args.url).hostname;
+        if (!browserDomains.some(d => d === host || (d.startsWith('*.') && host.endsWith(d.slice(1))))) {
+          return { ok: true, status: 200, json: async () => ({ error: 'blocked', blocked_host: host, run: { id: 'run-1', status: 'error', error: 'blocked', outputs: [] } }) };
+        }
+        assert.equal(body.args.include_screenshot, true);
+        const page = '- Page URL: https://www.sunholo.com/\n- Page Title: Sunholo\n' + String.fromCharCode(96).repeat(3) + 'yaml\n- heading "Welcome" [ref=e1]\n- link "Blog" [ref=e2]:\n  - /url: /blog\n' + String.fromCharCode(96).repeat(3);
+        return { ok: true, status: 200, json: async () => ({
+          connector: 'browser', tool: 'browser_snapshot', mode: 'read', truth: 'CLAIMED',
+          run: { id: 'run-2', status: 'ok', duration_ms: 5, outputs: [] },
+          response: JSON.stringify({ content: [{ type: 'text', text: page }, { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' }] }),
+        }) };
+      }
       if (url === '/surface/apps/connectors.json') {
+        const browserEntry = connectorsFixture.find(c => c.name === 'browser');
+        if (browserEntry) browserEntry.allowed_domains = browserDomains;
         return { ok: true, status: 200, json: async () => ({ schema: 'world/surface-app-connectors/v1', connectors: connectorsFixture }) };
       }
       if (url.startsWith('/surface/app-runs.json')) {
@@ -612,13 +659,57 @@ async function runFlowTests() {
   inst.mountIntoAppsSpace();
   await new Promise(r => setImmediate(r));
   assert.ok(inst.panel.findById('mcpw-browser-url'), 'Browser URL input must render');
-  const actionSel = inst.panel.findById('mcpw-browser-action');
-  assert.ok(actionSel, 'Browser action select must render');
-  assert.deepEqual(actionSel.children.map(o => o.textContent), ['Snapshot', 'Screenshot', 'Console']);
   await inst.handlePlanClick();
   const browserPlanCall = fetchLog.filter(f => f.url === '/surface/apps/run-ail' && f.body.app === 'browser');
   assert.equal(browserPlanCall.length, 1);
   assert.equal(browserPlanCall[0].body.action, 'browse_plan');
+
+  Object.assign(connectorsFixture.find(c => c.name === 'browser'), { installed: true, ready: true, readiness_status: 'ready' });
+  await inst.loadConnectors();
+  // Allowed domains are listed; a blocked address offers Allow domain, shows the exact
+  // entries before the Passkey, then retries by itself.
+  assert.ok(inst.panel.findById('mcpw-browser-domains').allText().includes('localhost'), 'allowed domains are visible');
+  assert.equal(inst.panel.findById('mcpw-browser-allow-card').hidden, true);
+  const urlInput = inst.panel.findById('mcpw-browser-url');
+  urlInput.value = 'www.sunholo.com';
+  await urlInput.dispatch('input');
+  await inst.handleRunSubmit();
+  const card = () => inst.panel.findById('mcpw-browser-allow-card');
+  assert.equal(card().hidden, false, 'a blocked host opens the Allow domain card');
+  assert.ok(card().allText().includes('www.sunholo.com'));
+  const wild = inst.panel.findById('mcpw-browser-allow-wildcard');
+  wild.checked = true;
+  await wild.dispatch('change');
+  await inst.panel.findById('mcpw-browser-allow-go').dispatch('click');
+  assert.ok(card().allText().includes('*.sunholo.com'), 'the exact entries are shown before approval');
+  assert.equal(allowCalls.length, 1);
+  assert.deepEqual([allowCalls[0].action, allowCalls[0].domain, allowCalls[0].wildcard], ['prepare', 'www.sunholo.com', true]);
+  const captures = () => fetchLog.filter(f => f.url === '/surface/apps/connectors/call' && f.body.connector === 'browser').length;
+  const before = captures();
+  await inst.panel.findById('mcpw-browser-allow-go').dispatch('click');
+  assert.equal(allowCalls.length, 2);
+  assert.equal(allowCalls[1].action, 'confirm');
+  assert.equal(allowCalls[1].challenge, 'cd'.repeat(32));
+  assert.ok(allowCalls[1].webauthn.response.signature, 'the Passkey assertion is sent');
+  assert.equal(captures(), before + 1, 'the blocked address is retried once');
+  assert.equal(card().hidden, true);
+  assert.ok(inst.panel.findById('mcpw-browser-domains').allText().includes('*.sunholo.com'), 'the list refreshes');
+  const shots = inst.panel.findAll(n => n.tagName === 'IMG' && n.className === 'mcpw-browser-shot');
+  assert.equal(shots.length, 1, 'the screenshot renders');
+  const tree = inst.panel.findById('mcpw-a11y-tree');
+  assert.ok(tree && tree.allText().includes('Welcome'), 'beside the accessibility tree');
+  const nav = inst.panel.findAll(n => n.getAttribute('data-nav-href') === 'https://www.sunholo.com/blog')[0];
+  assert.ok(nav, 'links can be opened');
+  await nav.dispatch('click');
+  await new Promise(r => setImmediate(r));
+  assert.equal(inst.panel.findById('mcpw-browser-url').value, 'https://www.sunholo.com/blog');
+  // A Passkey enrolled elsewhere is refused with where to go, and nothing is confirmed.
+  passkeyOrigin = 'http://127.0.0.1:9';
+  await inst.panel.findById('mcpw-browser-allow-open').dispatch('click');
+  await inst.panel.findById('mcpw-browser-allow-go').dispatch('click');
+  await inst.panel.findById('mcpw-browser-allow-go').dispatch('click');
+  assert.ok(card().allText().includes('http://127.0.0.1:9'), card().allText());
+  assert.equal(allowCalls.filter(c => c.action === 'confirm').length, 1);
 
   // --- Flow E: Email, GCS, Docs, GitHub mount cleanly and wire Open in Studio ---
   for (const [slug, inputId] of [

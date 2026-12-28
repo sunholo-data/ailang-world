@@ -121,6 +121,74 @@ func NewGateway(configs []*Config, grants []Grant) (*Gateway, error) {
 	}, nil
 }
 
+// UpdateConfigs replaces the Gateway's active connector configs in place for
+// zero-restart reload (e.g. after updating allowed_domains on disk or via the
+// Passkey-gated Surface allow-domain flow). Session-scoped stdio child
+// processes are evicted only when a connector is removed or its process-level
+// settings (transport, command, env, secrets) changed; allowlist-only updates
+// take effect immediately on the warm session without restarting it.
+func (g *Gateway) UpdateConfigs(configs []*Config) {
+	next := make(map[string]*Config, len(configs))
+	for _, c := range configs {
+		if c == nil {
+			continue
+		}
+		next[c.Name] = c
+	}
+
+	g.mu.Lock()
+	var evictNames []string
+	for name, prev := range g.connectors {
+		cur, exists := next[name]
+		if !exists || stdioProcessConfigChanged(prev, cur) {
+			evictNames = append(evictNames, name)
+		}
+	}
+	g.connectors = next
+	pool := g.stdioSessions
+	g.mu.Unlock()
+
+	if pool != nil {
+		for _, name := range evictNames {
+			pool.evict(name)
+		}
+	}
+}
+
+func stdioProcessConfigChanged(a, b *Config) bool {
+	if a == nil || b == nil {
+		return true
+	}
+	if a.Transport != b.Transport || a.SessionScoped != b.SessionScoped {
+		return true
+	}
+	if len(a.Command) != len(b.Command) {
+		return true
+	}
+	for i := range a.Command {
+		if a.Command[i] != b.Command[i] {
+			return true
+		}
+	}
+	if len(a.Env) != len(b.Env) {
+		return true
+	}
+	for k, v := range a.Env {
+		if bv, ok := b.Env[k]; !ok || bv != v {
+			return true
+		}
+	}
+	if len(a.Secrets) != len(b.Secrets) {
+		return true
+	}
+	for k, v := range a.Secrets {
+		if bv, ok := b.Secrets[k]; !ok || bv != v {
+			return true
+		}
+	}
+	return false
+}
+
 // Close shuts down any warm session-scoped stdio MCP child processes owned by
 // this Gateway, cleanly closing stdin and reaping every child process.
 func (g *Gateway) Close() error {
@@ -467,6 +535,9 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	}
 	durMS := time.Since(start).Milliseconds()
 	if err != nil {
+		return nil, err
+	}
+	if err := validateBrowserPage(cfg, toolName, resp); err != nil {
 		return nil, err
 	}
 

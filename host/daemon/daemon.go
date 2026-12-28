@@ -479,6 +479,7 @@ type Daemon struct {
 	schedulerDone           chan struct{}
 	appsDir                 string // row 274 M1: GET /surface/apps.json
 	connectors              *daemonConnectors
+	allowDomainPrepared     allowDomainChallengeStore
 
 	// resolver maps an inbound Authorization: Bearer session credential to a
 	// binding (w-session-authority D5/D6). New wires it to authority.New over
@@ -1359,6 +1360,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /surface/apps/run-ail", d.approvalRoute(d.handleSurfaceAppAILRun))
 	mux.HandleFunc("GET /surface/apps/connectors.json", d.approvalRoute(d.handleSurfaceAppConnectors))
 	mux.HandleFunc("POST /surface/apps/connectors/call", d.approvalRoute(d.handleSurfaceAppConnectorCall))
+	mux.HandleFunc("POST /surface/apps/connectors/allow-domain", d.approvalRoute(d.handleSurfaceAppConnectorAllowDomain))
 	mux.HandleFunc("POST /surface/apps/docparse/run", d.approvalRoute(d.handleSurfaceDocparseRun))
 	mux.HandleFunc("POST /surface/apps/files/open", d.approvalRoute(d.handleSurfaceFilesOpen))
 	mux.HandleFunc("POST /surface/apps/files/run", d.approvalRoute(d.handleSurfaceFilesRun))

@@ -459,7 +459,8 @@ REQUIRED_VERIFIED = {
         "classifyLiveContractStatus", "contractPassed"},
     "host/connector/readiness.ail": {
         "isPlaceholderLower", "secretSourceKind", "classifyReadinessStatus",
-        "classifyOpErrorLower", "onePasswordTitleMatchScoreLower"},
+        "classifyOpErrorLower", "onePasswordTitleMatchScoreLower",
+        "subdomainWildcardOk"},
     "host/connector/secretpolicy.ail": {
         "secretProviderAllowed", "onePasswordRefSafetyOk", "onePasswordAccountOk",
         "connectorEnvKeyBlocked", "secretEnvNameOk"},
@@ -1349,7 +1350,8 @@ python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
 rows = {"isPlaceholderLower": 16, "secretSourceKind": 5, "classifyReadinessStatus": 4,
-        "classifyOpErrorLower": 9, "onePasswordTitleMatchScoreLower": 9}
+        "classifyOpErrorLower": 9, "onePasswordTitleMatchScoreLower": 9,
+        "subdomainWildcardOk": 6}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:

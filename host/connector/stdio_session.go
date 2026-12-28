@@ -27,6 +27,17 @@ const (
 
 var browserURLArgKeys = []string{"url", "target_url", "href"}
 
+// DomainBlockedError reports that a browser URL host is not matched by the
+// connector's allowed_domains allowlist.
+type DomainBlockedError struct {
+	Host           string
+	AllowedDomains []string
+}
+
+func (e *DomainBlockedError) Error() string {
+	return fmt.Sprintf("browser url host %q is not in allowed_domains", e.Host)
+}
+
 // validateAllowedDomainPattern validates one entry in Config.AllowedDomains.
 // Accepts exact hostnames (e.g. "example.com", "localhost", "127.0.0.1") or
 // subdomain wildcards of the form "*.example.com". Rejects schemes, paths,
@@ -204,7 +215,10 @@ func ValidateBrowserURL(rawURL string, allowedDomains []string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("browser url host %q is not in allowed_domains", rawHost)
+	return &DomainBlockedError{
+		Host:           rawHost,
+		AllowedDomains: append([]string(nil), allowedDomains...),
+	}
 }
 
 func domainMatchesPattern(host, pattern string) bool {
@@ -221,7 +235,13 @@ func domainMatchesPattern(host, pattern string) bool {
 }
 
 func validateBrowserArgs(cfg *Config, toolName string, args map[string]any) error {
-	if len(cfg.AllowedDomains) == 0 || len(args) == 0 {
+	if len(args) == 0 {
+		return nil
+	}
+	// Non-browser connectors that do not declare allowed_domains are unaffected.
+	// Browser connectors and browser_* tools always fail closed if any URL arg
+	// is supplied, even when allowed_domains is empty.
+	if len(cfg.AllowedDomains) == 0 && cfg.Name != "browser" && !strings.HasPrefix(toolName, "browser_") {
 		return nil
 	}
 	for _, key := range browserURLArgKeys {
@@ -336,6 +356,16 @@ func (p *stdioSessionPool) getOrStart(
 	p.sessions[cfg.Name] = fresh
 	p.mu.Unlock()
 	return fresh, nil
+}
+
+func (p *stdioSessionPool) evict(name string) {
+	p.mu.Lock()
+	target := p.sessions[name]
+	delete(p.sessions, name)
+	p.mu.Unlock()
+	if target != nil {
+		_ = target.Close()
+	}
 }
 
 func (p *stdioSessionPool) evictIfSame(name string, target *stdioSession) {

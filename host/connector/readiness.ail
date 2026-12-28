@@ -1,7 +1,7 @@
 module connector/readiness
 
 import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getBool, getArray, getStringArrayOrEmpty)
-import std/string (length as strLength, trim, toLower, startsWith, endsWith, contains)
+import std/string (length as strLength, trim, toLower, startsWith, endsWith, contains, substring)
 import std/list (length as listLength)
 
 -- Connector Readiness & 1Password Policy (host/connector/readiness.ail)
@@ -10,7 +10,8 @@ import std/list (length as listLength)
 --      and command arguments (never treating op:// references as placeholders).
 --   2. Shared readiness classification for app status, call path, assistant
 --      context, and `ailang-worldd doctor`.
---   3. 1Password CLI error classification and title-only item matching.
+--   3. Which allowed_domains entries one "Allow domain" approval may add.
+--   4. 1Password CLI error classification and title-only item matching.
 -- Executed directly by host/connector via host/ailworker (zero Go mirror logic).
 
 export func isPlaceholderLower(s: string) -> bool ! {}
@@ -375,6 +376,43 @@ func computeSecretStatus(xs: list[Json], acc: string) -> string ! {} {
       computeSecretStatus(rest, nextAcc)
     }
   }
+}
+
+-- subdomainWildcardOk: "*.<base>" may be offered only for a domain somebody owns.
+-- A public suffix (com, co.uk, github.io) would allow every site registered under it.
+export func subdomainWildcardOk(base: string, publicSuffix: string, isIp: bool) -> bool ! {}
+ensures { result == (base != "" && publicSuffix != "" && base != publicSuffix && !isIp) }
+tests [
+  (("bbc.co.uk", "co.uk", false), true),
+  (("co.uk", "co.uk", false), false),
+  (("github.io", "github.io", false), false),
+  (("localhost", "localhost", false), false),
+  (("127.0.0.1", "1", true), false),
+  (("example.com", "", false), false)
+]
+{
+  base != "" && publicSuffix != "" && base != publicSuffix && !isIp
+}
+
+func dropPrefix(s: string, prefix: string) -> string ! {} {
+  if startsWith(s, prefix) then substring(s, strLength(prefix), strLength(s)) else s
+}
+
+-- allowDomainPatterns: the exact allowed_domains entries for one approval. An
+-- exact host adds itself. With subdomains it adds the domain and "*.<domain>",
+-- where a leading "www." is dropped and no other label ever is.
+export func allowDomainPatterns(domain: string, includeSubdomains: bool, publicSuffix: string, isIp: bool) -> string ! {} {
+  let d = toLower(trim(domain));
+  let host = dropPrefix(d, "*.");
+  let base = dropPrefix(host, "www.");
+  if host == "" then
+    encode(jo([kv("error", js("domain must not be empty")), kv("patterns", ja([]))]))
+  else if !includeSubdomains && host == d then
+    encode(jo([kv("error", js("")), kv("patterns", ja([js(host)]))]))
+  else if subdomainWildcardOk(base, publicSuffix, isIp) then
+    encode(jo([kv("error", js("")), kv("patterns", ja([js(base), js("*.${base}")]))]))
+  else
+    encode(jo([kv("error", js("subdomains of ${base} cannot be allowed: it is not a domain with a single owner")), kv("patterns", ja([]))]))
 }
 
 export func checkPlaceholder(value: string) -> string ! {} {

@@ -191,7 +191,7 @@ func toolLabel(tool: string) -> string ! {} {
 func handleDescribe() -> Json ! {} {
   let card = jo([
     kv("title", js("Confined Browser (AILANG)")),
-    kv("subtitle", js("Session-scoped Playwright MCP behind explicit domain allowlists and isolated headless profiles")),
+    kv("subtitle", js("Single address bar · combined screenshot + interactive accessibility snapshot · Passkey-gated domain allowlist")),
     kv("badge", js("browser/app.ail")),
     kv("kpis", ja([
       jo([kv("label", js("Allowed tools")), kv("value", js("4 (read)")), kv("tone", js("ok"))]),
@@ -209,10 +209,11 @@ func handleDescribe() -> Json ! {} {
       kv("connector", js("browser")),
       kv("grant_scope", js("connector:browser:read")),
       kv("session_scoped", jb(true)),
+      kv("include_screenshot", jb(true)),
       kv("mode", js("read"))
     ])),
     kv("a2ui_cards", ja([card])),
-    kv("summary_markdown", js("Confined Browser validates URL schemes, read-only tool allowlists, viewport bounds, and page-inspection cards live in `apps/browser/app.ail`."))
+    kv("summary_markdown", js("Confined Browser validates URL schemes, read-only tool allowlists, viewport bounds, and combined screenshot + interactive accessibility capture plans live in `apps/browser/app.ail`."))
   ])
 }
 
@@ -227,12 +228,17 @@ func handleBrowsePlan(params: Json) -> Json ! {} {
   else if !(browserToolAllowed(tool)) then
     jo([kv("ok", jb(false)), kv("error", js("unsupported browser tool: ${tool}"))])
   else {
-    let lbl = toolLabel(tool);
-    let outFile = if tool == "browser_take_screenshot" then "out/browser/screenshot.png" else "";
+    let includeShot = tool == "browser_snapshot" || tool == "browser_take_screenshot";
+    let lbl = if tool == "browser_snapshot" then "Navigate · Screenshot + Snapshot" else toolLabel(tool);
+    let outFile = if includeShot then "out/browser/screenshot.png" else "";
     let chainObj = if outFile != "" then
       jo([kv("next_app", js("browser")), kv("mode", js(tool)), kv("filename", js(outFile))])
     else
       jo([kv("next_app", js("browser")), kv("mode", js(tool))]);
+    let bundleDetail = if tool == "browser_snapshot" then
+      "Navigate + viewport screenshot + interactive accessibility snapshot in one isolated session"
+    else
+      "Permitted tool: ${tool}";
     let card = jo([
       kv("title", js("Browse Plan · ${lbl}")),
       kv("subtitle", js("${rawUrl}")),
@@ -244,8 +250,8 @@ func handleBrowsePlan(params: Json) -> Json ! {} {
       ])),
       kv("checklist", ja([
         jo([kv("label", js("URL scheme & SSRF check")), kv("status", js("done")), kv("detail", js("Verified https:// or loopback http://"))]),
-        jo([kv("label", js("Read-only tool allowlist")), kv("status", js("done")), kv("detail", js("Permitted tool: ${tool}"))]),
-        jo([kv("label", js("Host domain allowlist")), kv("status", js("pending")), kv("detail", js("Enforced by host/connector before launch"))])
+        jo([kv("label", js("Read-only capture bundle")), kv("status", js("done")), kv("detail", js(bundleDetail))]),
+        jo([kv("label", js("Host domain allowlist")), kv("status", js("pending")), kv("detail", js("Enforced live by host/connector with zero-restart reload"))])
       ]))
     ]);
     jo([
@@ -256,6 +262,7 @@ func handleBrowsePlan(params: Json) -> Json ! {} {
         kv("url", js(rawUrl)),
         kv("tool", js(tool)),
         kv("tool_label", js(lbl)),
+        kv("include_screenshot", jb(includeShot)),
         kv("connector", js("browser")),
         kv("grant_scope", js("connector:browser:read")),
         kv("mode", js("read")),
