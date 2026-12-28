@@ -506,6 +506,30 @@
     }
   }
 
+  const expandedRepos = new Set();
+
+  function appendRepoGroup(repo, summary, group, searching) {
+    const details = el('details', 'repo-group');
+    const heading = el('summary', '', repo || 'Unspecified repository');
+    const { count, stale, rank } = summary;
+    heading.appendChild(el('span', 'meta', count + (count === 1 ? ' preset' : ' presets')));
+    const status = stale ? stale + ' stale' : rank === 1 ? 'Active allowance' : 'No allowance';
+    heading.appendChild(el('span', stale ? 'pill err' : 'pill', status));
+    if (group.hasError) heading.appendChild(el('span', 'pill err', 'Preset error'));
+    details.appendChild(heading);
+    details.appendChild(group.cards);
+
+    const reveal = searching || group.focused || group.hasError || stale > 0;
+    details.open = reveal || expandedRepos.has(repo);
+    if (!reveal) {
+      details.addEventListener('toggle', () => {
+        if (details.open) expandedRepos.add(repo);
+        else expandedRepos.delete(repo);
+      });
+    }
+    presetsEl.appendChild(details);
+  }
+
   function renderPresets(presets, profileByName, allowanceByPreset, passkeyGroup, opts) {
     const options = opts || {};
     const filterQuery = options.filter !== undefined
@@ -537,6 +561,10 @@
       presetsEl.appendChild(el('div', 'status', 'No presets match "' + filterQuery.trim() + '".'));
       return;
     }
+    // Global preset sorts and single-repository views keep a flat grid.
+    const summaries = sortMode === 'priority' || sortMode === 'repo'
+      ? summarizeRepos(visible, allowanceByPreset) : null;
+    const groups = new Map();
     let highlightedCard = null;
     for (const p of visible) {
       const isMatch = Boolean(highlightName && p.name && p.name.toLowerCase() === highlightName.toLowerCase());
@@ -615,7 +643,18 @@
         cmdRow.appendChild(copyBtn);
         card.appendChild(cmdRow);
       }
-      presetsEl.appendChild(card);
+      if (summaries && summaries.size > 1) {
+        if (!groups.has(p.repo)) groups.set(p.repo, { cards: el('div', 'grid') });
+        const group = groups.get(p.repo);
+        group.cards.appendChild(card);
+        if (isMatch) group.focused = true;
+        if (p.error) group.hasError = true;
+      } else {
+        presetsEl.appendChild(card);
+      }
+    }
+    for (const [name, group] of groups) {
+      appendRepoGroup(name, summaries.get(name), group, Boolean(filterQuery.trim()));
     }
     if (highlightedCard && !hasScrolledToFocused) {
       hasScrolledToFocused = true;
