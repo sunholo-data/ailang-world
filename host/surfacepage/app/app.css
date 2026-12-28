@@ -210,6 +210,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--you); outli
 #look { width: 276px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .look-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
 .look-label { font-size: 13px; color: var(--sub); font-weight: 500; }
+.look-hint { margin: -2px 0 2px; font-size: 11.5px; line-height: 1.35; color: var(--sub); }
 .look-seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 2px; border-radius: var(--r-sm); background: var(--hSegBg); border: 1px solid var(--line); }
 .look-seg button { font: inherit; font-size: 12.5px; font-weight: 500; min-width: 66px; height: 26px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; color: var(--hSegText); cursor: pointer; transition: background 120ms, color 120ms; }
 .look-seg button:hover { color: var(--text); }
@@ -1261,7 +1262,11 @@ a.brand:hover { background: var(--hBtnHover); }
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.45; transform: scale(0.8); }
 }
-[data-motion="reduced"] .live-pulse { animation: none; }
+[data-motion="reduced"] .live-pulse,
+#root.reduced .live-pulse { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .live-pulse { animation: none; }
+}
 .live-meta { font: 500 12px/1.2 var(--mono); color: var(--inkSub); }
 .live-meta.is-alert { color: var(--youInk); font-weight: 700; }
 .live-auto-btn[aria-pressed="true"] { border-color: rgba(15, 118, 110, 0.42); color: #0f766e; }
@@ -2005,6 +2010,7 @@ body.is-app-fullscreen #project-filter-bar { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .draft-voice-indicator.is-listening .draft-voice-dot { animation: none; }
 }
+[data-motion="reduced"] .draft-voice-indicator.is-listening .draft-voice-dot { animation: none; }
 
 .draft-templates,
 .draft-suggestions {
@@ -2372,6 +2378,10 @@ a.ep-act-btn { text-decoration: none; display: inline-flex; align-items: center;
   #tl .node[data-elevation="high"] .halo {
     transition: none;
   }
+}
+[data-motion="reduced"] #tl .node[data-elevation="low"] .halo,
+[data-motion="reduced"] #tl .node[data-elevation="high"] .halo {
+  transition: none;
 }
 
 /* ---------- World Assistant context strip & intent routing banner (composer) ---------- */
