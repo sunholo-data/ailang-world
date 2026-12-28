@@ -3,8 +3,10 @@ package surfacepage
 import (
 	"bytes"
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 )
@@ -19,6 +21,13 @@ func TestOSAppLauncherAssetsEmbedded(t *testing.T) {
 		`.os-back-btn`,
 		`.os-recent-runs`,
 		`.os-recent-row`,
+		`.os-recent-controls`,
+		`.os-recent-search`,
+		`.os-recent-select`,
+		`.os-recent-status-btn`,
+		`.os-recent-footer`,
+		`.os-recent-more-btn`,
+		`.os-recent-state`,
 		`#apps-space:not(.is-assistant-dedicated) > #assistant-workbench`,
 		`#apps-space:not([data-active-app="files"]) > #files-workbench`,
 		`#apps-space:not([data-active-app="docparse"]) > #docparse-workbench`,
@@ -40,13 +49,18 @@ func TestOSAppLauncherAssetsEmbedded(t *testing.T) {
 		`openBuiltinApp`,
 		`closeBuiltinApp`,
 		`loadRecentAppRuns`,
-		`/surface/app-runs.json?limit=6`,
+		`buildRecentRunsURL`,
+		`/surface/app-runs.json`,
 		`data-launcher-app`,
 		`data-apps-back`,
 		`data-apps-fullscreen`,
 		`setAppFullScreen`,
 		`WorldOpenInFilesStudio`,
 		`data-recent-run-id`,
+		`data-recent-status`,
+		`data-recent-load-more`,
+		`data-recent-clear`,
+		`data-recent-retry`,
 	} {
 		if !bytes.Contains(AppScript, []byte(token)) {
 			t.Fatalf("AppScript missing OS App Launcher symbol %q", token)
@@ -54,10 +68,47 @@ func TestOSAppLauncherAssetsEmbedded(t *testing.T) {
 	}
 }
 
+func TestOSAppLauncherStaticSecurity(t *testing.T) {
+	src := string(AppScript)
+	innerHTMLRe := regexp.MustCompile(`\.innerHTML\s*=|\.outerHTML\s*=|insertAdjacentHTML`)
+	inlineHandlerRe := regexp.MustCompile(`(?i)\bon[a-z]+\s*=`)
+	for _, fnName := range []string{"renderAppsLauncherDOM", "ensureActiveAppBar", "renderAppsSpace"} {
+		fnRe := regexp.MustCompile(`(?s)function ` + fnName + `\([^)]*\)\s*\{.*?\n  \}`)
+		body := fnRe.FindString(src)
+		if body == "" {
+			t.Fatalf("%s not found in AppScript", fnName)
+		}
+		if innerHTMLRe.MatchString(body) {
+			t.Fatalf("%s must remain 100%% DOM-only (no innerHTML)", fnName)
+		}
+		if inlineHandlerRe.MatchString(body) {
+			t.Fatalf("%s must not use inline event handlers", fnName)
+		}
+	}
+	loadFnRe := regexp.MustCompile(`(?s)async function loadRecentAppRuns\(.*?\n  \}`)
+	loadBody := loadFnRe.FindString(src)
+	if loadBody == "" {
+		t.Fatal("loadRecentAppRuns not found in AppScript")
+	}
+	if !regexp.MustCompile(`buildRecentRunsURL`).MatchString(loadBody) {
+		t.Fatal("loadRecentAppRuns must build paginated URL via buildRecentRunsURL")
+	}
+	if len(regexp.MustCompile(`credentials\s*:\s*'omit'`).FindAllString(loadBody, -1)) < 2 {
+		t.Fatal("loadRecentAppRuns must pass credentials: 'omit' on both initial and load-more fetches")
+	}
+	if len(regexp.MustCompile(`cache\s*:\s*'no-store'`).FindAllString(loadBody, -1)) < 2 {
+		t.Fatal("loadRecentAppRuns must pass cache: 'no-store' on both initial and load-more fetches")
+	}
+}
+
 func TestOSAppLauncherPureAndSecurityNode(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node unavailable locally")
+	node := os.Getenv("WORLD_EXEC_NODE")
+	if node == "" {
+		var err error
+		node, err = exec.LookPath("node")
+		if err != nil {
+			t.Skip("node unavailable locally")
+		}
 	}
 	appPath, err := filepath.Abs(filepath.Join("app", "app.js"))
 	if err != nil {
@@ -85,7 +136,7 @@ for (const fnName of ['renderAppsLauncherDOM', 'ensureActiveAppBar', 'renderApps
 // 2. Tailscale Cookie Rule: loadRecentAppRuns fetch must include credentials: 'omit' and cache: 'no-store'.
 const recentFetchMatch = appSrc.match(/async function loadRecentAppRuns[\s\S]*?\n  \}/);
 assert.ok(recentFetchMatch, 'loadRecentAppRuns must exist');
-assert.ok(/\/surface\/app-runs\.json\?limit=6/.test(recentFetchMatch[0]), 'must fetch /surface/app-runs.json?limit=6');
+assert.ok(/buildRecentRunsURL/.test(recentFetchMatch[0]), 'loadRecentAppRuns must build paginated URL via buildRecentRunsURL');
 assert.ok(/credentials\s*:\s*'omit'/.test(recentFetchMatch[0]), 'loadRecentAppRuns must pass credentials: omit');
 assert.ok(/cache\s*:\s*'no-store'/.test(recentFetchMatch[0]), 'loadRecentAppRuns must pass cache: no-store');
 
@@ -235,6 +286,112 @@ assert.equal(footerHint.length, 1, 'subtle footer hint rendered when no addition
 const reposLink = slotB.findAll(n => n.className === 'os-launcher-repos-link');
 assert.equal(reposLink.length, 1);
 assert.equal(reposLink[0].attrs.href, '/surface/repos');
+
+// 5. Scaling, URL builder, filtering, pagination, and empty/loading/error states for hundreds of runs
+assert.equal(L.buildRecentRunsURL(), '/surface/app-runs.json?limit=12');
+assert.equal(
+  L.buildRecentRunsURL({ limit: 20, offset: 40, app: 'docparse', status: 'error', query: 'spec pdf' }),
+  '/surface/app-runs.json?limit=20&offset=40&app=docparse&status=error&q=spec%20pdf'
+);
+assert.equal(L.buildRecentRunsURL({ limit: 12, offset: 0, status: 'all', query: '   ' }), '/surface/app-runs.json?limit=12');
+assert.equal(L.formatRecentRunDuration(0), '');
+assert.equal(L.formatRecentRunDuration(420), '420ms');
+assert.equal(L.formatRecentRunDuration(2350), '2.4s');
+assert.equal(L.formatRecentRunDuration(125000), '2m 5s');
+
+const manyRuns = [];
+const appsPool = ['docparse', 'agentq', 'bigquery', 'files'];
+for (let i = 0; i < 250; i++) {
+  const appName = appsPool[i % appsPool.length];
+  manyRuns.push({
+    id: 'run-' + String(1700000000 + i) + '-' + i.toString(16).padStart(6, '0'),
+    app: appName,
+    action: appName === 'docparse' ? 'convert' : 'run',
+    target_format: appName === 'docparse' ? '.docx' : '',
+    status: i % 5 === 0 ? 'error' : 'ok',
+    error: i % 5 === 0 ? 'timeout on job-' + i : '',
+    duration_ms: 150 + i * 10,
+    created_at: '2026-12-22T12:00:00Z',
+    inputs: [{ name: 'file-' + i + '.pdf' }],
+    outputs: [],
+  });
+}
+
+// 5a. Initial page caps rendered rows to RECENT_RUNS_PAGE_SIZE (12) out of 250
+const scaleModel = L.osLauncherModel(catalog, manyRuns);
+assert.equal(scaleModel.recentRuns.length, L.RECENT_RUNS_PAGE_SIZE);
+assert.equal(scaleModel.recentRunsMeta.total, 250);
+assert.equal(scaleModel.recentRunsMeta.hasMore, true);
+assert.equal(scaleModel.recentRunsMeta.remaining, 238);
+assert.equal(scaleModel.recentRunsMeta.availableApps.length, 4);
+
+const slotScale = new FakeNode('div');
+L.renderAppsLauncherDOM(slotScale, scaleModel, fakeDoc);
+assert.equal(slotScale.innerHTMLWrites, 0);
+assert.equal(slotScale.findAll(n => Boolean(n.attrs['data-recent-run-id'])).length, 12);
+assert.equal(slotScale.findAll(n => n.id === 'os-recent-search').length, 1);
+assert.equal(slotScale.findAll(n => n.id === 'os-recent-app-filter').length, 1);
+assert.equal(slotScale.findAll(n => Boolean(n.attrs['data-recent-status'])).length, 3);
+const moreBtns = slotScale.findAll(n => Boolean(n.attrs['data-recent-load-more']));
+assert.equal(moreBtns.length, 1);
+assert.equal(moreBtns[0].textContent, 'Load more (238 remaining)');
+const countPill = slotScale.findAll(n => n.className.includes('os-recent-count'));
+assert.equal(countPill.length, 1);
+assert.equal(countPill[0].textContent, '12 of 250');
+
+// 5b. Filtering by app + status + query narrows 250 runs cleanly
+const filteredModel = L.osLauncherModel(catalog, manyRuns, {
+  app: 'docparse',
+  status: 'error',
+  query: 'job-200',
+});
+assert.equal(filteredModel.recentRunsMeta.total, 1);
+assert.equal(filteredModel.recentRuns.length, 1);
+assert.equal(filteredModel.recentRuns[0].status, 'error');
+assert.equal(filteredModel.recentRunsMeta.hasActiveFilter, true);
+
+// 5c. Filtered empty state renders clear-filters CTA
+const emptyFilterModel = L.osLauncherModel(catalog, manyRuns, { query: 'definitely-no-match-xyz' });
+const slotEmptyFilter = new FakeNode('div');
+L.renderAppsLauncherDOM(slotEmptyFilter, emptyFilterModel, fakeDoc);
+assert.equal(slotEmptyFilter.findAll(n => n.className === 'os-recent-empty is-filtered').length, 1);
+assert.ok(slotEmptyFilter.findAll(n => Boolean(n.attrs['data-recent-clear'])).length >= 1);
+
+// 5d. Initial loading state
+const loadingModel = L.osLauncherModel(catalog, [], { serverFiltered: true, loading: true, loaded: false, total: 0 });
+const slotLoading = new FakeNode('div');
+L.renderAppsLauncherDOM(slotLoading, loadingModel, fakeDoc);
+assert.equal(slotLoading.findAll(n => n.className === 'os-recent-state is-loading').length, 1);
+
+// 5e. Initial error state with Retry button
+const errModel = L.osLauncherModel(catalog, [], { serverFiltered: true, error: 'Could not load recent app runs.', total: 0 });
+const slotErr = new FakeNode('div');
+L.renderAppsLauncherDOM(slotErr, errModel, fakeDoc);
+assert.equal(slotErr.findAll(n => n.className === 'os-recent-state is-error').length, 1);
+assert.equal(slotErr.findAll(n => Boolean(n.attrs['data-recent-retry'])).length, 1);
+
+// 5f. Server-paginated load-more state (loadingMore disables button; loadMoreError preserves rows)
+const moreLoadingModel = L.osLauncherModel(catalog, manyRuns.slice(0, 32), {
+  serverFiltered: true,
+  total: 250,
+  hasMore: true,
+  loadingMore: true,
+  availableApps: appsPool,
+});
+const slotMoreLoading = new FakeNode('div');
+L.renderAppsLauncherDOM(slotMoreLoading, moreLoadingModel, fakeDoc);
+assert.equal(slotMoreLoading.findAll(n => Boolean(n.attrs['data-recent-run-id'])).length, 32);
+const disabledMore = slotMoreLoading.findAll(n => Boolean(n.attrs['data-recent-load-more']));
+assert.equal(disabledMore.length, 1);
+assert.equal(disabledMore[0].disabled, true);
+assert.equal(disabledMore[0].textContent, 'Loading more…');
+
+// 5g. Completely empty workspace preserves original empty message without noisy controls
+const zeroModel = L.osLauncherModel(catalog, []);
+const slotZero = new FakeNode('div');
+L.renderAppsLauncherDOM(slotZero, zeroModel, fakeDoc);
+assert.equal(slotZero.findAll(n => n.className === 'os-recent-empty').length, 1);
+assert.equal(slotZero.findAll(n => n.className === 'os-recent-controls').length, 0);
 `
 	out, err := exec.CommandContext(ctx, node, "-e", harness, appPath).CombinedOutput()
 	if err != nil {

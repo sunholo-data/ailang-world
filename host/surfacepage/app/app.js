@@ -686,9 +686,53 @@
     return u + (u.includes('?') ? '&download=1' : '?download=1');
   }
 
-  function osLauncherModel(catalog, recentRuns) {
+  const RECENT_RUNS_PAGE_SIZE = 12;
+  const RECENT_RUNS_MORE_SIZE = 20;
+
+  function formatRecentRunDuration(ms) {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    if (n < 1000) return `${Math.round(n)}ms`;
+    if (n < 60000) return `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}s`;
+    const mins = Math.floor(n / 60000);
+    const secs = Math.round((n % 60000) / 1000);
+    return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+  }
+
+  function buildRecentRunsURL({ limit = RECENT_RUNS_PAGE_SIZE, offset = 0, app = '', status = 'all', query = '' } = {}) {
+    const safeLimit = Number.isInteger(limit) && limit >= 1 && limit <= 100 ? limit : RECENT_RUNS_PAGE_SIZE;
+    const parts = [`limit=${safeLimit}`];
+    if (Number.isInteger(offset) && offset > 0) parts.push(`offset=${offset}`);
+    const cleanApp = String(app || '').trim().toLowerCase();
+    if (cleanApp) parts.push(`app=${encodeURIComponent(cleanApp)}`);
+    const cleanStatus = String(status || '').trim().toLowerCase();
+    if (cleanStatus === 'ok' || cleanStatus === 'error') parts.push(`status=${encodeURIComponent(cleanStatus)}`);
+    const cleanQ = String(query || '').trim();
+    if (cleanQ) parts.push(`q=${encodeURIComponent(cleanQ)}`);
+    return `/surface/app-runs.json?${parts.join('&')}`;
+  }
+
+  function recentRunMatchesFilter(r, { app = '', status = 'all', query = '' } = {}) {
+    if (!r || typeof r !== 'object') return false;
+    const cleanApp = String(app || '').trim().toLowerCase();
+    if (cleanApp && String(r.app || '').trim().toLowerCase() !== cleanApp) return false;
+    const cleanStatus = String(status || '').trim().toLowerCase();
+    if (cleanStatus === 'ok' && r.status !== 'ok') return false;
+    if (cleanStatus === 'error' && r.status === 'ok') return false;
+    const cleanQ = String(query || '').trim().toLowerCase();
+    if (!cleanQ) return true;
+    const fields = [r.id, r.app, r.action, r.target_format, r.status, r.error, r.source_repo, r.source_path];
+    if (Array.isArray(r.inputs)) for (const x of r.inputs) if (x && x.name) fields.push(x.name);
+    if (Array.isArray(r.outputs)) for (const x of r.outputs) if (x && x.name) fields.push(x.name);
+    return fields.some(f => f && String(f).toLowerCase().includes(cleanQ));
+  }
+
+  function osLauncherModel(catalog, recentRuns, recentState = null) {
     const catList = Array.isArray(catalog) ? catalog : [];
     const rawRuns = Array.isArray(recentRuns) ? recentRuns.filter(r => r && typeof r === 'object') : [];
+    const countRuns = (recentState && Array.isArray(recentState.unfilteredRuns))
+      ? recentState.unfilteredRuns.filter(r => r && typeof r === 'object')
+      : rawRuns;
     const builtinSlugs = new Set(BUILTIN_OS_APPS.map(a => a.slug));
     const catalogTitleBySlug = new Map();
     for (const c of catList) {
@@ -696,7 +740,7 @@
     }
 
     const runsByApp = new Map();
-    for (const r of rawRuns) {
+    for (const r of countRuns) {
       const k = String(r.app || '').trim().toLowerCase();
       if (!k) continue;
       if (!runsByApp.has(k)) runsByApp.set(k, []);
@@ -743,7 +787,58 @@
         };
       });
 
-    const recent = rawRuns.slice(0, 6).map(r => {
+    const filterApp = String(recentState?.app || '').trim().toLowerCase();
+    const filterStatus = (recentState?.status === 'ok' || recentState?.status === 'error') ? recentState.status : 'all';
+    const rawFilterQuery = String(recentState?.query || '');
+    const filterQuery = rawFilterQuery.trim();
+    const hasActiveFilter = Boolean(filterApp || filterStatus !== 'all' || filterQuery);
+    const serverFiltered = Boolean(recentState?.serverFiltered);
+    const pageLimit = (Number.isInteger(recentState?.visibleLimit) && recentState.visibleLimit > 0)
+      ? recentState.visibleLimit
+      : RECENT_RUNS_PAGE_SIZE;
+
+    const appSlugs = new Set();
+    if (Array.isArray(recentState?.availableApps)) {
+      for (const a of recentState.availableApps) {
+        const s = String(a || '').trim().toLowerCase();
+        if (s) appSlugs.add(s);
+      }
+    }
+    for (const r of countRuns) {
+      const s = String(r.app || '').trim().toLowerCase();
+      if (s) appSlugs.add(s);
+    }
+    for (const r of rawRuns) {
+      const s = String(r.app || '').trim().toLowerCase();
+      if (s) appSlugs.add(s);
+    }
+    if (filterApp) appSlugs.add(filterApp);
+
+    const availableApps = Array.from(appSlugs).map(slug => {
+      const builtin = builtinAppBySlug(slug);
+      return {
+        slug,
+        title: builtin ? builtin.title : (catalogTitleBySlug.get(slug) || slug),
+      };
+    }).sort((a, b) => a.title.localeCompare(b.title));
+
+    let visibleRawRuns;
+    let total;
+    let hasMore;
+    if (serverFiltered) {
+      visibleRawRuns = rawRuns;
+      total = Number.isInteger(recentState.total) && recentState.total >= rawRuns.length ? recentState.total : rawRuns.length;
+      hasMore = typeof recentState.hasMore === 'boolean' ? recentState.hasMore : rawRuns.length < total;
+    } else {
+      const filtered = hasActiveFilter
+        ? rawRuns.filter(r => recentRunMatchesFilter(r, { app: filterApp, status: filterStatus, query: filterQuery }))
+        : rawRuns;
+      total = filtered.length;
+      visibleRawRuns = filtered.slice(0, pageLimit);
+      hasMore = visibleRawRuns.length < total;
+    }
+
+    const recent = visibleRawRuns.map(r => {
       const appSlug = String(r.app || '').trim();
       const builtin = builtinAppBySlug(appSlug);
       const appTitle = builtin ? builtin.title : (catalogTitleBySlug.get(appSlug) || appSlug || 'App');
@@ -759,13 +854,17 @@
       const firstOut = (Array.isArray(r.outputs) && r.outputs[0]) ? r.outputs[0] : null;
       const downloadUrl = firstOut ? safeSurfaceBlobURL(firstOut.download_url) : '';
       const downloadName = firstOut && firstOut.name ? String(firstOut.name) : '';
+      const status = r.status === 'ok' ? 'ok' : 'error';
+      const errorText = status === 'error' && r.error ? String(r.error).trim() : '';
       return {
         id: String(r.id || ''),
         app: appSlug,
         appTitle,
         targetHash,
-        status: r.status === 'ok' ? 'ok' : 'error',
+        status,
         summary,
+        errorText,
+        duration: formatRecentRunDuration(r.duration_ms),
         timestamp: formatRecentRunTime(r.created_at),
         downloadUrl,
         downloadName,
@@ -773,7 +872,24 @@
       };
     });
 
-    return { builtins, installed, recentRuns: recent };
+    const recentRunsMeta = {
+      total,
+      shown: recent.length,
+      hasMore,
+      remaining: Math.max(0, total - recent.length),
+      app: filterApp,
+      status: filterStatus,
+      query: rawFilterQuery,
+      availableApps,
+      hasActiveFilter,
+      loading: Boolean(recentState?.loading),
+      loadingMore: Boolean(recentState?.loadingMore),
+      loaded: recentState ? Boolean(recentState.loaded) : true,
+      error: String(recentState?.error || ''),
+      loadMoreError: String(recentState?.loadMoreError || ''),
+    };
+
+    return { builtins, installed, recentRuns: recent, recentRunsMeta };
   }
 
   function createLauncherAppGlyphSVG(doc, size = 22) {
@@ -920,19 +1036,123 @@
     }
 
     // Recent App Runs shelf
+    const recentList = Array.isArray(model.recentRuns) ? model.recentRuns : [];
+    const rm = model.recentRunsMeta || {
+      total: recentList.length,
+      shown: recentList.length,
+      hasMore: false,
+      remaining: 0,
+      app: '',
+      status: 'all',
+      query: '',
+      availableApps: [],
+      hasActiveFilter: false,
+      loading: false,
+      loadingMore: false,
+      loaded: true,
+      error: '',
+      loadMoreError: '',
+    };
+
     const shelf = el('section', 'os-recent-runs');
     shelf.setAttribute('aria-label', 'Recent app runs');
     const shelfHead = el('div', 'os-recent-head');
-    shelfHead.appendChild(el('h2', 'os-recent-title', 'Recent App Runs'));
+    const shelfTitleGroup = el('div', 'os-recent-title-group');
+    shelfTitleGroup.appendChild(el('h2', 'os-recent-title', 'Recent App Runs'));
+    let countLabel = '';
+    if (rm.loading && recentList.length === 0) countLabel = 'Loading…';
+    else if (rm.loading && recentList.length > 0) countLabel = 'Updating…';
+    else if (rm.total > recentList.length) countLabel = `${recentList.length} of ${rm.total}`;
+    else if (rm.total > 0) countLabel = `${rm.total}`;
+    if (countLabel) {
+      shelfTitleGroup.appendChild(el('span', 'os-recent-count mono', countLabel));
+    }
+    shelfHead.appendChild(shelfTitleGroup);
     shelfHead.appendChild(el('span', 'os-recent-sub', 'Jump straight back to recent outputs'));
     shelf.appendChild(shelfHead);
 
-    if (model.recentRuns.length === 0) {
+    const showControls = rm.total > 0 || recentList.length > 0 || (rm.availableApps && rm.availableApps.length > 0) || rm.hasActiveFilter;
+    if (showControls) {
+      const bar = el('div', 'os-recent-controls');
+
+      const runSearch = el('input', 'os-recent-search');
+      runSearch.type = 'search';
+      runSearch.id = 'os-recent-search';
+      runSearch.setAttribute('aria-label', 'Search recent app runs');
+      runSearch.setAttribute('placeholder', 'Search runs, files, actions…');
+      runSearch.value = String(rm.query || '');
+      bar.appendChild(runSearch);
+
+      const appSelect = el('select', 'os-recent-select');
+      appSelect.id = 'os-recent-app-filter';
+      appSelect.setAttribute('aria-label', 'Filter runs by app');
+      const allOpt = el('option', '', 'All apps');
+      allOpt.value = '';
+      if (!rm.app) allOpt.selected = true;
+      appSelect.appendChild(allOpt);
+      for (const a of (rm.availableApps || [])) {
+        const opt = el('option', '', a.title || a.slug);
+        opt.value = a.slug;
+        if (rm.app === a.slug) opt.selected = true;
+        appSelect.appendChild(opt);
+      }
+      appSelect.value = String(rm.app || '');
+      bar.appendChild(appSelect);
+
+      const statusGroup = el('div', 'os-recent-status-group');
+      statusGroup.setAttribute('role', 'group');
+      statusGroup.setAttribute('aria-label', 'Filter runs by status');
+      for (const st of [{ key: 'all', label: 'All' }, { key: 'ok', label: 'OK' }, { key: 'error', label: 'Errors' }]) {
+        const stBtn = el('button', 'os-recent-status-btn', st.label);
+        stBtn.type = 'button';
+        stBtn.setAttribute('data-recent-status', st.key);
+        stBtn.setAttribute('aria-pressed', String((rm.status || 'all') === st.key));
+        statusGroup.appendChild(stBtn);
+      }
+      bar.appendChild(statusGroup);
+
+      if (rm.hasActiveFilter) {
+        const clearBtn = el('button', 'os-recent-clear', 'Clear');
+        clearBtn.type = 'button';
+        clearBtn.setAttribute('data-recent-clear', '1');
+        bar.appendChild(clearBtn);
+      }
+      shelf.appendChild(bar);
+    }
+
+    if (rm.loading && recentList.length === 0) {
+      const stateBox = el('div', 'os-recent-state is-loading');
+      stateBox.setAttribute('role', 'status');
+      stateBox.setAttribute('aria-live', 'polite');
+      const spinner = el('span', 'os-recent-spinner');
+      spinner.setAttribute('aria-hidden', 'true');
+      stateBox.appendChild(spinner);
+      stateBox.appendChild(el('span', '', 'Loading recent app runs…'));
+      shelf.appendChild(stateBox);
+    } else if (rm.error && recentList.length === 0) {
+      const stateBox = el('div', 'os-recent-state is-error');
+      stateBox.setAttribute('role', 'alert');
+      stateBox.appendChild(el('span', '', rm.error));
+      const retryBtn = el('button', 'os-recent-retry', 'Retry');
+      retryBtn.type = 'button';
+      retryBtn.setAttribute('data-recent-retry', '1');
+      stateBox.appendChild(retryBtn);
+      shelf.appendChild(stateBox);
+    } else if (recentList.length === 0 && rm.hasActiveFilter) {
+      const emptyBox = el('div', 'os-recent-empty is-filtered');
+      emptyBox.setAttribute('role', 'status');
+      emptyBox.appendChild(el('span', '', 'No app runs match the current filters.'));
+      const clearBtn = el('button', 'os-recent-clear', 'Clear filters');
+      clearBtn.type = 'button';
+      clearBtn.setAttribute('data-recent-clear', '1');
+      emptyBox.appendChild(clearBtn);
+      shelf.appendChild(emptyBox);
+    } else if (recentList.length === 0) {
       shelf.appendChild(el('p', 'os-recent-empty', 'No recent app runs recorded yet.'));
     } else {
-      const list = el('ul', 'os-recent-list');
-      for (const run of model.recentRuns) {
-        const li = el('li', 'os-recent-row');
+      const list = el('ul', `os-recent-list${rm.loading ? ' is-loading' : ''}`);
+      for (const run of recentList) {
+        const li = el('li', `os-recent-row${run.status === 'error' ? ' is-error' : ''}`);
         const jumpBtn = el('button', 'os-recent-jump');
         jumpBtn.type = 'button';
         jumpBtn.setAttribute('data-recent-app', run.app);
@@ -941,8 +1161,15 @@
         const dot = el('span', `os-recent-dot ${run.status === 'ok' ? 'is-ok' : 'is-error'}`);
         dot.setAttribute('aria-hidden', 'true');
         jumpBtn.appendChild(dot);
+        jumpBtn.appendChild(el('span', `os-recent-status-tag mono ${run.status === 'ok' ? 'is-ok' : 'is-error'}`, run.status === 'ok' ? 'OK' : 'ERR'));
         jumpBtn.appendChild(el('span', 'os-recent-app', run.appTitle));
-        jumpBtn.appendChild(el('span', 'os-recent-summary', run.summary));
+        const sumEl = el('span', 'os-recent-summary', run.summary);
+        if (run.errorText) sumEl.setAttribute('title', run.errorText);
+        else if (run.summary) sumEl.setAttribute('title', run.summary);
+        jumpBtn.appendChild(sumEl);
+        if (run.duration) {
+          jumpBtn.appendChild(el('span', 'os-recent-duration mono', run.duration));
+        }
         jumpBtn.appendChild(el('span', 'os-recent-time mono', run.timestamp));
         li.appendChild(jumpBtn);
 
@@ -955,6 +1182,29 @@
         list.appendChild(li);
       }
       shelf.appendChild(list);
+
+      if (rm.hasMore || rm.total > recentList.length || rm.loadingMore || rm.loadMoreError) {
+        const footer = el('div', 'os-recent-footer');
+        footer.appendChild(el('span', 'os-recent-meta mono', `Showing ${recentList.length} of ${rm.total} runs`));
+        const actions = el('div', 'os-recent-footer-actions');
+        if (rm.loadMoreError) {
+          const errSpan = el('span', 'os-recent-inline-err', rm.loadMoreError);
+          errSpan.setAttribute('role', 'alert');
+          actions.appendChild(errSpan);
+        }
+        if (rm.hasMore) {
+          const moreLabel = rm.loadingMore
+            ? 'Loading more…'
+            : (rm.remaining > 0 ? `Load more (${rm.remaining} remaining)` : 'Load more');
+          const moreBtn = el('button', 'os-recent-more-btn', moreLabel);
+          moreBtn.type = 'button';
+          moreBtn.setAttribute('data-recent-load-more', '1');
+          if (rm.loadingMore) moreBtn.disabled = true;
+          actions.appendChild(moreBtn);
+        }
+        footer.appendChild(actions);
+        shelf.appendChild(footer);
+      }
     }
     root.appendChild(shelf);
 
@@ -4698,7 +4948,7 @@
       summarizeProjects, filterProjectsAndModel, renderProjectFilterBar, syncProjectDisclosure,
     },
     osLauncher: {
-      BUILTIN_OS_APPS, builtinAppBySlug, parseDirectAppHash, formatRecentRunTime, safeSurfaceBlobURL, osLauncherModel, renderAppsLauncherDOM,
+      BUILTIN_OS_APPS, RECENT_RUNS_PAGE_SIZE, RECENT_RUNS_MORE_SIZE, builtinAppBySlug, parseDirectAppHash, formatRecentRunTime, formatRecentRunDuration, safeSurfaceBlobURL, buildRecentRunsURL, recentRunMatchesFilter, osLauncherModel, renderAppsLauncherDOM,
     } };
   if (typeof document === 'undefined') return;
 
@@ -4991,6 +5241,23 @@
     }
   }
   let RECENT_APP_RUNS = [], recentAppRunsLoadedAt = 0, recentAppRunsInFlight = false;
+  const recentRunsState = {
+    items: [],
+    total: 0,
+    hasMore: false,
+    availableApps: [],
+    app: '',
+    status: 'all',
+    query: '',
+    loading: false,
+    loadingMore: false,
+    loaded: false,
+    error: '',
+    loadMoreError: '',
+    reqSeq: 0,
+    debounceTimer: null,
+    abortCtrl: null,
+  };
   let activeBuiltinApp = '', activeBuiltinOpener = null, appFullScreen = false, appsLauncherQuery = '';
   function setAppFullScreen(on) {
     appFullScreen = Boolean(on);
@@ -5148,27 +5415,135 @@
     if (!runRef) return false;
     return openBuiltinApp('files', { navigate: true, openRunRef: String(runRef) });
   };
-  async function loadRecentAppRuns(force = false) {
-    if (typeof fetch !== 'function' || recentAppRunsInFlight) return;
+  async function loadRecentAppRuns(opts = false) {
+    if (typeof fetch !== 'function') return;
+    const isObj = opts && typeof opts === 'object';
+    const force = isObj ? Boolean(opts.force) : Boolean(opts);
+    const append = isObj ? Boolean(opts.append) : false;
+    const hasFilter = Boolean(recentRunsState.app || (recentRunsState.status && recentRunsState.status !== 'all') || String(recentRunsState.query || '').trim());
+
+    if (append) {
+      if (recentRunsState.loadingMore || recentRunsState.loading || !recentRunsState.hasMore) return;
+      const seq = recentRunsState.reqSeq;
+      recentRunsState.loadingMore = true;
+      recentRunsState.loadMoreError = '';
+      if (appsViewActive()) renderAppsSpace();
+      try {
+        const url = buildRecentRunsURL({
+          limit: RECENT_RUNS_MORE_SIZE,
+          offset: recentRunsState.items.length,
+          app: recentRunsState.app,
+          status: recentRunsState.status,
+          query: recentRunsState.query,
+        });
+        const resp = await fetch(url, {
+          credentials: 'omit',
+          cache: 'no-store',
+        });
+        if (seq !== recentRunsState.reqSeq) return;
+        if (!resp.ok) {
+          recentRunsState.loadMoreError = 'Could not load more runs.';
+          return;
+        }
+        const data = await resp.json().catch(() => null);
+        if (seq !== recentRunsState.reqSeq) return;
+        if (data && Array.isArray(data.runs)) {
+          const seen = new Set(recentRunsState.items.map(r => r && r.id).filter(Boolean));
+          for (const r of data.runs) {
+            if (!r || (r.id && seen.has(r.id))) continue;
+            if (r.id) seen.add(r.id);
+            recentRunsState.items.push(r);
+          }
+          if (Number.isInteger(data.total)) recentRunsState.total = Math.max(data.total, recentRunsState.items.length);
+          else recentRunsState.total = recentRunsState.items.length;
+          recentRunsState.hasMore = typeof data.has_more === 'boolean'
+            ? data.has_more
+            : (recentRunsState.items.length < recentRunsState.total);
+          if (Array.isArray(data.apps)) recentRunsState.availableApps = data.apps;
+          if (!hasFilter) RECENT_APP_RUNS = recentRunsState.items.slice();
+        } else {
+          recentRunsState.loadMoreError = 'Could not load more runs.';
+        }
+      } catch (_) {
+        if (seq === recentRunsState.reqSeq) recentRunsState.loadMoreError = 'Could not load more runs.';
+      } finally {
+        if (seq === recentRunsState.reqSeq) {
+          recentRunsState.loadingMore = false;
+          if (appsViewActive()) renderAppsSpace();
+        }
+      }
+      return;
+    }
+
     const now = Date.now();
-    if (!force && recentAppRunsLoadedAt > 0 && now - recentAppRunsLoadedAt < 5000) return;
+    if (!force) {
+      if (recentAppRunsInFlight) return;
+      if (recentRunsState.loaded && (hasFilter || recentRunsState.items.length > RECENT_RUNS_PAGE_SIZE)) return;
+      if (recentAppRunsLoadedAt > 0 && now - recentAppRunsLoadedAt < 5000) return;
+    }
+
+    if (recentRunsState.abortCtrl) {
+      try { recentRunsState.abortCtrl.abort(); } catch (_) {}
+      recentRunsState.abortCtrl = null;
+    }
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    recentRunsState.abortCtrl = ctrl;
+    const seq = ++recentRunsState.reqSeq;
     recentAppRunsInFlight = true;
+    recentRunsState.loading = true;
+    recentRunsState.loadingMore = false;
+    recentRunsState.error = '';
+    recentRunsState.loadMoreError = '';
+    if (appsViewActive()) renderAppsSpace();
     try {
-      const resp = await fetch('/surface/app-runs.json?limit=6', {
+      const url = buildRecentRunsURL({
+        limit: RECENT_RUNS_PAGE_SIZE,
+        offset: 0,
+        app: recentRunsState.app,
+        status: recentRunsState.status,
+        query: recentRunsState.query,
+      });
+      const fetchOpts = {
         credentials: 'omit',
         cache: 'no-store',
-      });
-      if (!resp.ok) return;
-      const data = await resp.json().catch(() => null);
-      if (data && Array.isArray(data.runs)) {
-        RECENT_APP_RUNS = data.runs;
-        recentAppRunsLoadedAt = Date.now();
-        if (appsViewActive()) renderAppsSpace();
-        if (headFilter === 'apps') renderHeadAppsDock();
+      };
+      if (ctrl) fetchOpts.signal = ctrl.signal;
+      const resp = await fetch(url, fetchOpts);
+      if (seq !== recentRunsState.reqSeq) return;
+      if (!resp.ok) {
+        recentRunsState.error = 'Could not load recent app runs.';
+        return;
       }
-    } catch (_) {
+      const data = await resp.json().catch(() => null);
+      if (seq !== recentRunsState.reqSeq) return;
+      if (data && Array.isArray(data.runs)) {
+        recentRunsState.items = data.runs.slice();
+        recentRunsState.total = Number.isInteger(data.total) ? Math.max(data.total, data.runs.length) : data.runs.length;
+        recentRunsState.hasMore = typeof data.has_more === 'boolean'
+          ? data.has_more
+          : (recentRunsState.items.length < recentRunsState.total);
+        if (Array.isArray(data.apps)) recentRunsState.availableApps = data.apps;
+        recentRunsState.loaded = true;
+        recentRunsState.error = '';
+        if (!hasFilter) {
+          RECENT_APP_RUNS = data.runs.slice();
+          recentAppRunsLoadedAt = Date.now();
+          if (headFilter === 'apps') renderHeadAppsDock();
+        }
+      } else {
+        recentRunsState.error = 'Could not load recent app runs.';
+      }
+    } catch (err) {
+      if (seq === recentRunsState.reqSeq && (!err || err.name !== 'AbortError')) {
+        recentRunsState.error = 'Could not load recent app runs.';
+      }
     } finally {
-      recentAppRunsInFlight = false;
+      if (seq === recentRunsState.reqSeq) {
+        recentAppRunsInFlight = false;
+        recentRunsState.loading = false;
+        if (recentRunsState.abortCtrl === ctrl) recentRunsState.abortCtrl = null;
+        if (appsViewActive()) renderAppsSpace();
+      }
     }
   }
   function renderAppsSpace() {
@@ -5184,7 +5559,21 @@
       slot.className = 'apps-catalog-slot';
       space.appendChild(slot);
     }
-    const rawModel = osLauncherModel(currentAppsCatalog(), RECENT_APP_RUNS);
+    const rawModel = osLauncherModel(currentAppsCatalog(), recentRunsState.items, {
+      serverFiltered: true,
+      unfilteredRuns: RECENT_APP_RUNS,
+      total: recentRunsState.total,
+      hasMore: recentRunsState.hasMore,
+      availableApps: recentRunsState.availableApps,
+      app: recentRunsState.app,
+      status: recentRunsState.status,
+      query: recentRunsState.query,
+      loading: recentRunsState.loading,
+      loadingMore: recentRunsState.loadingMore,
+      loaded: recentRunsState.loaded,
+      error: recentRunsState.error,
+      loadMoreError: recentRunsState.loadMoreError,
+    });
     const q = String(appsLauncherQuery || '').trim().toLowerCase();
     const matchesQ = (x) => !q || String(x.title || '').toLowerCase().includes(q) || String(x.summary || '').toLowerCase().includes(q) || String(x.slug || '').toLowerCase().includes(q);
     const model = {
@@ -5192,26 +5581,40 @@
       builtins: rawModel.builtins.filter(matchesQ),
       installed: rawModel.installed.filter(matchesQ),
       recentRuns: rawModel.recentRuns,
+      recentRunsMeta: rawModel.recentRunsMeta,
     };
+    const rm = model.recentRunsMeta;
     const nextHTML = JSON.stringify({
       q,
       b: model.builtins.map(x => [x.slug, x.recentRunCount]),
       i: model.installed.map(x => [x.slug, x.title, x.badge, x.runCount, x.lastRel, x.summary]),
-      r: model.recentRuns.map(x => [x.id, x.status, x.app, x.summary, x.timestamp, x.downloadUrl]),
+      r: model.recentRuns.map(x => [x.id, x.status, x.app, x.summary, x.duration, x.timestamp, x.downloadUrl]),
+      rm: [rm.total, rm.hasMore, rm.app, rm.status, rm.query, rm.loading, rm.loadingMore, rm.error, rm.loadMoreError, rm.availableApps.map(a => a.slug)],
     });
     if (slot._lastHTML !== nextHTML) {
-      const activeSearch = document.activeElement && document.activeElement.id === 'os-launcher-search';
-      const selPos = activeSearch ? document.activeElement.selectionStart : null;
+      const ae = document.activeElement;
+      const focusId = ae && (ae.id === 'os-launcher-search' || ae.id === 'os-recent-search' || ae.id === 'os-recent-app-filter') ? ae.id : '';
+      const focusSelStart = (focusId === 'os-launcher-search' || focusId === 'os-recent-search') ? ae.selectionStart : null;
+      const focusSelEnd = (focusId === 'os-launcher-search' || focusId === 'os-recent-search') ? ae.selectionEnd : null;
+      const rawFocusStatus = !focusId && ae && ae.dataset && ae.dataset.recentStatus ? ae.dataset.recentStatus : '';
+      const focusStatus = (rawFocusStatus === 'all' || rawFocusStatus === 'ok' || rawFocusStatus === 'error') ? rawFocusStatus : '';
+      const focusLoadMore = !focusId && !focusStatus && ae && ae.dataset && ae.dataset.recentLoadMore ? '1' : '';
       slot._lastHTML = nextHTML;
       renderAppsLauncherDOM(slot, model, document);
-      if (activeSearch) {
-        const nextSearch = slot.querySelector('#os-launcher-search');
-        if (nextSearch) {
-          nextSearch.focus({ preventScroll: true });
-          if (selPos !== null && typeof nextSearch.setSelectionRange === 'function') {
-            nextSearch.setSelectionRange(selPos, selPos);
+      if (focusId) {
+        const nextEl = slot.querySelector('#' + focusId);
+        if (nextEl) {
+          nextEl.focus({ preventScroll: true });
+          if (focusSelStart !== null && typeof nextEl.setSelectionRange === 'function') {
+            nextEl.setSelectionRange(focusSelStart, focusSelEnd !== null ? focusSelEnd : focusSelStart);
           }
         }
+      } else if (focusStatus) {
+        const nextBtn = slot.querySelector(`[data-recent-status="${focusStatus}"]`);
+        if (nextBtn) nextBtn.focus({ preventScroll: true });
+      } else if (focusLoadMore) {
+        const nextMore = slot.querySelector('[data-recent-load-more]');
+        if (nextMore && !nextMore.disabled) nextMore.focus({ preventScroll: true });
       }
     }
   }
@@ -9144,13 +9547,54 @@
       if (slug === 'assistant') return openAppsView({ navigate: true, dedicatedAssistant: true });
       return openBuiltinApp(slug, { navigate: true, openerEl: lapp });
     }
+    const rstat = e.target.closest('[data-recent-status]');
+    if (rstat) {
+      e.stopPropagation();
+      const nextStatus = rstat.dataset.recentStatus || 'all';
+      if (recentRunsState.status !== nextStatus) {
+        recentRunsState.status = nextStatus;
+        loadRecentAppRuns({ force: true });
+      }
+      return;
+    }
+    const rclear = e.target.closest('[data-recent-clear]');
+    if (rclear) {
+      e.stopPropagation();
+      if (recentRunsState.debounceTimer) {
+        clearTimeout(recentRunsState.debounceTimer);
+        recentRunsState.debounceTimer = null;
+      }
+      recentRunsState.app = '';
+      recentRunsState.status = 'all';
+      recentRunsState.query = '';
+      loadRecentAppRuns({ force: true });
+      return;
+    }
+    const rmore = e.target.closest('[data-recent-load-more]');
+    if (rmore) {
+      e.stopPropagation();
+      loadRecentAppRuns({ append: true });
+      return;
+    }
+    const rretry = e.target.closest('[data-recent-retry]');
+    if (rretry) {
+      e.stopPropagation();
+      if (recentRunsState.items.length > 0 && recentRunsState.loadMoreError) {
+        loadRecentAppRuns({ append: true });
+      } else {
+        loadRecentAppRuns({ force: true });
+      }
+      return;
+    }
     const rrun = e.target.closest('[data-recent-run-id]');
     if (rrun) {
       e.stopPropagation();
       hideAppPops();
       const appSlug = rrun.dataset.recentApp || '';
       const runId = rrun.dataset.recentRunId || '';
-      const matchedRun = RECENT_APP_RUNS.find(r => r && r.id === runId) || null;
+      const matchedRun = recentRunsState.items.find(r => r && r.id === runId)
+        || RECENT_APP_RUNS.find(r => r && r.id === runId)
+        || null;
       if (appSlug === 'assistant') return openAppsView({ navigate: true, dedicatedAssistant: true });
       if (builtinAppBySlug(appSlug)) return openBuiltinApp(appSlug, { navigate: true, openerEl: rrun, selectRun: matchedRun });
       if (appSlug) return openAppPreview(appSlug, rrun);
@@ -9331,6 +9775,23 @@
     if (event.target && event.target.id === 'os-launcher-search') {
       appsLauncherQuery = event.target.value || '';
       renderAppsSpace();
+    } else if (event.target && event.target.id === 'os-recent-search') {
+      recentRunsState.query = event.target.value || '';
+      if (recentRunsState.debounceTimer) {
+        clearTimeout(recentRunsState.debounceTimer);
+        recentRunsState.debounceTimer = null;
+      }
+      renderAppsSpace();
+      recentRunsState.debounceTimer = setTimeout(() => {
+        recentRunsState.debounceTimer = null;
+        loadRecentAppRuns({ force: true });
+      }, 180);
+    }
+  });
+  $('apps-space')?.addEventListener('change', event => {
+    if (event.target && event.target.id === 'os-recent-app-filter') {
+      recentRunsState.app = event.target.value || '';
+      loadRecentAppRuns({ force: true });
     }
   });
   $('apps-space')?.addEventListener('keydown', event => {

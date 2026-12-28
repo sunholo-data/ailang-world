@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newAppRunsTestDaemon(t *testing.T) *Daemon {
@@ -424,5 +425,186 @@ func TestRunDocparseSurfacesStderrOnFailure(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "unsupported docx XML element") {
 		t.Fatalf("error = %q, want stderr diagnostic included", err.Error())
+	}
+}
+
+func TestSurfaceAppRunsPaginationAndFilteringAtScale(t *testing.T) {
+	d := newAppRunsTestDaemon(t)
+	h := d.Handler()
+
+	// Seed 260 runs across 4 apps with distinct timestamps, statuses, inputs, outputs, and errors.
+	apps := []string{"docparse", "agentq", "bigquery", "files"}
+	baseTime := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	const totalRuns = 260
+	bigPreview := strings.Repeat("preview-block ", 256)
+
+	for i := 0; i < totalRuns; i++ {
+		app := apps[i%len(apps)]
+		runID := fmt.Sprintf("run-%010d-%06x", 1700000000+i, i)
+		status := "ok"
+		errMsg := ""
+		if i%5 == 0 {
+			status = "error"
+			errMsg = fmt.Sprintf("timeout talking to backend-%03d", i)
+		}
+		action := "parse"
+		targetFmt := ""
+		inName := fmt.Sprintf("report-%03d.pdf", i)
+		outName := fmt.Sprintf("report-%03d.md", i)
+		if app == "docparse" && i%2 == 0 {
+			action = "convert"
+			targetFmt = ".docx"
+			outName = fmt.Sprintf("report-%03d.docx", i)
+		} else if app == "agentq" {
+			action = "weekly"
+			inName = fmt.Sprintf("digest-%03d", i)
+		} else if app == "bigquery" {
+			action = "query"
+			inName = fmt.Sprintf("metrics-%03d.sql", i)
+		}
+		rec := AppRunRecord{
+			Schema:          AppRunSchema,
+			ID:              runID,
+			App:             app,
+			Action:          action,
+			TargetFormat:    targetFmt,
+			Status:          status,
+			Error:           errMsg,
+			CreatedAt:       baseTime.Add(time.Duration(i) * time.Minute).Format(time.RFC3339),
+			DurationMS:      int64(100 + i),
+			Inputs:          []AppRunArtifact{{Name: inName, Bytes: 128}},
+			Outputs:         []AppRunArtifact{{Name: outName, Bytes: 256}},
+			PreviewMarkdown: bigPreview,
+		}
+		runDir := filepath.Join(d.appRunsRoot(), app, runID)
+		if err := os.MkdirAll(runDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeAppRunRecordAtomic(runDir, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	getPage := func(rawQuery string) surfaceAppRunsResponse {
+		t.Helper()
+		urlStr := "http://localhost:7644/surface/app-runs.json"
+		if rawQuery != "" {
+			urlStr += "?" + rawQuery
+		}
+		req := httptest.NewRequest(http.MethodGet, urlStr, nil)
+		req.Host = "localhost:7644"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d, want 200: %s", urlStr, rec.Code, rec.Body.String())
+		}
+		var resp surfaceAppRunsResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode %s: %v", urlStr, err)
+		}
+		return resp
+	}
+
+	// 1. Default page returns 20 newest runs, total=260, has_more=true, and sorted available apps.
+	first := getPage("")
+	if first.Schema != SurfaceAppRunsSchema {
+		t.Fatalf("schema = %q, want %q", first.Schema, SurfaceAppRunsSchema)
+	}
+	if len(first.Runs) != defaultAppRunsLimit || first.Total != totalRuns || first.Offset != 0 || first.Limit != defaultAppRunsLimit || !first.HasMore {
+		t.Fatalf("unexpected default page metadata: len=%d total=%d offset=%d limit=%d hasMore=%v",
+			len(first.Runs), first.Total, first.Offset, first.Limit, first.HasMore)
+	}
+	wantApps := []string{"agentq", "bigquery", "docparse", "files"}
+	if strings.Join(first.Apps, ",") != strings.Join(wantApps, ",") {
+		t.Fatalf("apps = %v, want %v", first.Apps, wantApps)
+	}
+	// Newest run is index 259.
+	wantNewestID := fmt.Sprintf("run-%010d-%06x", 1700000000+259, 259)
+	if first.Runs[0].ID != wantNewestID {
+		t.Fatalf("newest run ID = %q, want %q", first.Runs[0].ID, wantNewestID)
+	}
+	if first.Runs[0].PreviewMarkdown != bigPreview {
+		t.Fatalf("expected full preview_markdown to remain intact on returned page")
+	}
+
+	// 2. Paginate beyond maxAppRunsLimit (offset=240, limit=25 -> 20 remaining, has_more=false).
+	tail := getPage("limit=25&offset=240")
+	if len(tail.Runs) != 20 || tail.Total != totalRuns || tail.Offset != 240 || tail.Limit != 25 || tail.HasMore {
+		t.Fatalf("unexpected tail page: len=%d total=%d offset=%d limit=%d hasMore=%v",
+			len(tail.Runs), tail.Total, tail.Offset, tail.Limit, tail.HasMore)
+	}
+	wantOldestID := fmt.Sprintf("run-%010d-%06x", 1700000000, 0)
+	if tail.Runs[len(tail.Runs)-1].ID != wantOldestID {
+		t.Fatalf("oldest run ID = %q, want %q", tail.Runs[len(tail.Runs)-1].ID, wantOldestID)
+	}
+
+	// 3. Offset beyond total returns empty slice without error.
+	pastEnd := getPage("limit=20&offset=500")
+	if len(pastEnd.Runs) != 0 || pastEnd.Total != totalRuns || pastEnd.HasMore {
+		t.Fatalf("unexpected past-end page: len=%d total=%d hasMore=%v", len(pastEnd.Runs), pastEnd.Total, pastEnd.HasMore)
+	}
+
+	// 4. Filter by app (260/4 = 65 docparse runs) while still reporting all available apps.
+	byApp := getPage("app=docparse&limit=10&offset=10")
+	if len(byApp.Runs) != 10 || byApp.Total != 65 || !byApp.HasMore {
+		t.Fatalf("docparse page = len:%d total:%d hasMore:%v, want 10/65/true", len(byApp.Runs), byApp.Total, byApp.HasMore)
+	}
+	for _, r := range byApp.Runs {
+		if r.App != "docparse" {
+			t.Fatalf("expected only docparse runs, got %q", r.App)
+		}
+	}
+	if strings.Join(byApp.Apps, ",") != strings.Join(wantApps, ",") {
+		t.Fatalf("filtered apps list = %v, want %v", byApp.Apps, wantApps)
+	}
+
+	// 5. Filter by status=error (i%5 == 0 -> 52 errors) and status=ok (208 ok).
+	onlyErr := getPage("status=error&limit=100")
+	if onlyErr.Total != 52 || len(onlyErr.Runs) != 52 || onlyErr.HasMore {
+		t.Fatalf("error runs = len:%d total:%d hasMore:%v, want 52/52/false", len(onlyErr.Runs), onlyErr.Total, onlyErr.HasMore)
+	}
+	for _, r := range onlyErr.Runs {
+		if r.Status == "ok" {
+			t.Fatalf("expected error run, got ok (%s)", r.ID)
+		}
+	}
+	onlyOK := getPage("status=ok&limit=15&offset=0")
+	if onlyOK.Total != 208 || len(onlyOK.Runs) != 15 || !onlyOK.HasMore {
+		t.Fatalf("ok runs = len:%d total:%d hasMore:%v, want 15/208/true", len(onlyOK.Runs), onlyOK.Total, onlyOK.HasMore)
+	}
+
+	// 6. Search by q across deep older runs (run index 5 is way past page 1).
+	byQuery := getPage("q=BACKEND-005")
+	if byQuery.Total != 1 || len(byQuery.Runs) != 1 || byQuery.Runs[0].ID != fmt.Sprintf("run-%010d-%06x", 1700000005, 5) {
+		t.Fatalf("q=BACKEND-005 got total=%d runs=%+v", byQuery.Total, byQuery.Runs)
+	}
+	byOutputExt := getPage("app=docparse&status=ok&q=.docx&limit=100")
+	if byOutputExt.Total == 0 || len(byOutputExt.Runs) != byOutputExt.Total {
+		t.Fatalf("combined filter returned total=%d len=%d", byOutputExt.Total, len(byOutputExt.Runs))
+	}
+	for _, r := range byOutputExt.Runs {
+		if r.App != "docparse" || r.Status != "ok" || r.TargetFormat != ".docx" {
+			t.Fatalf("unexpected combined filter hit: %+v", r)
+		}
+	}
+
+	// 7. Reject invalid query parameters cleanly with 400.
+	for _, badQuery := range []string{
+		"status=bogus",
+		"offset=-1",
+		"offset=notanint",
+		"offset=100001",
+		"limit=0",
+		"limit=101",
+		"unknown=1",
+		"q=" + strings.Repeat("a", maxAppRunsQueryLen+1),
+	} {
+		req := httptest.NewRequest(http.MethodGet, "http://localhost:7644/surface/app-runs.json?"+badQuery, nil)
+		req.Host = "localhost:7644"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("query %q status = %d, want 400: %s", badQuery, rec.Code, rec.Body.String())
+		}
 	}
 }

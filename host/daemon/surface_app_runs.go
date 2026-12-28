@@ -31,12 +31,14 @@ const (
 	// SurfaceAppRunsSchema is the response schema for GET /surface/app-runs.json.
 	SurfaceAppRunsSchema = "world/surface-app-runs/v1"
 
-	maxDocparseUploadBytes = 25 << 20 // 25 MiB
-	maxAppRunBlobBytes     = 50 << 20 // 50 MiB
-	maxAppRunPreviewBytes  = 32 * 1024
-	maxAppRunErrorBytes    = 4096
-	defaultAppRunsLimit    = 20
+	maxDocparseUploadBytes  = 25 << 20 // 25 MiB
+	maxAppRunBlobBytes      = 50 << 20 // 50 MiB
+	maxAppRunPreviewBytes   = 32 * 1024
+	maxAppRunErrorBytes     = 4096
+	defaultAppRunsLimit     = 20
 	maxAppRunsLimit         = 100
+	maxAppRunsOffset        = 100000
+	maxAppRunsQueryLen      = 200
 	docparseRunTimeout      = 25 * time.Second
 	surfaceAppWriteDeadline = 95 * time.Second
 )
@@ -108,8 +110,49 @@ type AppRunRecord struct {
 }
 
 type surfaceAppRunsResponse struct {
-	Schema string         `json:"schema"`
-	Runs   []AppRunRecord `json:"runs"`
+	Schema  string         `json:"schema"`
+	Runs    []AppRunRecord `json:"runs"`
+	Total   int            `json:"total"`
+	Offset  int            `json:"offset"`
+	Limit   int            `json:"limit"`
+	HasMore bool           `json:"has_more"`
+	Apps    []string       `json:"apps,omitempty"`
+}
+
+type appRunsQuery struct {
+	App    string
+	Status string
+	Query  string
+	Limit  int
+	Offset int
+}
+
+type appRunsPage struct {
+	Runs    []AppRunRecord
+	Total   int
+	Offset  int
+	Limit   int
+	HasMore bool
+	Apps    []string
+}
+
+// appRunIndexEntry holds only lightweight metadata needed to filter, sort, and
+// paginate runs without loading large preview_markdown/preview_json payloads
+// for records outside the requested page.
+type appRunIndexEntry struct {
+	ID           string           `json:"id"`
+	App          string           `json:"app"`
+	Action       string           `json:"action"`
+	TargetFormat string           `json:"target_format,omitempty"`
+	Status       string           `json:"status"`
+	Error        string           `json:"error,omitempty"`
+	CreatedAt    string           `json:"created_at"`
+	Inputs       []AppRunArtifact `json:"inputs"`
+	Outputs      []AppRunArtifact `json:"outputs"`
+	SourceRepo   string           `json:"source_repo,omitempty"`
+	SourcePath   string           `json:"source_path,omitempty"`
+	dirApp       string
+	recPath      string
 }
 
 func (d *Daemon) appRunsRoot() string {
@@ -803,8 +846,9 @@ func (d *Daemon) handleSurfaceAppRuns(w http.ResponseWriter, r *http.Request, _ 
 		return
 	}
 
-	appFilter := ""
-	limit := defaultAppRunsLimit
+	reqQuery := appRunsQuery{
+		Limit: defaultAppRunsLimit,
+	}
 	if r.URL.RawQuery != "" {
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
@@ -812,7 +856,7 @@ func (d *Daemon) handleSurfaceAppRuns(w http.ResponseWriter, r *http.Request, _ 
 			return
 		}
 		for k, vals := range q {
-			if (k != "app" && k != "limit") || len(vals) > 1 {
+			if (k != "app" && k != "status" && k != "q" && k != "limit" && k != "offset") || len(vals) > 1 {
 				writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", unknownSurfaceKeyMessage)
 				return
 			}
@@ -822,7 +866,21 @@ func (d *Daemon) handleSurfaceAppRuns(w http.ResponseWriter, r *http.Request, _ 
 				writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "invalid app parameter")
 				return
 			}
-			appFilter = rawApp
+			reqQuery.App = rawApp
+		}
+		if rawStatus := strings.ToLower(strings.TrimSpace(q.Get("status"))); rawStatus != "" && rawStatus != "all" {
+			if rawStatus != "ok" && rawStatus != "error" {
+				writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "status must be ok or error")
+				return
+			}
+			reqQuery.Status = rawStatus
+		}
+		if rawQ := strings.TrimSpace(q.Get("q")); rawQ != "" {
+			if utf8.RuneCountInString(rawQ) > maxAppRunsQueryLen {
+				writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", fmt.Sprintf("q must be at most %d characters", maxAppRunsQueryLen))
+				return
+			}
+			reqQuery.Query = rawQ
 		}
 		if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
 			parsed, err := strconv.Atoi(rawLimit)
@@ -830,7 +888,15 @@ func (d *Daemon) handleSurfaceAppRuns(w http.ResponseWriter, r *http.Request, _ 
 				writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", fmt.Sprintf("limit must be between 1 and %d", maxAppRunsLimit))
 				return
 			}
-			limit = parsed
+			reqQuery.Limit = parsed
+		}
+		if rawOffset := strings.TrimSpace(q.Get("offset")); rawOffset != "" {
+			parsed, err := strconv.Atoi(rawOffset)
+			if err != nil || parsed < 0 || parsed > maxAppRunsOffset {
+				writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", fmt.Sprintf("offset must be between 0 and %d", maxAppRunsOffset))
+				return
+			}
+			reqQuery.Offset = parsed
 		}
 	}
 
@@ -841,85 +907,213 @@ func (d *Daemon) handleSurfaceAppRuns(w http.ResponseWriter, r *http.Request, _ 
 	}
 
 	d.appRunsMu.Lock()
-	runs, err := listAppRunsLocked(runsRoot, appFilter, limit)
+	page, err := queryAppRunsLocked(runsRoot, reqQuery)
 	d.appRunsMu.Unlock()
 	if err != nil {
 		d.approvalInternal(w, r, err)
 		return
 	}
-	if runs == nil {
-		runs = []AppRunRecord{}
+	if page.Runs == nil {
+		page.Runs = []AppRunRecord{}
 	}
 
 	writeApprovalJSON(w, http.StatusOK, surfaceAppRunsResponse{
-		Schema: SurfaceAppRunsSchema,
-		Runs:   runs,
+		Schema:  SurfaceAppRunsSchema,
+		Runs:    page.Runs,
+		Total:   page.Total,
+		Offset:  page.Offset,
+		Limit:   page.Limit,
+		HasMore: page.HasMore,
+		Apps:    page.Apps,
 	})
 }
 
-func listAppRunsLocked(runsRoot, appFilter string, limit int) ([]AppRunRecord, error) {
-	var appDirs []string
-	if appFilter != "" {
-		appDirs = []string{appFilter}
-	} else {
-		entries, err := os.ReadDir(runsRoot)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil, nil
-			}
-			return nil, err
+func appRunMatchesStatus(recStatus, wantStatus string) bool {
+	switch wantStatus {
+	case "", "all":
+		return true
+	case "ok":
+		return recStatus == "ok"
+	case "error":
+		return recStatus != "ok"
+	default:
+		return false
+	}
+}
+
+func appRunMatchesQuery(e appRunIndexEntry, qLower string) bool {
+	if qLower == "" {
+		return true
+	}
+	contains := func(s string) bool {
+		return s != "" && strings.Contains(strings.ToLower(s), qLower)
+	}
+	if contains(e.ID) || contains(e.App) || contains(e.dirApp) || contains(e.Action) ||
+		contains(e.TargetFormat) || contains(e.Status) || contains(e.Error) ||
+		contains(e.SourceRepo) || contains(e.SourcePath) {
+		return true
+	}
+	for _, in := range e.Inputs {
+		if contains(in.Name) {
+			return true
 		}
-		for _, ent := range entries {
-			if ent.IsDir() && appRunNameRe.MatchString(ent.Name()) {
-				appDirs = append(appDirs, ent.Name())
+	}
+	for _, out := range e.Outputs {
+		if contains(out.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+func queryAppRunsLocked(runsRoot string, q appRunsQuery) (appRunsPage, error) {
+	limit := q.Limit
+	if limit <= 0 {
+		limit = defaultAppRunsLimit
+	}
+	offset := q.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	rootEntries, err := os.ReadDir(runsRoot)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return appRunsPage{
+				Runs:   []AppRunRecord{},
+				Offset: offset,
+				Limit:  limit,
+			}, nil
+		}
+		return appRunsPage{}, err
+	}
+
+	var allAppDirs []string
+	for _, ent := range rootEntries {
+		if ent.IsDir() && appRunNameRe.MatchString(ent.Name()) {
+			allAppDirs = append(allAppDirs, ent.Name())
+		}
+	}
+	sort.Strings(allAppDirs)
+
+	var availableApps []string
+	var scanApps []string
+	entriesByApp := make(map[string][]os.DirEntry, len(allAppDirs))
+	for _, app := range allAppDirs {
+		appPath := filepath.Join(runsRoot, app)
+		entries, readErr := os.ReadDir(appPath)
+		if readErr != nil {
+			if errors.Is(readErr, os.ErrNotExist) {
+				continue
 			}
+			return appRunsPage{}, readErr
+		}
+		hasRunDir := false
+		for _, ent := range entries {
+			if ent.IsDir() && appRunIDRe.MatchString(ent.Name()) {
+				hasRunDir = true
+				break
+			}
+		}
+		if !hasRunDir {
+			continue
+		}
+		availableApps = append(availableApps, app)
+		if q.App == "" || q.App == app {
+			scanApps = append(scanApps, app)
+			entriesByApp[app] = entries
 		}
 	}
 
-	var all []AppRunRecord
-	for _, app := range appDirs {
+	qLower := strings.ToLower(strings.TrimSpace(q.Query))
+	var matched []appRunIndexEntry
+	for _, app := range scanApps {
 		appPath := filepath.Join(runsRoot, app)
-		entries, err := os.ReadDir(appPath)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return nil, err
-		}
-		for _, ent := range entries {
+		for _, ent := range entriesByApp[app] {
 			if !ent.IsDir() || !appRunIDRe.MatchString(ent.Name()) {
 				continue
 			}
 			recPath := filepath.Join(appPath, ent.Name(), "run.json")
-			info, err := os.Lstat(recPath)
-			if err != nil || !info.Mode().IsRegular() {
+			info, statErr := os.Lstat(recPath)
+			if statErr != nil || !info.Mode().IsRegular() {
 				continue
 			}
-			raw, err := os.ReadFile(recPath)
-			if err != nil {
+			raw, fileErr := os.ReadFile(recPath)
+			if fileErr != nil {
 				continue
 			}
-			var rec AppRunRecord
-			if err := json.Unmarshal(raw, &rec); err != nil {
+			var idx appRunIndexEntry
+			if unmarshalErr := json.Unmarshal(raw, &idx); unmarshalErr != nil {
 				continue
 			}
-			if rec.ID == "" {
+			if idx.ID == "" {
 				continue
 			}
-			all = append(all, rec)
+			idx.dirApp = app
+			idx.recPath = recPath
+			if !appRunMatchesStatus(idx.Status, q.Status) {
+				continue
+			}
+			if !appRunMatchesQuery(idx, qLower) {
+				continue
+			}
+			matched = append(matched, idx)
 		}
 	}
 
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].CreatedAt != all[j].CreatedAt {
-			return all[i].CreatedAt > all[j].CreatedAt
+	sort.Slice(matched, func(i, j int) bool {
+		if matched[i].CreatedAt != matched[j].CreatedAt {
+			return matched[i].CreatedAt > matched[j].CreatedAt
 		}
-		return all[i].ID > all[j].ID
+		return matched[i].ID > matched[j].ID
 	})
-	if len(all) > limit {
-		all = all[:limit]
+
+	total := len(matched)
+	start := offset
+	if start > total {
+		start = total
 	}
-	return all, nil
+	end := start + limit
+	if end > total {
+		end = total
+	}
+	hasMore := end < total
+
+	pageRuns := make([]AppRunRecord, 0, end-start)
+	for _, entry := range matched[start:end] {
+		raw, fileErr := os.ReadFile(entry.recPath)
+		if fileErr != nil {
+			continue
+		}
+		var rec AppRunRecord
+		if unmarshalErr := json.Unmarshal(raw, &rec); unmarshalErr != nil {
+			continue
+		}
+		if rec.ID == "" {
+			continue
+		}
+		pageRuns = append(pageRuns, rec)
+	}
+
+	return appRunsPage{
+		Runs:    pageRuns,
+		Total:   total,
+		Offset:  offset,
+		Limit:   limit,
+		HasMore: hasMore,
+		Apps:    availableApps,
+	}, nil
+}
+
+func listAppRunsLocked(runsRoot, appFilter string, limit int) ([]AppRunRecord, error) {
+	page, err := queryAppRunsLocked(runsRoot, appRunsQuery{
+		App:   appFilter,
+		Limit: limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return page.Runs, nil
 }
 
 // handleSurfaceAppRunsBlob serves GET /surface/app-runs/blob behind approvalRoute.
