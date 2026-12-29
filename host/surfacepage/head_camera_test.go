@@ -32,6 +32,12 @@ func TestHeadCameraUsesTimelineGeometry(t *testing.T) {
 const headCameraHarness = `
 const assert = require('node:assert/strict');
 const {adaptModel} = require(process.argv[1]);
+const path = require('node:path');
+const {compactFaceTitle} = require(path.join(path.dirname(process.argv[2]), 'head-scene.js'));
+assert.equal(compactFaceTitle('', 's-123', 'backend', 's-123'), 'backend');
+assert.equal(compactFaceTitle('DONE', 'Fix parser', 'backend'), 'DONE · Fix parser');
+assert.equal(compactFaceTitle('', 'Update docs', 'main'), 'Update docs');
+assert.equal(compactFaceTitle('Needs you', '', 'backend'), 'Needs you · backend');
 const {layout, turn, project, block, paneSize, warpCurvedPlane, faceDetail} = require(process.argv[2]);
 
 assert.equal(faceDetail({width:120, height:19.9}), 'marker', 'collision fitting left too little height for text');

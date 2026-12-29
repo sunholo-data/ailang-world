@@ -1,6 +1,12 @@
 // DOM faces sit on the same projected points as the graph painted beneath them.
 (() => {
   'use strict';
+  // At middle distance keep the work identifiable even on a quiet lane.
+  function compactFaceTitle(status, title, lane, id) {
+    const subject = title && title !== id ? title : lane;
+    return status ? status + ' · ' + subject : subject;
+  }
+  if (typeof module !== 'undefined') module.exports = {compactFaceTitle};
   if (typeof window === 'undefined') return;
 
   const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
@@ -341,7 +347,6 @@
           ? (head.live ? 'Live episode' : 'Past episode')
           : rawLaneLabel;
         const stamp = Date.parse(node.at);
-        const important = Boolean(head.live || head.attention || node.kind === 'open');
         const detail = WorldHeadCamera.faceDetail(head);
         const compact = detail !== 'card';
         const rel = node.rel || (Number.isFinite(stamp) ? exactTime.format(stamp) : '');
@@ -375,7 +380,7 @@
         const timing = Number.isFinite(timingStamp)
           ? `<time datetime="${escape(node.startedAt || node.at)}" title="${escape(exactTime.format(timingStamp) + ' UTC')}">${escape(shownTime)}</time>`
           : `<span>${escape(shownTime)}</span>`;
-        const compactTitle = important ? `${status ? status + ' · ' : ''}${title}` : label;
+        const compactTitle = compactFaceTitle(status, title, label, node.id);
         const bar = detail === 'marker' ? '<span class="hc-marker" aria-hidden="true"></span>'
           : compact ? `<span class="hc-face-bar">${options.glyph(node, 10)}<span class="hc-lane-name">${escape(compactTitle)}</span></span>`
           : `<span class="hc-face-bar">${options.glyph(node, 12)}<span class="hc-lane-name">${escape(label)}</span>${badge}<span class="hc-age">${timing}</span></span>`;
