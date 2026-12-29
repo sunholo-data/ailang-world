@@ -395,6 +395,45 @@ func ClearOrphanAllowed(hasActiveEpisode, isCloudEpisode bool, earlyEndReason, b
 	return hasActiveEpisode && !isCloudEpisode && !runnerLive && (earlyEndReason == "count_absent" || blockedKind == "overlap")
 }
 
+// OutboxInboxAllowed mirrors assistantail/policy.outboxInboxAllowed (bound by policy_drift_test.go).
+func OutboxInboxAllowed(target string, allowlist []string) bool {
+	t := strings.TrimSpace(target)
+	if t == "" || t != target {
+		return false
+	}
+	for _, x := range allowlist {
+		if x == target {
+			return true
+		}
+	}
+	return false
+}
+
+// ClassifySummarySignal mirrors assistantail/policy.classifySummarySignal (bound by policy_drift_test.go).
+func ClassifySummarySignal(line string) string {
+	t := strings.TrimSpace(line)
+	s := t
+	if strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") {
+		s = strings.TrimSpace(t[2:])
+	}
+	switch {
+	case strings.HasPrefix(s, "[DECISION]"):
+		return "decision"
+	case strings.HasPrefix(s, "[NEEDS-DESIGN]"):
+		return "needs_design"
+	case strings.HasPrefix(s, "[ROADMAP-GAP]"):
+		return "roadmap_gap"
+	case strings.HasPrefix(s, "[QUESTION]"):
+		return "question"
+	case strings.HasPrefix(s, "[HANDOFF:") && !strings.HasPrefix(s, "[HANDOFF:]") && strings.Contains(s, "]"):
+		return "handoff"
+	case strings.HasPrefix(s, "FIXED: #") || strings.HasPrefix(s, "FIXED:#"):
+		return "fixed"
+	default:
+		return ""
+	}
+}
+
 // EvaluateEpisodeStatuses classifies a batch of episodes via live AILANG
 // assistantail/policy.ail. Fails closed (returns an error) if AILANG is
 // unavailable or returns an error; there is no Go fallback.

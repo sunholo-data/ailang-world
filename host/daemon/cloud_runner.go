@@ -57,6 +57,15 @@ func (d *Daemon) SetCloudHMACKey(key []byte) {
 	d.cloudHMACKey = append([]byte(nil), key...)
 }
 
+func (d *Daemon) peekCloudHMACKey() []byte {
+	d.cloudRunnerMu.Lock()
+	defer d.cloudRunnerMu.Unlock()
+	if len(d.cloudHMACKey) == 0 {
+		return nil
+	}
+	return append([]byte(nil), d.cloudHMACKey...)
+}
+
 func (d *Daemon) getCloudHMACKey() []byte {
 	d.cloudRunnerMu.Lock()
 	defer d.cloudRunnerMu.Unlock()
@@ -142,6 +151,90 @@ func resolveCloudRepoURL(repo, remote string) string {
 		}
 	}
 	return repo
+}
+
+func effectiveJobMaxConcurrent(spec cloudrunner.RunnerSpec) int {
+	return spec.EffectiveJobMaxConcurrent()
+}
+
+func (d *Daemon) activeCloudRunJobKey(rec schedule.ScheduleRecord) (jobKey string, presetSpec *cloudrunner.RunnerSpec) {
+	if rec.ActiveEpisode == "" || rec.ActiveCloudExecution == "" {
+		return "", nil
+	}
+	// Prefer the authoritative Cloud Run v2 execution resource path so job
+	// serialization remains accurate even if the preset file changed after launch.
+	if p, r, j, ok := cloudrunner.ParseExecutionJobKey(rec.ActiveCloudExecution); ok {
+		jobKey = cloudrunner.JobKey(p, r, j)
+	}
+	used := strings.TrimSpace(rec.ActiveCloudPreset)
+	if used == "" {
+		used = strings.TrimSpace(rec.Spec.Preset)
+	}
+	if used != "" {
+		if raw, _ := d.readSchedulePreset(used); len(raw) > 0 {
+			if spec, err := presetRunnerSpec(raw); err == nil && spec != nil && spec.IsCloudRun() {
+				presetSpec = spec
+				if jobKey == "" {
+					jobKey = spec.JobKey()
+				}
+			}
+		}
+	}
+	return jobKey, presetSpec
+}
+
+func (d *Daemon) activeCloudRunsForJob(project, region, job string) int {
+	targetKey := cloudrunner.JobKey(project, region, job)
+	if d.schedules == nil || targetKey == "" {
+		return 0
+	}
+	count := 0
+	for _, rec := range d.schedules.List() {
+		if key, _ := d.activeCloudRunJobKey(rec); key == targetKey {
+			count++
+		}
+	}
+	return count
+}
+
+func (d *Daemon) effectiveJobConcurrencyCap(spec cloudrunner.RunnerSpec) (activeJob, maxJob int) {
+	targetKey := spec.JobKey()
+	maxJob = effectiveJobMaxConcurrent(spec)
+	if d.schedules == nil || targetKey == "" {
+		return 0, maxJob
+	}
+	for _, rec := range d.schedules.List() {
+		key, activeSpec := d.activeCloudRunJobKey(rec)
+		if key != targetKey {
+			continue
+		}
+		activeJob++
+		if activeSpec != nil && activeSpec.JobKey() == targetKey {
+			if activeCap := effectiveJobMaxConcurrent(*activeSpec); activeCap > 0 && (maxJob == 0 || activeCap < maxJob) {
+				maxJob = activeCap
+			}
+		}
+	}
+	return activeJob, maxJob
+}
+
+// checkCloudConcurrency enforces both per-preset and per-job Cloud Run concurrency caps.
+// Returns (true, detail, skipReason) when blocked (non-punitive cloud_concurrency).
+func (d *Daemon) checkCloudConcurrency(preset string, spec cloudrunner.RunnerSpec) (blocked bool, detail, skipReason string) {
+	activePreset := d.activeCloudRunsForPreset(preset)
+	maxPreset := spec.EffectiveMaxConcurrent()
+	if !assistantail.CloudConcurrencyAllows(activePreset, maxPreset) {
+		detail = fmt.Sprintf("%s (%d/%d active)", preset, activePreset, maxPreset)
+		skipReason = fmt.Sprintf("%s: cloud_concurrency (%d/%d)", preset, activePreset, maxPreset)
+		return true, detail, skipReason
+	}
+	activeJob, maxJob := d.effectiveJobConcurrencyCap(spec)
+	if !assistantail.CloudConcurrencyAllows(activeJob, maxJob) {
+		detail = fmt.Sprintf("job %s (%d/%d active)", spec.Job, activeJob, maxJob)
+		skipReason = fmt.Sprintf("%s: cloud_concurrency job %s (%d/%d)", preset, spec.Job, activeJob, maxJob)
+		return true, detail, skipReason
+	}
+	return false, "", ""
 }
 
 func (d *Daemon) activeCloudRunsForPreset(preset string) int {
@@ -321,6 +414,7 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 		localRepoDir    string
 		baseBranch      string
 		targetBranch    string
+		summaryMD       string
 		unbundled       cloudrunner.UnbundleInfo
 	)
 
@@ -340,57 +434,24 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 			} else if res.EpisodeID != ep {
 				succeeded = false
 				reason = fmt.Sprintf("cloud result episode_id %q does not match %q", res.EpisodeID, ep)
-			} else if res.ExitCode != 0 || (res.Outcome != "" && res.Outcome != schedule.OutcomeOK && res.Outcome != cloudrunner.StateSucceeded) {
-				succeeded = false
-				if fl := strings.TrimSpace(res.FailureLine); fl != "" {
-					reason = fl
-				} else {
-					reason = fmt.Sprintf("cloud episode exit %d (%s)", res.ExitCode, res.Outcome)
-				}
-			} else if succeeded {
-				bundleURI := strings.TrimSpace(res.BundleURI)
-				if bundleURI == "" {
-					verdict := assistantail.CloudResultBoundsVerdict(
-						len(res.ChangedFiles),
-						res.DiffLines,
-						rec.Spec.DeliveryGuardrails.MaxFiles,
-						rec.Spec.DeliveryGuardrails.MaxChangedLines,
-						true,
-					)
-					if verdict != "ok" {
-						succeeded = false
-						reason = "cloud_result_bounds:" + verdict
-						refusalStatus = "delivery_refused"
-						refusalNote = reason
+			} else {
+				summaryMD = strings.TrimSpace(res.SummaryMD)
+				if res.ExitCode != 0 || (res.Outcome != "" && res.Outcome != schedule.OutcomeOK && res.Outcome != cloudrunner.StateSucceeded) {
+					succeeded = false
+					if fl := strings.TrimSpace(res.FailureLine); fl != "" {
+						reason = fl
 					} else {
-						settleNoChanges = true
-						noChangesHead = strings.TrimSpace(res.HeadSHA)
-						if summary := strings.TrimSpace(res.SummaryMD); summary != "" {
-							reason = clipCloudSummary(summary)
-						}
+						reason = fmt.Sprintf("cloud episode exit %d (%s)", res.ExitCode, res.Outcome)
 					}
-				} else {
-					// 1. Download diff.bundle from GCS (bounded to 32 MiB, same-bucket confined).
-					bundleBytes, bErr := d.getCloudRunner().FetchObject(ctx, *runnerSpec, bundleURI, cloudrunner.MaxBundleBytes)
-					if bErr != nil {
-						succeeded = false
-						reason = fmt.Sprintf("cloud bundle fetch failed: %v", bErr)
-						refusalStatus = "delivery_refused"
-						refusalNote = reason
-					} else {
-						// 2. Verify actual SHA-256 digest in constant time.
-						actualSum := sha256.Sum256(bundleBytes)
-						actualHex := hex.EncodeToString(actualSum[:])
-						actualMatch := cloudrunner.IsValidHex64(res.BundleSHA256) &&
-							subtle.ConstantTimeCompare([]byte(actualHex), []byte(res.BundleSHA256)) == 1
-
-						// 3. Enforce Z3-verified bounds & bundle match law BEFORE unbundling.
+				} else if succeeded {
+					bundleURI := strings.TrimSpace(res.BundleURI)
+					if bundleURI == "" {
 						verdict := assistantail.CloudResultBoundsVerdict(
 							len(res.ChangedFiles),
 							res.DiffLines,
 							rec.Spec.DeliveryGuardrails.MaxFiles,
 							rec.Spec.DeliveryGuardrails.MaxChangedLines,
-							actualMatch,
+							true,
 						)
 						if verdict != "ok" {
 							succeeded = false
@@ -398,54 +459,90 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 							refusalStatus = "delivery_refused"
 							refusalNote = reason
 						} else {
-							// 4. Verify & unbundle into local repo on refs/heads/<targetBranch>.
-							localRepoDir, baseBranch = d.presetRepoAndBase(presetName)
-							targetBranch = "world/" + ep
-							if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue {
-								if mb := missionBranchForSpec(rec.Spec); mb != "" {
-									targetBranch = mb
-								}
+							settleNoChanges = true
+							noChangesHead = strings.TrimSpace(res.HeadSHA)
+							if summary := strings.TrimSpace(res.SummaryMD); summary != "" {
+								reason = clipCloudSummary(summary)
 							}
-							info, statErr := os.Stat(localRepoDir)
-							if localRepoDir == "" || statErr != nil || !info.IsDir() {
+						}
+					} else {
+						// 1. Download diff.bundle from GCS (bounded to 32 MiB, same-bucket confined).
+						bundleBytes, bErr := d.getCloudRunner().FetchObject(ctx, *runnerSpec, bundleURI, cloudrunner.MaxBundleBytes)
+						if bErr != nil {
+							succeeded = false
+							reason = fmt.Sprintf("cloud bundle fetch failed: %v", bErr)
+							refusalStatus = "delivery_refused"
+							refusalNote = reason
+						} else {
+							// 2. Verify actual SHA-256 digest in constant time.
+							actualSum := sha256.Sum256(bundleBytes)
+							actualHex := hex.EncodeToString(actualSum[:])
+							actualMatch := cloudrunner.IsValidHex64(res.BundleSHA256) &&
+								subtle.ConstantTimeCompare([]byte(actualHex), []byte(res.BundleSHA256)) == 1
+
+							// 3. Enforce Z3-verified bounds & bundle match law BEFORE unbundling.
+							verdict := assistantail.CloudResultBoundsVerdict(
+								len(res.ChangedFiles),
+								res.DiffLines,
+								rec.Spec.DeliveryGuardrails.MaxFiles,
+								rec.Spec.DeliveryGuardrails.MaxChangedLines,
+								actualMatch,
+							)
+							if verdict != "ok" {
 								succeeded = false
-								reason = fmt.Sprintf("cloud bundle settlement requires local preset repo directory (got %q)", localRepoDir)
+								reason = "cloud_result_bounds:" + verdict
 								refusalStatus = "delivery_refused"
 								refusalNote = reason
 							} else {
-								var unbundleErr error
-								unbundled, unbundleErr = cloudrunner.VerifyAndUnbundle(ctx, localRepoDir, bundleBytes, res.BundleSHA256, res.BaseSHA, targetBranch)
-								if unbundleErr != nil {
+								// 4. Verify & unbundle into local repo on refs/heads/<targetBranch>.
+								localRepoDir, baseBranch = d.presetRepoAndBase(presetName)
+								targetBranch = "world/" + ep
+								if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue {
+									if mb := missionBranchForSpec(rec.Spec); mb != "" {
+										targetBranch = mb
+									}
+								}
+								info, statErr := os.Stat(localRepoDir)
+								if localRepoDir == "" || statErr != nil || !info.IsDir() {
 									succeeded = false
-									reason = fmt.Sprintf("cloud bundle verify/unbundle failed: %v", unbundleErr)
+									reason = fmt.Sprintf("cloud bundle settlement requires local preset repo directory (got %q)", localRepoDir)
 									refusalStatus = "delivery_refused"
 									refusalNote = reason
 								} else {
-									// 5. Enforce Z3 bounds & delivery_guardrails against authoritative unbundled diff.
-									authVerdict := assistantail.CloudResultBoundsVerdict(
-										len(unbundled.ChangedFiles),
-										unbundled.DiffLines,
-										rec.Spec.DeliveryGuardrails.MaxFiles,
-										rec.Spec.DeliveryGuardrails.MaxChangedLines,
-										true,
-									)
-									if authVerdict != "ok" {
+									var unbundleErr error
+									unbundled, unbundleErr = cloudrunner.VerifyAndUnbundle(ctx, localRepoDir, bundleBytes, res.BundleSHA256, res.BaseSHA, targetBranch)
+									if unbundleErr != nil {
 										succeeded = false
-										reason = "cloud_result_bounds:" + authVerdict
+										reason = fmt.Sprintf("cloud bundle verify/unbundle failed: %v", unbundleErr)
 										refusalStatus = "delivery_refused"
 										refusalNote = reason
 									} else {
-										staticGuardrails := rec.Spec.DeliveryGuardrails
-										staticGuardrails.RequireGreenCI = false
-										if allowed, guardReason := approval.EvaluateDeliveryGuardrails(staticGuardrails, unbundled.ChangedFiles, unbundled.DiffLines, true); !allowed {
+										// 5. Enforce Z3 bounds & delivery_guardrails against authoritative unbundled diff.
+										authVerdict := assistantail.CloudResultBoundsVerdict(
+											len(unbundled.ChangedFiles),
+											unbundled.DiffLines,
+											rec.Spec.DeliveryGuardrails.MaxFiles,
+											rec.Spec.DeliveryGuardrails.MaxChangedLines,
+											true,
+										)
+										if authVerdict != "ok" {
 											succeeded = false
-											reason = "delivery_guardrail_refused: " + guardReason
+											reason = "cloud_result_bounds:" + authVerdict
 											refusalStatus = "delivery_refused"
-											refusalNote = guardReason
+											refusalNote = reason
 										} else {
-											readyToDeliver = true
-											if summary := strings.TrimSpace(res.SummaryMD); summary != "" {
-												reason = clipCloudSummary(summary)
+											staticGuardrails := rec.Spec.DeliveryGuardrails
+											staticGuardrails.RequireGreenCI = false
+											if allowed, guardReason := approval.EvaluateDeliveryGuardrails(staticGuardrails, unbundled.ChangedFiles, unbundled.DiffLines, true); !allowed {
+												succeeded = false
+												reason = "delivery_guardrail_refused: " + guardReason
+												refusalStatus = "delivery_refused"
+												refusalNote = guardReason
+											} else {
+												readyToDeliver = true
+												if summary := strings.TrimSpace(res.SummaryMD); summary != "" {
+													reason = clipCloudSummary(summary)
+												}
 											}
 										}
 									}
@@ -514,6 +611,13 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 		d.forgetScheduleRefusals(id)
 		return rec, false, false
 	}
+	d.emitSettlementOutbox(ctx, updated, settlementOutboxInput{
+		EpisodeID:    ep,
+		SummaryMD:    summaryMD,
+		DeliveryNote: updated.LastDeliveryNote,
+		PRURL:        updated.LastPRURL,
+		OriginInbox:  outboxOriginInbox(updated.Spec),
+	})
 	return updated, false, true
 }
 
