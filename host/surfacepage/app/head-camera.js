@@ -366,7 +366,16 @@
     };
   }
 
+  // Use the space left after projection and collision fitting. A wide but
+  // shallow face can lose its text just as easily as a narrow one.
+  function faceDetail({width, height}) {
+    if (height < 20 || width < 64) return 'marker';
+    if (height <= 46) return 'line';
+    return 'card';
+  }
+
   const api = {
+    faceDetail,
     layout,
     turn,
     project,

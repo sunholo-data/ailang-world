@@ -32,7 +32,13 @@ func TestHeadCameraUsesTimelineGeometry(t *testing.T) {
 const headCameraHarness = `
 const assert = require('node:assert/strict');
 const {adaptModel} = require(process.argv[1]);
-const {layout, turn, project, block, paneSize, warpCurvedPlane} = require(process.argv[2]);
+const {layout, turn, project, block, paneSize, warpCurvedPlane, faceDetail} = require(process.argv[2]);
+
+assert.equal(faceDetail({width:120, height:19.9}), 'marker', 'collision fitting left too little height for text');
+assert.equal(faceDetail({width:63, height:60}), 'marker', 'narrow faces cannot fit a glyph and a label');
+assert.equal(faceDetail({width:64, height:20}), 'line');
+assert.equal(faceDetail({width:120, height:46}), 'line');
+assert.equal(faceDetail({width:120, height:47}), 'card');
 const nearEqual = (a,b) => Math.abs(a-b)<1e-7;
 const checkRay = (a,b,g) => assert(nearEqual(
   (a.x-g.vx)*(b.y-g.horizon), (b.x-g.vx)*(a.y-g.horizon)), 'points share the camera vanishing point');
