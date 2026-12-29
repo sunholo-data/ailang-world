@@ -369,3 +369,69 @@ func TestEpisodeRunRemoteGCSRoundTrip(t *testing.T) {
 		t.Fatalf("expected diff.bundle uploaded at %s", wantBundleObj)
 	}
 }
+
+func TestScrubRemoteAgentEnvStripsHMACAndPushCreds(t *testing.T) {
+	in := []string{
+		"PATH=/usr/bin",
+		"HOME=/home/agent",
+		"CODEX_HOME=/tmp/codex",
+		"WORLD_CLOUD_HMAC_KEY=super-secret-hmac",
+		"CUSTOM_HMAC_KEY=custom-secret",
+		"AILANG_REGISTRY_API_KEY=reg-secret",
+		"AILANG_REGISTRY_URL=https://registry.example",
+		"AILANG_CHILD_GIT_APP_KEY=pem-secret",
+		"GITHUB_TOKEN=ghp_secret",
+		"GH_TOKEN=ghp_secret2",
+		"OPENAI_API_KEY=sk-secret",
+		"OPENROUTER_API_KEY=or-secret",
+	}
+	got := scrubRemoteAgentEnv(in, "CUSTOM_HMAC_KEY")
+	joined := "\n" + strings.Join(got, "\n") + "\n"
+	for _, keep := range []string{"PATH=/usr/bin", "HOME=/home/agent", "CODEX_HOME=/tmp/codex"} {
+		if !strings.Contains(joined, "\n"+keep+"\n") {
+			t.Errorf("expected %q to be kept, got %v", keep, got)
+		}
+	}
+	for _, drop := range []string{
+		"WORLD_CLOUD_HMAC_KEY=",
+		"CUSTOM_HMAC_KEY=",
+		"AILANG_REGISTRY_API_KEY=",
+		"AILANG_REGISTRY_URL=",
+		"AILANG_CHILD_GIT_APP_KEY=",
+		"GITHUB_TOKEN=",
+		"GH_TOKEN=",
+		"OPENAI_API_KEY=",
+		"OPENROUTER_API_KEY=",
+	} {
+		if strings.Contains(joined, "\n"+drop) {
+			t.Errorf("expected %q to be stripped, got %v", drop, got)
+		}
+	}
+}
+
+func TestBuildRemoteAgentArgvContainerFlags(t *testing.T) {
+	codexArgs, err := buildRemoteAgentArgv("codex", "gpt-5.4", "", "fix bug")
+	if err != nil {
+		t.Fatalf("codex: %v", err)
+	}
+	wantCodex := "codex exec --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check --ephemeral -m gpt-5.4 fix bug"
+	if strings.Join(codexArgs, " ") != wantCodex {
+		t.Fatalf("codex argv = %q, want %q", strings.Join(codexArgs, " "), wantCodex)
+	}
+	agyArgs, err := buildRemoteAgentArgv("agy", "", "", "fix bug")
+	if err != nil {
+		t.Fatalf("agy: %v", err)
+	}
+	wantAgy := "agy -p fix bug --dangerously-skip-permissions --print-timeout 0s"
+	if strings.Join(agyArgs, " ") != wantAgy {
+		t.Fatalf("agy argv = %q, want %q", strings.Join(agyArgs, " "), wantAgy)
+	}
+	claudeArgs, err := buildRemoteAgentArgv("claude", "", "", "fix bug")
+	if err != nil {
+		t.Fatalf("claude: %v", err)
+	}
+	wantClaude := "claude -p fix bug --permission-mode bypassPermissions --no-session-persistence"
+	if strings.Join(claudeArgs, " ") != wantClaude {
+		t.Fatalf("claude argv = %q, want %q", strings.Join(claudeArgs, " "), wantClaude)
+	}
+}
