@@ -566,3 +566,106 @@ func TestBuildRemoteAgentArgvOmaAndMotoko(t *testing.T) {
 		t.Fatalf("motoko remote argv = %q", motokoArgs)
 	}
 }
+
+func TestBuildRemoteCloneArgs(t *testing.T) {
+	// Remote HTTPS repo with empty BaseSHA uses --single-branch --depth 1.
+	args := buildRemoteCloneArgs(&cloudrunner.EpisodeRequest{
+		RepoURL:    "https://github.com/MarkEdmondson1234/TwilightGame.git",
+		BaseBranch: "main",
+	}, "/tmp/repo")
+	want := []string{"clone", "--single-branch", "--depth", "1", "--branch", "main", "--", "https://github.com/MarkEdmondson1234/TwilightGame.git", "/tmp/repo"}
+	if strings.Join(args, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("remote tip clone args = %q, want %q", args, want)
+	}
+
+	// Explicit BaseSHA omits --depth 1 so historical commits behind tip remain resolvable.
+	pinnedArgs := buildRemoteCloneArgs(&cloudrunner.EpisodeRequest{
+		RepoURL:    "https://github.com/sunholo-data/ailang.git",
+		BaseBranch: "dev",
+		BaseSHA:    "0123456789abcdef0123456789abcdef01234567",
+	}, "/tmp/repo")
+	for _, a := range pinnedArgs {
+		if a == "--depth" {
+			t.Fatalf("pinned BaseSHA clone unexpectedly used --depth: %q", pinnedArgs)
+		}
+	}
+
+	// Local filesystem path omits --depth 1.
+	localArgs := buildRemoteCloneArgs(&cloudrunner.EpisodeRequest{
+		RepoURL:    "/tmp/origin.git",
+		BaseBranch: "main",
+	}, "/tmp/repo")
+	for _, a := range localArgs {
+		if a == "--depth" {
+			t.Fatalf("local path clone unexpectedly used --depth: %q", localArgs)
+		}
+	}
+}
+
+func TestShallowCloneBundleRoundTrip(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	root := t.TempDir()
+	originDir := filepath.Join(root, "origin.git")
+	localDir := filepath.Join(root, "local")
+	shallowDir := filepath.Join(root, "shallow")
+
+	runGit := func(dir string, args ...string) string {
+		full := append([]string{"-C", dir, "-c", "user.name=Test", "-c", "user.email=test@invalid"}, args...)
+		out, err := worktree.Output(ctx, "git", full)
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(out)
+	}
+	if _, err := worktree.Output(ctx, "git", []string{"init", "--bare", "-b", "main", originDir}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worktree.Output(ctx, "git", []string{"clone", originDir, localDir}); err != nil {
+		t.Fatal(err)
+	}
+	runGit(localDir, "checkout", "-B", "main")
+	if err := os.WriteFile(filepath.Join(localDir, "a.txt"), []byte("v1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(localDir, "add", "-A")
+	runGit(localDir, "commit", "-m", "c1")
+	if err := os.WriteFile(filepath.Join(localDir, "a.txt"), []byte("v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(localDir, "add", "-A")
+	runGit(localDir, "commit", "-m", "c2")
+	runGit(localDir, "push", "-u", "origin", "main")
+
+	// Shallow file:// clone mimics --depth 1 --single-branch from remote HTTPS.
+	if _, err := worktree.Output(worktree.WithNetworkTimeout(ctx, worktree.MaxNetworkTimeout), "git", []string{
+		"clone", "--single-branch", "--depth", "1", "--branch", "main", "--", "file://" + originDir, shallowDir,
+	}); err != nil {
+		t.Fatalf("shallow clone: %v", err)
+	}
+	baseSHA := runGit(shallowDir, "rev-parse", "HEAD")
+	runGit(shallowDir, "checkout", "-B", "world/ep-shallow-1", baseSHA)
+	if err := os.WriteFile(filepath.Join(shallowDir, "a.txt"), []byte("v3 from shallow cloud\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(shallowDir, "add", "-A")
+	runGit(shallowDir, "commit", "-m", "cloud change")
+
+	bundlePath := filepath.Join(root, "diff.bundle")
+	info, err := cloudrunner.CreateBundle(ctx, shallowDir, baseSHA, "world/ep-shallow-1", bundlePath)
+	if err != nil {
+		t.Fatalf("CreateBundle from shallow clone: %v", err)
+	}
+	raw, err := os.ReadFile(bundlePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unbundled, err := cloudrunner.VerifyAndUnbundle(ctx, localDir, raw, info.BundleSHA256, baseSHA, "world/ep-shallow-1")
+	if err != nil {
+		t.Fatalf("VerifyAndUnbundle into full local repo: %v", err)
+	}
+	if unbundled.HeadSHA != info.HeadSHA || len(unbundled.ChangedFiles) != 1 || unbundled.ChangedFiles[0] != "a.txt" {
+		t.Fatalf("unexpected unbundled result: %+v", unbundled)
+	}
+}

@@ -32,10 +32,13 @@ import (
 	"github.com/sunholo-data/ailang-world/host/childenv"
 )
 
-// Timeout bounds one git invocation; WaitDelay bounds Wait after a kill.
+// Timeout bounds one local git invocation; MaxNetworkTimeout bounds slow
+// network operations like remote git clones in Cloud Run containers; WaitDelay
+// bounds Wait after a kill.
 const (
-	Timeout   = 30 * time.Second
-	waitDelay = 2 * time.Second
+	Timeout           = 30 * time.Second
+	MaxNetworkTimeout = 3 * time.Minute
+	waitDelay         = 2 * time.Second
 	// maxOutput caps the git output kept for an error message.
 	maxOutput = 4096
 	// MaxStdout caps the standard output Output returns (8 MiB): surface-index's
@@ -46,10 +49,17 @@ const (
 
 type commandTimeoutKey struct{}
 
-// WithCommandTimeout overrides the per-invocation cap. The parent deadline
-// still bounds the complete operation.
+// WithCommandTimeout overrides the per-invocation cap (clamped to Timeout).
+// The parent deadline still bounds the complete operation.
 func WithCommandTimeout(ctx context.Context, timeout time.Duration) context.Context {
 	return context.WithValue(ctx, commandTimeoutKey{}, min(timeout, Timeout))
+}
+
+// WithNetworkTimeout overrides the per-invocation cap for network git
+// operations such as remote repository clones (clamped to MaxNetworkTimeout).
+// The parent deadline still bounds the complete operation.
+func WithNetworkTimeout(ctx context.Context, timeout time.Duration) context.Context {
+	return context.WithValue(ctx, commandTimeoutKey{}, min(timeout, MaxNetworkTimeout))
 }
 
 // Env is the child environment: environ without registry, GIT_* or WORLD_SESSION variables.

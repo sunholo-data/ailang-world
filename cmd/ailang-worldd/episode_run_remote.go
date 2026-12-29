@@ -630,13 +630,33 @@ func validateRemoteRequestFields(req *cloudrunner.EpisodeRequest) error {
 	return nil
 }
 
-func cloneAndPinRemoteRepo(ctx context.Context, req *cloudrunner.EpisodeRequest, repoDir string) (string, error) {
-	cloneArgs := []string{"clone"}
+func isRemoteNetworkRepoURL(repoURL string) bool {
+	u := strings.ToLower(strings.TrimSpace(repoURL))
+	return strings.HasPrefix(u, "https://") ||
+		strings.HasPrefix(u, "http://") ||
+		strings.HasPrefix(u, "ssh://") ||
+		strings.HasPrefix(u, "git@")
+}
+
+func buildRemoteCloneArgs(req *cloudrunner.EpisodeRequest, repoDir string) []string {
+	cloneArgs := []string{"clone", "--single-branch"}
+	// Shallow tip clone speeds up asset-heavy remote repos (e.g. games with large
+	// art history) while preserving baseSHA..HEAD for git bundle creation. When a
+	// specific historical BaseSHA is requested, keep full history on the branch so
+	// rev-parse can still resolve commits behind the current branch tip.
+	if strings.TrimSpace(req.BaseSHA) == "" && isRemoteNetworkRepoURL(req.RepoURL) {
+		cloneArgs = append(cloneArgs, "--depth", "1")
+	}
 	if b := strings.TrimSpace(req.BaseBranch); b != "" {
 		cloneArgs = append(cloneArgs, "--branch", b)
 	}
-	cloneArgs = append(cloneArgs, "--", strings.TrimSpace(req.RepoURL), repoDir)
-	if _, err := worktree.Output(ctx, "git", cloneArgs); err != nil {
+	return append(cloneArgs, "--", strings.TrimSpace(req.RepoURL), repoDir)
+}
+
+func cloneAndPinRemoteRepo(ctx context.Context, req *cloudrunner.EpisodeRequest, repoDir string) (string, error) {
+	cloneCtx := worktree.WithNetworkTimeout(ctx, worktree.MaxNetworkTimeout)
+	cloneArgs := buildRemoteCloneArgs(req, repoDir)
+	if _, err := worktree.Output(cloneCtx, "git", cloneArgs); err != nil {
 		return "", fmt.Errorf("git clone %s: %w", req.RepoURL, err)
 	}
 
