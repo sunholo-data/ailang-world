@@ -19,7 +19,7 @@ func resolvePinnedAilangForTest(t *testing.T) string {
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		for _, rel := range []string{
-			filepath.Join(".pinned-ailang", "v1.6.3", "ailang"),
+			filepath.Join(".pinned-ailang", "v1.8.0", "ailang"),
 			filepath.Join(".pinned-ailang", "ailang"),
 		} {
 			p := filepath.Join(home, rel)
