@@ -20,17 +20,17 @@
 }
 
 .sched-wrap {
-  max-width: 1220px;
+  max-width: 1060px;
   margin: 0 auto;
-  padding: 28px 24px 64px;
+  padding: 24px 24px 56px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .sched-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
@@ -38,16 +38,11 @@
 .sched-heading h1 {
   margin: 0;
   font-family: var(--display);
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  line-height: 1.25;
+  line-height: 1.2;
   outline: none;
-}
-.sched-sub {
-  margin: 4px 0 0;
-  color: var(--sub);
-  font-size: 13.5px;
 }
 .sched-header-actions {
   display: flex;
@@ -77,26 +72,30 @@
   font-weight: 600;
 }
 
-/* KPI summary cards */
-.sched-kpi-grid {
+/* Unified Fleet Summary Strip */
+.sched-summary-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.sched-kpi-card {
   background: var(--card);
   border: 1px solid var(--cardLine);
   border-radius: 10px;
-  padding: 14px 16px;
   box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.sched-summary-cell {
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+  border-right: 1px solid var(--line);
 }
-.sched-kpi-head-row {
+.sched-summary-cell:last-child {
+  border-right: 0;
+}
+.sched-summary-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 8px;
 }
@@ -108,36 +107,32 @@
   letter-spacing: 0.05em;
   color: var(--sub);
 }
-.sched-kpi-value {
+.sched-summary-num {
   font-family: var(--display);
-  font-size: 24px;
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
+  letter-spacing: -0.015em;
   color: var(--text);
+  white-space: nowrap;
 }
-.sched-kpi-value.is-warn { color: var(--sealWarnFg); }
-.sched-kpi-value.is-capped { color: var(--youInk); }
-.sched-kpi-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.sched-kpi-foot {
+.sched-summary-num.is-warn { color: var(--sealWarnFg); }
+.sched-summary-num.is-capped { color: var(--youInk); }
+.sched-summary-sub {
   font-size: 11.5px;
+  line-height: 1.35;
   color: var(--sub);
 }
 
-/* AI Provider Quotas Panel */
+/* AI Provider Quotas Strip */
 .sched-providers-panel {
   background: var(--card);
   border: 1px solid var(--cardLine);
   border-radius: 10px;
-  padding: 14px 18px;
+  padding: 12px 16px;
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 .sched-providers-panel.is-unavailable {
   background: var(--panel);
@@ -148,7 +143,7 @@
 .sched-provider-head-left {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .sched-provider-meta {
@@ -163,19 +158,28 @@
   padding: 0 10px;
   font-size: 12px;
 }
+.sched-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--sub);
+}
+.sched-btn-ghost:hover:not(:disabled) {
+  background: var(--sel);
+  color: var(--text);
+}
 .sched-provider-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 10px;
 }
 .sched-provider-card {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--r);
-  padding: 11px 13px;
+  padding: 9px 12px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 7px;
   min-width: 0;
 }
 .sched-provider-card.is-state-over {
@@ -199,9 +203,6 @@
 .sched-provider-name strong {
   font-size: 13px;
   color: var(--text);
-}
-.sched-provider-agents {
-  font-size: 11px;
 }
 .sched-provider-body {
   display: flex;
@@ -455,6 +456,15 @@
 .sched-link-btn:hover {
   background: var(--sealConfinedBg);
 }
+.sched-link-btn.is-attn {
+  background: var(--sealWarnBg);
+  color: var(--sealWarnFg);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.sched-link-btn.is-attn:hover {
+  filter: brightness(0.97);
+}
 
 /* Pills */
 .sched-pills {
@@ -501,21 +511,21 @@
   text-decoration: underline;
 }
 
-/* Schedule Cards Grid */
-.sched-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
-  gap: 14px;
+/* Streamlined Schedule List */
+.sched-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .sched-card {
   background: var(--card);
   border: 1px solid var(--cardLine);
   border-radius: 10px;
-  padding: 16px 18px;
+  padding: 12px 16px;
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 .sched-card.is-status-running {
@@ -525,31 +535,95 @@
 .sched-card.is-status-breaker_paused {
   border-color: var(--you);
 }
-.sched-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+.sched-row-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(220px, 0.9fr) auto;
+  align-items: center;
+  gap: 16px;
 }
-.sched-card-title-box {
+.sched-row-ident {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
+}
+.sched-row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .sched-card-title {
   margin: 0;
   font-family: var(--display);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.015em;
   color: var(--text);
   overflow-wrap: anywhere;
 }
-.sched-card-id {
-  font-size: 11.5px;
-  color: var(--faint);
-  margin-top: 2px;
+.sched-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--sub);
 }
-.sched-card-status-wrap {
-  flex: none;
+.sched-row-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.sched-row-quotas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+  align-items: center;
+}
+.sched-uncapped-note {
+  font-size: 11.5px;
+}
+.sched-row-timing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+.sched-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.sched-card-details {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+.sched-details-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sched-details-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.sched-details-harm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 /* Preset fallback chain */
@@ -628,15 +702,6 @@
 }
 
 /* Quota Progress Bars */
-.sched-quotas-box {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--r);
-  background: var(--panel);
-  border: 1px solid var(--line);
-}
 .sched-qbar-row {
   display: flex;
   flex-direction: column;
@@ -664,7 +729,7 @@
 .sched-qbar-val.is-capped { color: var(--youInk); }
 .sched-qbar-val.is-unlimited { color: var(--faint); }
 .sched-qbar-track {
-  height: 7px;
+  height: 5px;
   border-radius: 999px;
   background: var(--line);
   overflow: hidden;
@@ -686,22 +751,7 @@
 .sched-qbar-fill.is-capped { background: var(--you); }
 .sched-qbar-fill.is-unlimited { background: transparent; }
 
-/* Autonomy & Delivery row */
-.sched-autonomy-row {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding-top: 8px;
-  border-top: 1px solid var(--rule);
-  font-size: 12px;
-}
-.sched-meta-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
+/* Telemetry & PR Links */
 .sched-harm-counts {
   color: var(--sub);
   font-size: 11.5px;
@@ -723,17 +773,7 @@
   color: var(--sub);
 }
 
-/* Card Actions */
-.sched-card-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding-top: 10px;
-  border-top: 1px solid var(--rule);
-  margin-top: auto;
-}
+/* Button Groups */
 .sched-btn-group {
   display: flex;
   align-items: center;
@@ -928,6 +968,28 @@
 .sched-check-label input {
   accent-color: var(--you);
 }
+.sched-advanced {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+  padding: 8px 12px;
+}
+.sched-advanced-summary {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sub);
+  cursor: pointer;
+  user-select: none;
+}
+.sched-advanced[open] .sched-advanced-summary {
+  margin-bottom: 10px;
+  color: var(--text);
+}
+.sched-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .sched-preserve-note {
   padding: 8px 10px;
   border-radius: var(--r-sm);
@@ -955,16 +1017,21 @@
 }
 
 /* Responsive */
-@media (max-width: 980px) {
-  .sched-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 960px) {
+  .sched-summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sched-summary-cell:nth-child(2) { border-right: 0; }
+  .sched-summary-cell:nth-child(1),
+  .sched-summary-cell:nth-child(2) { border-bottom: 1px solid var(--line); }
+  .sched-row-main { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .sched-row-actions { justify-content: flex-start; }
 }
 @media (max-width: 700px) {
-  .sched-wrap { padding: 18px 14px 48px; }
-  .sched-kpi-grid { grid-template-columns: 1fr; }
-  .sched-grid { grid-template-columns: 1fr; }
-  .sched-quotas-box { grid-template-columns: 1fr; }
+  .sched-wrap { padding: 16px 14px 48px; }
+  .sched-summary-strip { grid-template-columns: 1fr; }
+  .sched-summary-cell { border-right: 0; border-bottom: 1px solid var(--line); }
+  .sched-summary-cell:last-child { border-bottom: 0; }
   .sched-form-row,
   .sched-form-row.is-3col { grid-template-columns: 1fr; }
   .sched-search { flex: 1 1 100%; min-width: 0; }
-  .sched-btn { min-height: 40px; }
+  .sched-btn { min-height: 36px; }
 }

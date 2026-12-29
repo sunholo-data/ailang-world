@@ -215,6 +215,52 @@
     return Number.isInteger(v) ? `${v}%` : `${v.toFixed(1)}%`;
   }
 
+  function formatNextRunCompact(nextUnix, nowUnix) {
+    const next = Number(nextUnix) || 0;
+    if (next <= 0) return 'Not scheduled';
+    const now = Number(nowUnix) || Math.floor(Date.now() / 1000);
+    const diff = next - now;
+    if (diff <= 0) return 'Due now';
+    if (diff < 60) return 'in <1m';
+    const mins = Math.round(diff / 60);
+    if (mins < 60) return `in ${mins}m`;
+    const hours = Math.floor(mins / 60);
+    const remM = mins % 60;
+    if (hours < 48) return remM > 0 ? `in ${hours}h ${remM}m` : `in ${hours}h`;
+    const days = Math.floor(hours / 24);
+    const remH = hours % 24;
+    return remH > 0 ? `in ${days}d ${remH}h` : `in ${days}d`;
+  }
+
+  function summarizeProviderReason(provider) {
+    const raw = String(provider?.reason || '').trim();
+    if (!raw) return '';
+    if (/expired/i.test(raw) && /(token|oauth|keychain)/i.test(raw)) {
+      return 'OAuth token expired — re-auth required';
+    }
+    if (/missing/i.test(raw) && /api[_ ]?key/i.test(raw)) {
+      return 'API key not configured';
+    }
+    if (/\b429\b|rate[- ]?limit/i.test(raw)) {
+      return 'Rate limited — retry shortly';
+    }
+    if (/\b401\b|\b403\b|unauth/i.test(raw)) {
+      return 'Auth failed — check credentials';
+    }
+    if (raw.length > 90) return raw.slice(0, 87).trimEnd() + '…';
+    return raw;
+  }
+
+  function isOptionalUnconfiguredProvider(provider) {
+    if (!provider || typeof provider !== 'object') return false;
+    const st = String(provider.state || 'unknown').trim().toLowerCase();
+    if (st !== 'unknown' || Boolean(provider.enforced)) return false;
+    const hasWindows = Array.isArray(provider.windows) && provider.windows.length > 0;
+    const hasSpend = Number(provider.limit_usd) > 0 || Number(provider.allowance_usd) > 0;
+    const hasReqs = Number(provider.request_count) > 0 || Boolean(provider.gauge_status);
+    return !hasWindows && !hasSpend && !hasReqs;
+  }
+
   function allowanceDrawsToday(al) {
     if (!al || typeof al !== 'object') return 0;
     if (al.draws_today != null) return Number(al.draws_today) || 0;
@@ -656,7 +702,8 @@
       filter: 'all',
       query: '',
       showAllowances: false,
-      allowancesToggledByUser: false,
+      showAllProviders: false,
+      expandedIds: new Set(),
       confirmRemoveId: '',
       busyIds: new Set(),
       drawer: null, // { mode: 'new'|'edit', existingItem, values, error, submitting }
@@ -734,12 +781,30 @@
       if (state.container && !state.schedules.length && !state.allowances.length) {
         render();
       }
+      // Fire provider-quotas in parallel without blocking the fast schedule/allowance render.
+      const provPromise = fetchJSON(PROVIDER_QUOTAS_JSON_URL).then(
+        val => {
+          if (seq !== state.seq) return;
+          state.providerQuotas = val && typeof val === 'object'
+            ? val
+            : { available: false, reason: 'Provider quotas unavailable', providers: [] };
+          render();
+        },
+        err => {
+          if (seq !== state.seq) return;
+          state.providerQuotas = {
+            available: false,
+            reason: err && err.message ? err.message : 'Provider quotas unavailable',
+            providers: [],
+          };
+          render();
+        }
+      );
       try {
-        const [schedRes, alRes, presRes, provRes] = await Promise.allSettled([
+        const [schedRes, alRes, presRes] = await Promise.allSettled([
           fetchJSON(SCHEDULES_JSON_URL),
           fetchJSON(ALLOWANCES_JSON_URL),
           fetchJSON(PRESETS_JSON_URL),
-          fetchJSON(PROVIDER_QUOTAS_JSON_URL),
         ]);
         if (seq !== state.seq) return;
         if (schedRes.status === 'rejected') {
@@ -754,24 +819,10 @@
         state.presets = presRes.status === 'fulfilled' && Array.isArray(presRes.value?.presets)
           ? presRes.value.presets
           : [];
-        if (provRes.status === 'fulfilled' && provRes.value && typeof provRes.value === 'object') {
-          state.providerQuotas = provRes.value;
-        } else {
-          state.providerQuotas = {
-            available: false,
-            reason: provRes.status === 'rejected' && provRes.reason?.message
-              ? provRes.reason.message
-              : 'Provider quotas unavailable',
-            providers: [],
-          };
-        }
-        if (!state.allowancesToggledByUser) {
-          const sum = computeFleetSummary(state.schedules, state.allowances, state.nowUnix);
-          state.showAllowances = sum.allowances.stale > 0 || sum.allowances.expired > 0 || sum.allowances.capped > 0;
-        }
         state.loading = false;
         emitBadge();
         render();
+        await provPromise;
       } catch (err) {
         if (seq !== state.seq) return;
         state.loading = false;
@@ -887,7 +938,8 @@
       return false;
     }
 
-    function buildQuotaBar(label, used, limit, costUsd, maxCostUsd) {
+    function buildQuotaBar(label, used, limit, costUsd, maxCostUsd, opts = {}) {
+      const compact = Boolean(opts && opts.compact);
       const tier = quotaTier(used, limit);
       const pct = quotaPercent(used, limit);
       const row = el('div', 'sched-qbar-row');
@@ -899,10 +951,14 @@
       let costStr = '';
       const c = Number(costUsd) || 0;
       const mc = Number(maxCostUsd) || 0;
-      if (mc > 0) costStr = ` · $${c.toFixed(2)}/$${mc.toFixed(2)}`;
-      else if (c > 0) costStr = ` · $${c.toFixed(2)}`;
+      if (mc > 0) costStr = `$${c.toFixed(2)}/$${mc.toFixed(2)}`;
+      else if (c > 0) costStr = `$${c.toFixed(2)}`;
 
-      const val = el('span', `sched-qbar-val is-${tier}`, countStr + costStr);
+      const valText = !compact && costStr ? `${countStr} · ${costStr}` : countStr;
+      const val = el('span', `sched-qbar-val is-${tier}`, valText);
+      if (compact && costStr) {
+        row.title = `${label}: ${countStr} (${costStr})`;
+      }
       meta.append(val);
       row.append(meta);
 
@@ -921,92 +977,93 @@
     }
 
     function buildKPISection(summary, nowMs) {
-      const grid = el('div', 'sched-kpi-grid');
+      const strip = el('section', 'sched-summary-strip');
+      strip.setAttribute('aria-label', 'Fleet quota summary');
 
-      // 1. Schedules KPI
-      const schedCard = el('article', 'sched-kpi-card');
-      schedCard.append(el('div', 'sched-kpi-label', 'Schedules'));
-      schedCard.append(el('div', 'sched-kpi-value', String(summary.schedules.total)));
-      const schedPills = el('div', 'sched-kpi-pills');
-      schedPills.append(el('span', 'sched-pill is-ok', `${summary.schedules.active} active`));
-      if (summary.schedules.running > 0) {
-        schedPills.append(el('span', 'sched-pill is-live', `${summary.schedules.running} running`));
-      }
-      if (summary.schedules.paused > 0) {
-        schedPills.append(el('span', 'sched-pill is-warn', `${summary.schedules.paused} paused`));
-      }
-      if (summary.schedules.blocked > 0) {
-        schedPills.append(el('span', 'sched-pill is-err', `${summary.schedules.blocked} blocked`));
-      }
-      schedCard.append(schedPills);
-      grid.append(schedCard);
+      // 1. Schedules cell
+      const schedCell = el('div', 'sched-summary-cell');
+      const schedHead = el('div', 'sched-summary-head');
+      schedHead.append(el('span', 'sched-kpi-label', 'Schedules'));
+      schedHead.append(el('strong', 'sched-summary-num', String(summary.schedules.total)));
+      schedCell.append(schedHead);
+      const statusParts = [`${summary.schedules.active} active`];
+      if (summary.schedules.running > 0) statusParts.push(`${summary.schedules.running} running`);
+      if (summary.schedules.paused > 0) statusParts.push(`${summary.schedules.paused} paused`);
+      if (summary.schedules.blocked > 0) statusParts.push(`${summary.schedules.blocked} blocked`);
+      schedCell.append(el('div', 'sched-summary-sub', statusParts.join(' · ')));
+      strip.append(schedCell);
 
-      // 2. Daily Schedule Quota KPI
-      const dailyCard = el('article', 'sched-kpi-card');
-      dailyCard.append(el('div', 'sched-kpi-label', 'Daily Schedule Quota'));
+      // 2. Daily Schedule Quota cell
+      const dailyCell = el('div', 'sched-summary-cell');
       const dText = summary.daily.limit > 0
         ? `${summary.daily.used} / ${summary.daily.limit}`
         : `${summary.daily.used} / ∞`;
-      dailyCard.append(el('div', `sched-kpi-value is-${summary.daily.tier}`, dText));
-      dailyCard.append(buildQuotaBar('Fleet daily', summary.daily.used, summary.daily.limit, 0, 0));
+      const dailyHead = el('div', 'sched-summary-head');
+      dailyHead.append(el('span', 'sched-kpi-label', 'Today'));
+      dailyHead.append(el('strong', `sched-summary-num is-${summary.daily.tier}`, dText));
+      dailyCell.append(dailyHead);
+      const dTrack = el('div', `sched-qbar-track is-${summary.daily.tier}`);
+      const dFill = el('div', `sched-qbar-fill is-${summary.daily.tier}`);
+      dFill.style.width = summary.daily.tier === 'unlimited' ? '0%' : `${quotaPercent(summary.daily.used, summary.daily.limit)}%`;
+      dTrack.append(dFill);
+      dailyCell.append(dTrack);
       const dReset = dailyResetCountdown(nowMs);
-      const dNote = el('div', 'sched-kpi-foot');
-      const dCountdown = el('span', 'mono', dReset.text);
-      dCountdown.setAttribute('data-sched-daily-reset', '1');
-      dNote.append(dCountdown);
-      if (summary.daily.unlimitedCount > 0) {
-        dNote.append(el('span', '', ` · ${summary.daily.unlimitedCount} uncapped`));
-      }
-      dailyCard.append(dNote);
-      grid.append(dailyCard);
+      const dNote = el('div', 'sched-summary-sub mono');
+      dNote.setAttribute('data-sched-daily-reset', '1');
+      dNote.textContent = dReset.text;
+      dailyCell.append(dNote);
+      strip.append(dailyCell);
 
-      // 3. Weekly Schedule Quota KPI
-      const weeklyCard = el('article', 'sched-kpi-card');
-      weeklyCard.append(el('div', 'sched-kpi-label', 'Weekly Schedule Quota'));
+      // 3. Weekly Schedule Quota cell
+      const weeklyCell = el('div', 'sched-summary-cell');
       const wText = summary.weekly.limit > 0
         ? `${summary.weekly.used} / ${summary.weekly.limit}`
         : `${summary.weekly.used} / ∞`;
-      weeklyCard.append(el('div', `sched-kpi-value is-${summary.weekly.tier}`, wText));
-      weeklyCard.append(buildQuotaBar('Fleet weekly', summary.weekly.used, summary.weekly.limit, 0, 0));
+      const weeklyHead = el('div', 'sched-summary-head');
+      weeklyHead.append(el('span', 'sched-kpi-label', 'Week'));
+      weeklyHead.append(el('strong', `sched-summary-num is-${summary.weekly.tier}`, wText));
+      weeklyCell.append(weeklyHead);
+      const wTrack = el('div', `sched-qbar-track is-${summary.weekly.tier}`);
+      const wFill = el('div', `sched-qbar-fill is-${summary.weekly.tier}`);
+      wFill.style.width = summary.weekly.tier === 'unlimited' ? '0%' : `${quotaPercent(summary.weekly.used, summary.weekly.limit)}%`;
+      wTrack.append(wFill);
+      weeklyCell.append(wTrack);
       const wReset = weeklyResetCountdown(nowMs);
-      const wNote = el('div', 'sched-kpi-foot');
-      const wCountdown = el('span', 'mono', `${wReset.text} · ${wReset.detail}`);
-      wCountdown.setAttribute('data-sched-weekly-reset', '1');
-      wNote.append(wCountdown);
-      weeklyCard.append(wNote);
-      grid.append(weeklyCard);
+      const wNote = el('div', 'sched-summary-sub mono');
+      wNote.setAttribute('data-sched-weekly-reset', '1');
+      wNote.textContent = `${wReset.text} · ${wReset.detail}`;
+      weeklyCell.append(wNote);
+      strip.append(weeklyCell);
 
-      // 4. Standing Allowances KPI + toggle
-      const alCard = el('article', 'sched-kpi-card');
-      const alHead = el('div', 'sched-kpi-head-row');
-      alHead.append(el('div', 'sched-kpi-label', 'Standing Allowances'));
-      const toggleBtn = el('button', 'sched-link-btn', state.showAllowances ? 'Hide quotas' : 'Show quotas');
+      // 4. Standing Allowances cell + on-demand toggle
+      const alCell = el('div', 'sched-summary-cell');
+      const alHead = el('div', 'sched-summary-head');
+      alHead.append(el('span', 'sched-kpi-label', 'Allowances'));
+      const issueCount = summary.allowances.stale + summary.allowances.expired + summary.allowances.capped;
+      const toggleLabel = state.showAllowances
+        ? 'Hide ▴'
+        : issueCount > 0
+          ? `${issueCount} need attention ▾`
+          : 'View ▾';
+      const toggleBtn = el('button', issueCount > 0 && !state.showAllowances ? 'sched-link-btn is-attn' : 'sched-link-btn', toggleLabel);
       toggleBtn.type = 'button';
+      toggleBtn.setAttribute('data-toggle-allowances', '1');
       toggleBtn.setAttribute('aria-expanded', String(state.showAllowances));
       toggleBtn.setAttribute('aria-controls', 'sched-allowances-panel');
       toggleBtn.addEventListener('click', () => {
-        state.allowancesToggledByUser = true;
         state.showAllowances = !state.showAllowances;
         render();
       });
       alHead.append(toggleBtn);
-      alCard.append(alHead);
-      alCard.append(el('div', 'sched-kpi-value', String(summary.allowances.total)));
-      const alPills = el('div', 'sched-kpi-pills');
-      alPills.append(el('span', 'sched-pill is-ok', `${summary.allowances.active} active`));
-      if (summary.allowances.stale > 0) {
-        alPills.append(el('span', 'sched-pill is-err', `${summary.allowances.stale} stale`));
-      }
-      if (summary.allowances.expired > 0) {
-        alPills.append(el('span', 'sched-pill is-err', `${summary.allowances.expired} expired`));
-      }
-      if (summary.allowances.capped > 0) {
-        alPills.append(el('span', 'sched-pill is-warn', `${summary.allowances.capped} at cap`));
-      }
-      alCard.append(alPills);
-      grid.append(alCard);
+      alCell.append(alHead);
+      const alParts = [`${summary.allowances.active} active`];
+      if (summary.allowances.stale > 0) alParts.push(`${summary.allowances.stale} stale`);
+      if (summary.allowances.expired > 0) alParts.push(`${summary.allowances.expired} expired`);
+      if (summary.allowances.capped > 0) alParts.push(`${summary.allowances.capped} capped`);
+      alCell.append(el('div', 'sched-summary-sub', alParts.join(' · ')));
+      strip.append(alCell);
 
-      return grid;
+      return strip;
     }
 
     async function refreshProviderQuotas() {
@@ -1074,25 +1131,49 @@
       panel.setAttribute('aria-label', 'AI provider quotas');
       if (!available) panel.setAttribute('data-provider-quotas-unavailable', '1');
 
+      const allProviders = Array.isArray(data.providers) ? data.providers : [];
+      const optionalProviders = allProviders.filter(isOptionalUnconfiguredProvider);
+      const visibleProviders = state.showAllProviders
+        ? allProviders
+        : allProviders.filter(p => !isOptionalUnconfiguredProvider(p));
+
       const head = el('div', 'sched-panel-head');
       const titleGroup = el('div', 'sched-provider-head-left');
-      titleGroup.append(el('h2', '', 'AI Provider Quotas'));
+      titleGroup.append(el('h2', '', 'AI Providers'));
       if (available) {
-        const fetchedLabel = data.fetched_at ? formatUTCShort(data.fetched_at) : (data.at ? String(data.at).slice(11, 16) + 'Z' : '');
+        const fetchedLabel = data.fetched_at ? formatUTCShort(data.fetched_at).slice(11) : (data.at ? String(data.at).slice(11, 16) + 'Z' : '');
         const cacheTag = data.cached ? 'cached' : 'live';
-        const metaText = fetchedLabel ? `Updated ${fetchedLabel} · ${cacheTag}` : cacheTag;
+        const metaText = fetchedLabel ? `${cacheTag} · ${fetchedLabel}` : cacheTag;
         titleGroup.append(el('span', 'sched-muted mono sched-provider-meta', metaText));
       } else {
         titleGroup.append(el('span', 'sched-muted sched-provider-meta', 'Unavailable'));
       }
       head.append(titleGroup);
 
-      const refreshBtn = el('button', 'sched-btn sched-btn-sm', state.providerRefreshing ? 'Refreshing…' : 'Refresh providers');
+      const headRight = el('div', 'sched-btn-group');
+      if (available && optionalProviders.length > 0) {
+        const optBtn = el(
+          'button',
+          'sched-link-btn',
+          state.showAllProviders ? 'Hide unconfigured' : `+${optionalProviders.length} unconfigured`
+        );
+        optBtn.type = 'button';
+        optBtn.setAttribute('data-toggle-optional-providers', '1');
+        optBtn.setAttribute('aria-expanded', String(state.showAllProviders));
+        optBtn.addEventListener('click', () => {
+          state.showAllProviders = !state.showAllProviders;
+          render();
+        });
+        headRight.append(optBtn);
+      }
+
+      const refreshBtn = el('button', 'sched-btn sched-btn-sm', state.providerRefreshing ? 'Refreshing…' : 'Refresh');
       refreshBtn.type = 'button';
       refreshBtn.disabled = state.providerRefreshing;
       refreshBtn.setAttribute('data-provider-refresh', '1');
       refreshBtn.addEventListener('click', () => { void refreshProviderQuotas(); });
-      head.append(refreshBtn);
+      headRight.append(refreshBtn);
+      head.append(headRight);
       panel.append(head);
 
       if (!available) {
@@ -1100,14 +1181,13 @@
         return panel;
       }
 
-      const providers = Array.isArray(data.providers) ? data.providers : [];
-      if (!providers.length) {
+      if (!visibleProviders.length) {
         panel.append(el('p', 'sched-muted sched-provider-unavail-note', 'No provider quota records reported.'));
         return panel;
       }
 
       const grid = el('div', 'sched-provider-grid');
-      for (const p of providers) {
+      for (const p of visibleProviders) {
         const status = providerQuotaStatusMeta(p);
         const card = el('article', `sched-provider-card is-state-${p.state || 'unknown'}`);
         card.setAttribute('data-provider-id', p.id || '');
@@ -1115,34 +1195,31 @@
         const top = el('div', 'sched-provider-top');
         const nameWrap = el('div', 'sched-provider-name');
         nameWrap.append(el('strong', '', p.label || p.id || 'Provider'));
-        if (Array.isArray(p.agents) && p.agents.length > 0) {
-          nameWrap.append(el('span', 'sched-muted mono sched-provider-agents', p.agents.join(', ')));
-        }
         top.append(nameWrap);
 
-        const pills = el('div', 'sched-pills');
-        pills.append(el('span', `sched-pill is-${status.tone}`, status.label));
-        if (p.state === 'unknown' && p.enforced) {
-          pills.append(el('span', 'sched-pill is-err', 'blocking'));
-        }
-        top.append(pills);
+        const pillLabel = p.state === 'unknown' && p.enforced ? 'AUTH' : status.label;
+        top.append(el('span', `sched-pill is-${status.tone}`, pillLabel));
         card.append(top);
 
         const body = el('div', 'sched-provider-body');
         const windows = Array.isArray(p.windows) ? p.windows : [];
         if (windows.length > 0) {
-          for (const w of windows) {
-            const wLabel = formatProviderWindowLabel(w);
-            const used = Number(w.used_percent) || 0;
-            const pace = Number(w.allowance_percent) || 0;
-            const valText = pace > 0
-              ? `${formatPct(used)} / ${formatPct(pace)} pace`
-              : `${formatPct(used)} used`;
-            let tier = 'ok';
-            if (p.state === 'over' || (pace > 0 && used >= pace) || used >= 95) tier = 'capped';
-            else if ((pace > 0 && used >= pace * 0.75) || used >= 75) tier = 'warn';
-            const resetText = formatProviderResetCountdown(w.resets_at, nowUnix);
-            body.append(buildProviderBar(wLabel, valText, used, tier, pace, resetText));
+          const primaryWin = windows[0];
+          const wLabel = formatProviderWindowLabel(primaryWin);
+          const used = Number(primaryWin.used_percent) || 0;
+          const pace = Number(primaryWin.allowance_percent) || 0;
+          const valText = pace > 0
+            ? `${formatPct(used)} / ${formatPct(pace)} pace`
+            : `${formatPct(used)} used`;
+          let tier = 'ok';
+          if (p.state === 'over' || (pace > 0 && used >= pace) || used >= 95) tier = 'capped';
+          else if ((pace > 0 && used >= pace * 0.75) || used >= 75) tier = 'warn';
+          const resetText = formatProviderResetCountdown(primaryWin.resets_at, nowUnix);
+          body.append(buildProviderBar(wLabel, valText, used, tier, pace, resetText));
+
+          if (windows.length > 1) {
+            const extras = windows.slice(1).map(w => `${formatProviderWindowLabel(w)}: ${formatPct(w.used_percent)}`);
+            body.append(el('div', 'sched-provider-other mono sched-muted', extras.join(' · ')));
           }
         } else if (Number(p.limit_usd) > 0 || Number(p.allowance_usd) > 0) {
           const usedDay = Number(p.used_day_usd) || 0;
@@ -1150,16 +1227,16 @@
           const usedMonth = Number(p.used_month_usd) || 0;
           const limitMonth = Number(p.limit_usd) || 0;
           const remMonth = Number(p.remaining_usd) || 0;
-          if (allowDay > 0) {
-            const dayPct = (usedDay / allowDay) * 100;
-            const dayTier = p.state === 'over' || usedDay >= allowDay ? 'capped' : dayPct >= 75 ? 'warn' : 'ok';
-            body.append(buildProviderBar('Today', `$${usedDay.toFixed(2)} / $${allowDay.toFixed(2)}`, dayPct, dayTier, 0, ''));
-          }
           if (limitMonth > 0) {
             const mPct = (usedMonth / limitMonth) * 100;
             const mTier = usedMonth >= limitMonth ? 'capped' : mPct >= 75 ? 'warn' : 'ok';
-            const resetNote = `$${remMonth.toFixed(2)} left${p.limit_reset ? ' · ' + p.limit_reset : ''}`;
+            const dayNote = allowDay > 0 ? `Today $${usedDay.toFixed(2)}/$${allowDay.toFixed(2)} · ` : '';
+            const resetNote = `${dayNote}$${remMonth.toFixed(2)} left`;
             body.append(buildProviderBar('Month', `$${usedMonth.toFixed(2)} / $${limitMonth.toFixed(2)}`, mPct, mTier, 0, resetNote));
+          } else if (allowDay > 0) {
+            const dayPct = (usedDay / allowDay) * 100;
+            const dayTier = p.state === 'over' || usedDay >= allowDay ? 'capped' : dayPct >= 75 ? 'warn' : 'ok';
+            body.append(buildProviderBar('Today', `$${usedDay.toFixed(2)} / $${allowDay.toFixed(2)}`, dayPct, dayTier, 0, ''));
           }
         } else if (Number(p.request_count) > 0 || p.gauge_status) {
           const statRow = el('div', 'sched-provider-stat-row');
@@ -1171,15 +1248,19 @@
         }
 
         if (Array.isArray(p.other) && p.other.length > 0) {
-          for (const o of p.other) {
-            if (!o || !o.family) continue;
-            body.append(el('div', 'sched-provider-other sched-muted', `${o.family}: ${formatPct(o.remaining_percent)} left`));
-          }
+          const tooltip = p.other.filter(o => o && o.family).map(o => `${o.family}: ${formatPct(o.remaining_percent)} left`).join(' · ');
+          if (tooltip) card.title = tooltip;
         }
 
         if (p.state !== 'ok' && p.reason) {
-          const reasonTone = p.state === 'over' ? 'is-err' : 'is-warn';
-          body.append(el('div', `sched-provider-reason ${reasonTone}`, p.reason));
+          if (p.state === 'over' && windows.length > 0) {
+            card.title = card.title ? `${p.reason}\n${card.title}` : p.reason;
+          } else {
+            const reasonTone = p.state === 'over' ? 'is-err' : 'is-warn';
+            const reasonEl = el('div', `sched-provider-reason ${reasonTone}`, summarizeProviderReason(p));
+            reasonEl.title = p.reason;
+            body.append(reasonEl);
+          }
         }
         card.append(body);
         grid.append(card);
@@ -1260,21 +1341,22 @@
       const info = scheduleStatusInfo(item);
       const delivery = formatDelivery(spec);
       const isBusy = state.busyIds.has(spec.id);
+      const isExpanded = state.expandedIds.has(spec.id);
 
-      const card = el('article', `sched-card is-status-${info.status}`);
+      const card = el('article', `sched-card is-status-${info.status}${isExpanded ? ' is-expanded' : ''}`);
       card.setAttribute('data-schedule-id', spec.id || '');
 
-      // 1. Card header: Name + ID + status pill
-      const head = el('div', 'sched-card-head');
-      const titleBox = el('div', 'sched-card-title-box');
-      titleBox.append(el('h3', 'sched-card-title', spec.name || spec.id || 'Schedule'));
-      titleBox.append(el('div', 'sched-card-id mono', spec.id || ''));
-      head.append(titleBox);
+      const mainRow = el('div', 'sched-row-main');
 
-      const statusWrap = el('div', 'sched-card-status-wrap');
+      // 1. Identity column: Name + status pill, quiet single meta line
+      const identCol = el('div', 'sched-row-ident');
+      const titleLine = el('div', 'sched-row-title-line');
+      titleLine.append(el('h3', 'sched-card-title', spec.name || spec.id || 'Schedule'));
+
       if (info.running && item.active_episode) {
-        const runLink = el('a', 'sched-pill is-live sched-ep-link', `● running · ${item.active_episode}`);
+        const runLink = el('a', 'sched-pill is-live sched-ep-link', '● running');
         runLink.href = `/surface#review/${encodeURIComponent(item.active_episode)}`;
+        runLink.title = item.active_episode;
         runLink.setAttribute('data-review-episode', item.active_episode);
         if (typeof state.onNavigateEpisode === 'function') {
           runLink.addEventListener('click', ev => {
@@ -1282,50 +1364,122 @@
             state.onNavigateEpisode(item.active_episode);
           });
         }
-        statusWrap.append(runLink);
+        titleLine.append(runLink);
       } else {
-        statusWrap.append(el('span', `sched-pill is-${info.tone}`, info.label));
+        titleLine.append(el('span', `sched-pill is-${info.tone}`, info.label));
       }
-      head.append(statusWrap);
-      card.append(head);
+      identCol.append(titleLine);
 
-      // 2. Trigger & Delivery badges
-      const metaBadges = el('div', 'sched-pills');
+      const metaLine = el('div', 'sched-row-meta');
       const trig = formatTrigger(spec);
-      if (trig) metaBadges.append(el('span', 'sched-pill mono', trig));
-      metaBadges.append(el('span', 'sched-pill', delivery.modeLabel));
-      metaBadges.append(el('span', spec.pause_until_finished ? 'sched-pill is-warn' : 'sched-pill', delivery.autonomyLabel));
-      if (spec.branch_mode === 'continue') {
-        metaBadges.append(el('span', 'sched-pill', delivery.branchLabel));
+      const fbCount = Array.isArray(spec.fallback_presets) ? spec.fallback_presets.length : 0;
+      const metaParts = [trig, delivery.modeLabel].filter(Boolean);
+      if (spec.preset) {
+        metaParts.push(fbCount > 0 ? `${spec.preset} +${fbCount}` : spec.preset);
       }
-      if (spec.min_free_memory_mb > 0) {
-        metaBadges.append(el('span', 'sched-pill mono', `≥${spec.min_free_memory_mb}MB free`));
-      }
-      card.append(metaBadges);
+      metaLine.append(el('span', 'mono', metaParts.join(' · ')));
 
-      // 3. Preset + fallback chain chips with live allowance status
-      const chainRow = el('div', 'sched-chain-row');
-      chainRow.append(el('span', 'sched-chain-label', 'Presets'));
-      const chain = [spec.preset, ...(Array.isArray(spec.fallback_presets) ? spec.fallback_presets : [])].filter(Boolean);
-      const chainChips = el('div', 'sched-chain-chips');
-      chain.forEach((pName, idx) => {
-        if (idx > 0) {
-          const arrow = el('span', 'sched-chain-arrow', '→');
-          arrow.setAttribute('aria-hidden', 'true');
-          chainChips.append(arrow);
+      const primaryAl = spec.preset ? presetAllowanceStatus(spec.preset, allowanceByPreset, nowUnix) : null;
+      if (primaryAl && primaryAl.tier !== 'ok' && info.blockedKind !== 'allowance') {
+        const alTag = el('a', `sched-preset-tag is-al-${primaryAl.tier}`, primaryAl.label);
+        alTag.href = `/surface/repos?preset=${encodeURIComponent(spec.preset)}`;
+        alTag.title = `${spec.preset} — ${primaryAl.detail}`;
+        metaLine.append(alTag);
+      }
+      identCol.append(metaLine);
+      mainRow.append(identCol);
+
+      // 2. Quotas & Timing column (configured windows only, compact counts without cost overflow)
+      const metricsCol = el('div', 'sched-row-metrics');
+      const qBars = el('div', 'sched-row-quotas');
+      const dailyLimit = Number(quotas.daily?.max_runs) || 0;
+      const weeklyLimit = Number(quotas.weekly?.max_runs) || 0;
+      const monthlyLimit = Number(quotas.monthly?.max_runs) || 0;
+
+      if (dailyLimit > 0) {
+        qBars.append(buildQuotaBar('Today', usage.daily_runs || 0, dailyLimit, usage.daily_cost_usd, quotas.daily?.max_cost_usd, { compact: true }));
+      }
+      if (weeklyLimit > 0) {
+        qBars.append(buildQuotaBar('Week', usage.weekly_runs || 0, weeklyLimit, usage.weekly_cost_usd, quotas.weekly?.max_cost_usd, { compact: true }));
+      }
+      if (dailyLimit <= 0 && weeklyLimit <= 0) {
+        if (monthlyLimit > 0) {
+          qBars.append(buildQuotaBar('Month', usage.monthly_runs || 0, monthlyLimit, usage.monthly_cost_usd, quotas.monthly?.max_cost_usd, { compact: true }));
+        } else {
+          qBars.append(el('span', 'sched-muted mono sched-uncapped-note', `${usage.daily_runs || 0} today · uncapped`));
         }
-        const alStatus = presetAllowanceStatus(pName, allowanceByPreset, nowUnix);
-        const chip = el('a', `sched-preset-chip is-al-${alStatus.tier}`);
-        chip.href = `/surface/repos?preset=${encodeURIComponent(pName)}`;
-        chip.title = `${pName} — ${alStatus.detail}`;
-        chip.append(el('span', 'mono', pName));
-        chip.append(el('span', `sched-preset-tag is-al-${alStatus.tier}`, alStatus.label));
-        chainChips.append(chip);
-      });
-      chainRow.append(chainChips);
-      card.append(chainRow);
+      }
+      metricsCol.append(qBars);
 
-      // 4. Notice banner for blocked / paused / awaiting review / early end wait
+      const timingLine = el('div', 'sched-row-timing');
+      const nextRel = formatNextRunCompact(item.next_run_at_unix, nowUnix);
+      const nextCompact = info.paused
+        ? 'Paused'
+        : spec.trigger_kind === 'event'
+          ? `Event (${spec.event_source || 'trigger'})`
+          : (nextRel === 'Due now' || nextRel === 'Not scheduled')
+            ? nextRel
+            : `Next ${nextRel}`;
+      const nextSpan = el('span', 'mono sched-muted', nextCompact);
+      if (!info.paused && item.next_run_at_unix) {
+        nextSpan.title = formatNextRun(item.next_run_at_unix, nowUnix);
+      }
+      timingLine.append(nextSpan);
+
+      if (isSafeGitHubPRURL(item.last_pr_url)) {
+        const prLabel = item.last_pr_number ? `PR #${item.last_pr_number} ↗` : 'PR ↗';
+        const prLink = el('a', 'sched-pr-link mono', prLabel);
+        prLink.href = item.last_pr_url.trim();
+        prLink.target = '_blank';
+        prLink.rel = 'noopener noreferrer';
+        timingLine.append(prLink);
+      }
+      metricsCol.append(timingLine);
+      mainRow.append(metricsCol);
+
+      // 3. Compact inline actions
+      const actionsCol = el('div', 'sched-row-actions');
+      const toggleBtn = el('button', 'sched-btn sched-btn-sm', info.paused ? 'Resume' : 'Pause');
+      toggleBtn.type = 'button';
+      toggleBtn.disabled = isBusy;
+      toggleBtn.addEventListener('click', () => {
+        const act = info.paused ? 'resume' : 'pause';
+        void runCardAction(spec.id, { v: 1, action: act, id: spec.id }, info.paused ? 'Resuming' : 'Pausing');
+      });
+      actionsCol.append(toggleBtn);
+
+      const runBtn = el('button', 'sched-btn sched-btn-sm', 'Run');
+      runBtn.type = 'button';
+      runBtn.disabled = isBusy;
+      runBtn.addEventListener('click', () => {
+        void runCardAction(spec.id, { v: 1, action: 'run-now', id: spec.id }, 'Launching');
+      });
+      actionsCol.append(runBtn);
+
+      const editBtn = el('button', 'sched-btn sched-btn-sm', 'Edit');
+      editBtn.type = 'button';
+      editBtn.disabled = isBusy;
+      editBtn.addEventListener('click', () => openDrawer(item));
+      actionsCol.append(editBtn);
+
+      const detBtn = el('button', 'sched-btn sched-btn-sm sched-btn-ghost', isExpanded ? 'Less ▴' : 'Details ▾');
+      detBtn.type = 'button';
+      detBtn.setAttribute('data-toggle-details', spec.id || '');
+      detBtn.setAttribute('aria-expanded', String(isExpanded));
+      detBtn.addEventListener('click', () => {
+        if (state.expandedIds.has(spec.id)) {
+          state.expandedIds.delete(spec.id);
+          if (state.confirmRemoveId === spec.id) state.confirmRemoveId = '';
+        } else {
+          state.expandedIds.add(spec.id);
+        }
+        render();
+      });
+      actionsCol.append(detBtn);
+      mainRow.append(actionsCol);
+      card.append(mainRow);
+
+      // 4. Concise inline alert strip (only when attention is needed)
       const notices = [];
       if (info.breakerPaused && item.breaker?.pause_reason) {
         notices.push({ tone: 'err', text: `Circuit breaker: ${item.breaker.pause_reason}` });
@@ -1336,7 +1490,7 @@
         notices.push({ tone: 'err', text: `Blocked (${info.blockedKind}): ${info.blockedDetail}` });
       }
       if (item.awaiting_review_episode) {
-        notices.push({ tone: 'warn', text: `Awaiting review of episode ${item.awaiting_review_episode}`, ep: item.awaiting_review_episode });
+        notices.push({ tone: 'warn', text: `Awaiting review: ${item.awaiting_review_episode}`, ep: item.awaiting_review_episode });
       }
       if (item.early_end_wait && item.early_end_wait.reason) {
         notices.push({ tone: 'warn', text: `Finishing wait: ${item.early_end_wait.reason}` });
@@ -1353,119 +1507,93 @@
         card.append(noteEl);
       }
 
-      // 5. Multi-window Quota Progress Bars (Today, Week, Month)
-      const qBox = el('div', 'sched-quotas-box');
-      qBox.append(buildQuotaBar('Today', usage.daily_runs || 0, quotas.daily?.max_runs || 0, usage.daily_cost_usd, quotas.daily?.max_cost_usd));
-      qBox.append(buildQuotaBar('Week', usage.weekly_runs || 0, quotas.weekly?.max_runs || 0, usage.weekly_cost_usd, quotas.weekly?.max_cost_usd));
-      qBox.append(buildQuotaBar('Month', usage.monthly_runs || 0, quotas.monthly?.max_runs || 0, usage.monthly_cost_usd, quotas.monthly?.max_cost_usd));
-      card.append(qBox);
+      // 5. Progressive-disclosure Details panel (presets chain, 30d harm, delivery, Remove)
+      if (isExpanded) {
+        const details = el('div', 'sched-card-details');
+        details.setAttribute('data-schedule-details', spec.id || '');
 
-      // 6. Delivery & 30d Autonomy row
-      const autoRow = el('div', 'sched-autonomy-row');
-
-      const delivLine = el('div', 'sched-meta-line');
-      const delivParts = [];
-      if (item.last_delivery_status) delivParts.push(`Delivery: ${item.last_delivery_status.replace(/_/g, ' ')}`);
-      else if (item.last_outcome) delivParts.push(`Last run: ${item.last_outcome}`);
-      else delivParts.push('No runs recorded yet');
-      delivLine.append(el('span', '', delivParts.join(' · ')));
-
-      if (isSafeGitHubPRURL(item.last_pr_url)) {
-        const prLabel = item.last_pr_number ? `PR #${item.last_pr_number} ↗` : 'Open PR ↗';
-        const prLink = el('a', 'sched-pr-link mono', prLabel);
-        prLink.href = item.last_pr_url.trim();
-        prLink.target = '_blank';
-        prLink.rel = 'noopener noreferrer';
-        delivLine.append(prLink);
-      }
-      autoRow.append(delivLine);
-
-      const harmLine = el('div', 'sched-meta-line');
-      const h0 = Number(autonomy.h0) || 0;
-      const h1 = Number(autonomy.h1) || 0;
-      const h2 = Number(autonomy.h2) || 0;
-      const h3 = Number(autonomy.h3) || 0;
-      const streak = Number(autonomy.clean_streak_h0) || 0;
-      const winDays = Number(autonomy.window_days) || 30;
-      harmLine.append(el('span', 'mono sched-harm-counts', `${winDays}d Harm: H0:${h0} H1:${h1} H2:${h2} H3:${h3} · streak ${streak}`));
-      if (autonomy.hint === 'promote_ready') {
-        harmLine.append(el('span', 'sched-pill is-ok', 'promote_ready'));
-      } else if (autonomy.hint === 'demote_watch') {
-        harmLine.append(el('span', 'sched-pill is-err', 'demote_watch'));
-      } else if (autonomy.hint) {
-        harmLine.append(el('span', 'sched-pill', autonomy.hint));
-      }
-      autoRow.append(harmLine);
-
-      const nextLine = el('div', 'sched-meta-line sched-muted');
-      const nextText = info.paused
-        ? 'Next run: Paused'
-        : spec.trigger_kind === 'event'
-          ? `Next run: Event-driven (${spec.event_source || 'event'})`
-          : `Next run: ${formatNextRun(item.next_run_at_unix, nowUnix)}`;
-      nextLine.append(el('span', 'mono', nextText));
-      autoRow.append(nextLine);
-
-      card.append(autoRow);
-
-      // 7. Action buttons
-      const actions = el('div', 'sched-card-actions');
-      const leftBtns = el('div', 'sched-btn-group');
-
-      const toggleBtn = el('button', 'sched-btn', info.paused ? 'Resume' : 'Pause');
-      toggleBtn.type = 'button';
-      toggleBtn.disabled = isBusy;
-      toggleBtn.addEventListener('click', () => {
-        const act = info.paused ? 'resume' : 'pause';
-        void runCardAction(spec.id, { v: 1, action: act, id: spec.id }, info.paused ? 'Resuming' : 'Pausing');
-      });
-      leftBtns.append(toggleBtn);
-
-      const runBtn = el('button', 'sched-btn', 'Run now');
-      runBtn.type = 'button';
-      runBtn.disabled = isBusy;
-      runBtn.addEventListener('click', () => {
-        void runCardAction(spec.id, { v: 1, action: 'run-now', id: spec.id }, 'Launching');
-      });
-      leftBtns.append(runBtn);
-
-      const editBtn = el('button', 'sched-btn', 'Edit');
-      editBtn.type = 'button';
-      editBtn.disabled = isBusy;
-      editBtn.addEventListener('click', () => openDrawer(item));
-      leftBtns.append(editBtn);
-
-      actions.append(leftBtns);
-
-      // Inline two-step Remove confirm
-      const rightBtns = el('div', 'sched-btn-group');
-      if (state.confirmRemoveId === spec.id) {
-        const confirmBtn = el('button', 'sched-btn is-danger', 'Confirm remove');
-        confirmBtn.type = 'button';
-        confirmBtn.disabled = isBusy;
-        confirmBtn.addEventListener('click', () => {
-          void runCardAction(spec.id, { v: 1, action: 'remove', id: spec.id }, 'Removing');
+        // Preset fallback chain with live allowance status
+        const chainRow = el('div', 'sched-chain-row');
+        chainRow.append(el('span', 'sched-chain-label', 'Presets'));
+        const chain = [spec.preset, ...(Array.isArray(spec.fallback_presets) ? spec.fallback_presets : [])].filter(Boolean);
+        const chainChips = el('div', 'sched-chain-chips');
+        chain.forEach((pName, idx) => {
+          if (idx > 0) {
+            const arrow = el('span', 'sched-chain-arrow', '→');
+            arrow.setAttribute('aria-hidden', 'true');
+            chainChips.append(arrow);
+          }
+          const alStatus = presetAllowanceStatus(pName, allowanceByPreset, nowUnix);
+          const chip = el('a', `sched-preset-chip is-al-${alStatus.tier}`);
+          chip.href = `/surface/repos?preset=${encodeURIComponent(pName)}`;
+          chip.title = `${pName} — ${alStatus.detail}`;
+          chip.append(el('span', 'mono', pName));
+          chip.append(el('span', `sched-preset-tag is-al-${alStatus.tier}`, alStatus.label));
+          chainChips.append(chip);
         });
-        const cancelBtn = el('button', 'sched-btn', 'Cancel');
-        cancelBtn.type = 'button';
-        cancelBtn.disabled = isBusy;
-        cancelBtn.addEventListener('click', () => {
-          state.confirmRemoveId = '';
-          render();
-        });
-        rightBtns.append(confirmBtn, cancelBtn);
-      } else {
-        const rmBtn = el('button', 'sched-btn is-subtle-danger', 'Remove');
-        rmBtn.type = 'button';
-        rmBtn.disabled = isBusy;
-        rmBtn.addEventListener('click', () => {
-          state.confirmRemoveId = spec.id;
-          render();
-        });
-        rightBtns.append(rmBtn);
+        chainRow.append(chainChips);
+        details.append(chainRow);
+
+        // Secondary telemetry + Remove
+        const detFoot = el('div', 'sched-details-foot');
+        const detMeta = el('div', 'sched-details-meta');
+
+        const h0 = Number(autonomy.h0) || 0;
+        const h1 = Number(autonomy.h1) || 0;
+        const h2 = Number(autonomy.h2) || 0;
+        const h3 = Number(autonomy.h3) || 0;
+        const streak = Number(autonomy.clean_streak_h0) || 0;
+        const winDays = Number(autonomy.window_days) || 30;
+        const extraBits = [`id: ${spec.id || ''}`, delivery.autonomyLabel];
+        if (spec.branch_mode === 'continue') extraBits.push(delivery.branchLabel);
+        if (spec.min_free_memory_mb > 0) extraBits.push(`≥${spec.min_free_memory_mb}MB free`);
+        if (monthlyLimit > 0) extraBits.push(`month ${usage.monthly_runs || 0}/${monthlyLimit}`);
+        if (item.last_delivery_status) extraBits.push(`last: ${item.last_delivery_status.replace(/_/g, ' ')}`);
+        detMeta.append(el('span', 'mono sched-harm-counts', extraBits.join(' · ')));
+
+        const harmLine = el('div', 'sched-details-harm');
+        harmLine.append(el('span', 'mono sched-harm-counts', `${winDays}d Harm: H0:${h0} H1:${h1} H2:${h2} H3:${h3} · streak ${streak}`));
+        if (autonomy.hint === 'promote_ready') {
+          harmLine.append(el('span', 'sched-pill is-ok', 'promote_ready'));
+        } else if (autonomy.hint === 'demote_watch') {
+          harmLine.append(el('span', 'sched-pill is-err', 'demote_watch'));
+        } else if (autonomy.hint) {
+          harmLine.append(el('span', 'sched-pill', autonomy.hint));
+        }
+        detMeta.append(harmLine);
+        detFoot.append(detMeta);
+
+        // Two-step inline Remove confirm
+        const rightBtns = el('div', 'sched-btn-group');
+        if (state.confirmRemoveId === spec.id) {
+          const confirmBtn = el('button', 'sched-btn sched-btn-sm is-danger', 'Confirm remove');
+          confirmBtn.type = 'button';
+          confirmBtn.disabled = isBusy;
+          confirmBtn.addEventListener('click', () => {
+            void runCardAction(spec.id, { v: 1, action: 'remove', id: spec.id }, 'Removing');
+          });
+          const cancelBtn = el('button', 'sched-btn sched-btn-sm', 'Cancel');
+          cancelBtn.type = 'button';
+          cancelBtn.disabled = isBusy;
+          cancelBtn.addEventListener('click', () => {
+            state.confirmRemoveId = '';
+            render();
+          });
+          rightBtns.append(confirmBtn, cancelBtn);
+        } else {
+          const rmBtn = el('button', 'sched-btn sched-btn-sm is-subtle-danger', 'Remove');
+          rmBtn.type = 'button';
+          rmBtn.disabled = isBusy;
+          rmBtn.addEventListener('click', () => {
+            state.confirmRemoveId = spec.id;
+            render();
+          });
+          rightBtns.append(rmBtn);
+        }
+        detFoot.append(rightBtns);
+        details.append(detFoot);
+        card.append(details);
       }
-      actions.append(rightBtns);
-      card.append(actions);
 
       return card;
     }
@@ -1597,36 +1725,7 @@
       });
       form.append(field('Primary Preset', presetSelect, 'Used first when standing allowance is available.', 'sched-form-preset'));
 
-      // Row 3: Fallback presets + clickable chips
-      const fbInput = el('input', 'sched-input mono');
-      fbInput.id = 'sched-form-fallbacks';
-      fbInput.type = 'text';
-      fbInput.value = vals.fallback_presets;
-      fbInput.placeholder = 'fallback-1, fallback-2 (optional, max 4)';
-      fbInput.addEventListener('input', () => { vals.fallback_presets = fbInput.value; });
-      const fbField = field('Fallback Presets', fbInput, 'Comma-separated backup presets tried in order if primary allowance is capped or unavailable.', 'sched-form-fallbacks');
-      const availFallbacks = state.presets.filter(p => p && p.name && p.name !== vals.preset);
-      if (availFallbacks.length > 0) {
-        const selectedFbs = new Set(parseFallbackPresets(vals.fallback_presets, vals.preset));
-        const chipBar = el('div', 'sched-fb-chips');
-        for (const p of availFallbacks) {
-          const active = selectedFbs.has(p.name);
-          const chip = el('button', active ? 'sched-fb-chip is-selected mono' : 'sched-fb-chip mono', (active ? '✓ ' : '+ ') + p.name);
-          chip.type = 'button';
-          chip.setAttribute('aria-pressed', String(active));
-          chip.addEventListener('click', () => {
-            const cur = parseFallbackPresets(vals.fallback_presets, vals.preset);
-            const next = active ? cur.filter(x => x !== p.name) : [...cur, p.name].slice(0, 4);
-            vals.fallback_presets = next.join(', ');
-            render();
-          });
-          chipBar.append(chip);
-        }
-        fbField.append(chipBar);
-      }
-      form.append(fbField);
-
-      // Row 4: Trigger kind + interval / cron
+      // Row 3: Trigger kind + interval / cron
       const trigWrap = el('div', 'sched-field');
       trigWrap.append(el('span', 'sched-field-label', 'Trigger'));
       const trigTabs = el('div', 'sched-seg-group');
@@ -1696,7 +1795,7 @@
       }
       form.append(trigWrap);
 
-      // Row 5: Quotas (Daily / Weekly / Monthly)
+      // Row 4: Primary Quotas (Daily / Weekly) + Delivery Mode
       const qRow = el('div', 'sched-form-row is-3col');
       const numField = (id, labelText, key) => {
         const inp = el('input', 'sched-input mono');
@@ -1708,15 +1807,6 @@
         inp.addEventListener('input', () => { vals[key] = Number(inp.value) || 0; });
         return field(labelText, inp, '0 = unlimited', id);
       };
-      qRow.append(
-        numField('sched-form-q-daily', 'Daily Max Runs', 'daily_max_runs'),
-        numField('sched-form-q-weekly', 'Weekly Max Runs', 'weekly_max_runs'),
-        numField('sched-form-q-monthly', 'Monthly Max Runs', 'monthly_max_runs')
-      );
-      form.append(qRow);
-
-      // Row 6: Delivery & Branch mode
-      const delRow = el('div', 'sched-form-row');
       const delSel = el('select', 'sched-select');
       delSel.id = 'sched-form-delivery';
       for (const m of DELIVERY_MODES) {
@@ -1726,7 +1816,68 @@
         delSel.append(opt);
       }
       delSel.addEventListener('change', () => { vals.delivery_mode = delSel.value; });
-      delRow.append(field('Delivery Mode', delSel, '', 'sched-form-delivery'));
+      qRow.append(
+        numField('sched-form-q-daily', 'Daily Max Runs', 'daily_max_runs'),
+        numField('sched-form-q-weekly', 'Weekly Max Runs', 'weekly_max_runs'),
+        field('Delivery Mode', delSel, '', 'sched-form-delivery')
+      );
+      form.append(qRow);
+
+      // Row 5: Task prompt
+      const taskArea = el('textarea', 'sched-textarea');
+      taskArea.id = 'sched-form-task';
+      taskArea.rows = 6;
+      taskArea.required = true;
+      taskArea.value = vals.task;
+      taskArea.placeholder = 'Describe the recurring task and acceptance checks…';
+      taskArea.addEventListener('input', () => { vals.task = taskArea.value; });
+      form.append(field('Task Prompt', taskArea, '', 'sched-form-task'));
+
+      // Advanced options disclosure (Fallback presets, Monthly cap, Branch mode, Memory gate, Toggles)
+      const adv = el('details', 'sched-advanced');
+      const hasAdvValues = Boolean(
+        vals.fallback_presets ||
+        Number(vals.monthly_max_runs) > 0 ||
+        vals.branch_mode === 'continue' ||
+        Number(vals.min_free_memory_mb) > 0 ||
+        vals.pause_until_finished ||
+        !vals.allow_autonomous
+      );
+      if (hasAdvValues) adv.open = true;
+      adv.append(el('summary', 'sched-advanced-summary', 'Advanced options'));
+      const advBody = el('div', 'sched-advanced-body');
+
+      // Fallback presets + clickable chips
+      const fbInput = el('input', 'sched-input mono');
+      fbInput.id = 'sched-form-fallbacks';
+      fbInput.type = 'text';
+      fbInput.value = vals.fallback_presets;
+      fbInput.placeholder = 'fallback-1, fallback-2 (optional, max 4)';
+      fbInput.addEventListener('input', () => { vals.fallback_presets = fbInput.value; });
+      const fbField = field('Fallback Presets', fbInput, 'Backup presets tried in order if primary allowance or provider quota is unavailable.', 'sched-form-fallbacks');
+      const availFallbacks = state.presets.filter(p => p && p.name && p.name !== vals.preset);
+      if (availFallbacks.length > 0) {
+        const selectedFbs = new Set(parseFallbackPresets(vals.fallback_presets, vals.preset));
+        const chipBar = el('div', 'sched-fb-chips');
+        for (const p of availFallbacks) {
+          const active = selectedFbs.has(p.name);
+          const chip = el('button', active ? 'sched-fb-chip is-selected mono' : 'sched-fb-chip mono', (active ? '✓ ' : '+ ') + p.name);
+          chip.type = 'button';
+          chip.setAttribute('aria-pressed', String(active));
+          chip.addEventListener('click', () => {
+            const cur = parseFallbackPresets(vals.fallback_presets, vals.preset);
+            const next = active ? cur.filter(x => x !== p.name) : [...cur, p.name].slice(0, 4);
+            vals.fallback_presets = next.join(', ');
+            render();
+          });
+          chipBar.append(chip);
+        }
+        fbField.append(chipBar);
+      }
+      advBody.append(fbField);
+
+      const advRow1 = el('div', 'sched-form-row');
+      advRow1.append(numField('sched-form-q-monthly', 'Monthly Max Runs', 'monthly_max_runs'));
 
       const brSel = el('select', 'sched-select');
       brSel.id = 'sched-form-branch';
@@ -1737,13 +1888,11 @@
         brSel.append(opt);
       }
       brSel.addEventListener('change', () => { vals.branch_mode = brSel.value; });
-      delRow.append(field('Branch Mode', brSel, '', 'sched-form-branch'));
-      form.append(delRow);
+      advRow1.append(field('Branch Mode', brSel, '', 'sched-form-branch'));
+      advBody.append(advRow1);
 
-      // Row 7: Toggles & min free memory
       const optRow = el('div', 'sched-form-row');
       const toggles = el('div', 'sched-toggles');
-
       const mkCheck = (id, labelText, key) => {
         const lab = el('label', 'sched-check-label');
         const cb = el('input');
@@ -1769,17 +1918,10 @@
       memInput.value = String(vals.min_free_memory_mb || 0);
       memInput.addEventListener('input', () => { vals.min_free_memory_mb = Number(memInput.value) || 0; });
       optRow.append(field('Min Free Memory (MB)', memInput, '0 = no memory gate', 'sched-form-mem'));
-      form.append(optRow);
+      advBody.append(optRow);
 
-      // Row 8: Task prompt
-      const taskArea = el('textarea', 'sched-textarea');
-      taskArea.id = 'sched-form-task';
-      taskArea.rows = 6;
-      taskArea.required = true;
-      taskArea.value = vals.task;
-      taskArea.placeholder = 'Describe the recurring task and acceptance checks…';
-      taskArea.addEventListener('input', () => { vals.task = taskArea.value; });
-      form.append(field('Task Prompt', taskArea, '', 'sched-form-task'));
+      adv.append(advBody);
+      form.append(adv);
 
       if (isEdit && hasPreservedAdvancedFields(d.existingSpec)) {
         form.append(el('div', 'sched-preserve-note', 'Existing delivery guardrails, circuit breaker, and advanced schedule settings will be preserved.'));
@@ -1818,10 +1960,9 @@
       // Top Header
       const header = el('header', 'sched-header');
       const heading = el('div', 'sched-heading');
-      const h1 = el('h1', '', 'Schedules & Quotas');
+      const h1 = el('h1', '', 'Schedules');
       h1.tabIndex = -1;
       heading.append(h1);
-      heading.append(el('p', 'sched-sub', 'Fleet standing schedules, multi-window run quotas, and standing-allowance capacity'));
       header.append(heading);
 
       const headerActions = el('div', 'sched-header-actions');
@@ -1927,11 +2068,11 @@
         empty.append(emptyBtns);
         wrap.append(empty);
       } else {
-        const grid = el('div', 'sched-grid');
+        const list = el('div', 'sched-list');
         for (const item of visible) {
-          grid.append(buildScheduleCard(item, allowanceByPreset, nowUnix));
+          list.append(buildScheduleCard(item, allowanceByPreset, nowUnix));
         }
-        wrap.append(grid);
+        wrap.append(list);
       }
 
       const nodes = [wrap];
@@ -1971,6 +2112,8 @@
     quotaTier,
     quotaPercent,
     providerQuotaStatusMeta,
+    summarizeProviderReason,
+    isOptionalUnconfiguredProvider,
     formatProviderResetCountdown,
     formatProviderWindowLabel,
     formatInterval,
@@ -1981,6 +2124,7 @@
     formatUTCShort,
     formatUTCDate,
     formatNextRun,
+    formatNextRunCompact,
     isSafeGitHubPRURL,
     allowanceDrawsToday,
     presetAllowanceStatus,

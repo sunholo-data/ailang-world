@@ -118,6 +118,17 @@ assert.deepEqual(sv.providerQuotaStatusMeta({ state: 'unknown', enforced: true }
 assert.deepEqual(sv.providerQuotaStatusMeta({ state: 'unknown', enforced: false }), { label: 'UNKNOWN / AUTH', tone: 'warn', blocking: false });
 assert.equal(sv.formatProviderResetCountdown('1970-01-01T00:00:00Z', Math.floor(monEvening / 1000)), '');
 assert.equal(sv.formatProviderResetCountdown('2026-12-28T21:15:00Z', Math.floor(monEvening / 1000)), 'resets in 1h');
+assert.equal(
+  sv.summarizeProviderReason({ reason: 'Anthropic usage endpoint returned HTTP 401 — the keychain access token EXPIRED 2026-12-23' }),
+  'OAuth token expired — re-auth required'
+);
+assert.equal(
+  sv.summarizeProviderReason({ reason: 'OPENROUTER_API_KEY missing; cannot read OpenRouter quota' }),
+  'API key not configured'
+);
+assert.equal(sv.isOptionalUnconfiguredProvider({ state: 'unknown', enforced: false }), true);
+assert.equal(sv.isOptionalUnconfiguredProvider({ state: 'unknown', enforced: true }), false);
+assert.equal(sv.isOptionalUnconfiguredProvider({ state: 'ok', enforced: false }), false);
 
 // 5. buildUpsertSpec preserves advanced fields on edit and handles trigger switching
 const existingSpec = {
@@ -437,17 +448,17 @@ const settle = () => new Promise(r => setImmediate(r));
     assert.equal(f.opts.cache, 'no-store', f.url + ' must set cache: no-store');
   }
 
-  // AI Provider Quotas panel renders all 5 providers with status pills, bars, USD, and request count
+  // AI Provider Quotas strip renders all 5 active/configured providers with concise reason & pace marker
   const provPanel = stage.querySelector('#sched-providers-panel');
   assert.ok(provPanel, 'AI Provider Quotas panel rendered');
   const provCards = provPanel.querySelectorAll('.sched-provider-card');
-  assert.equal(provCards.length, 5, 'all 5 providers rendered');
+  assert.equal(provCards.length, 5, 'all 5 active/configured providers rendered');
   assert.ok(provPanel.textContent.includes('Google / Agy'));
   assert.ok(provPanel.textContent.includes('OVER PACE'));
   assert.ok(provPanel.textContent.includes('Codex'));
   assert.ok(provPanel.textContent.includes('Anthropic'));
-  assert.ok(provPanel.textContent.includes('UNKNOWN / AUTH'));
-  assert.ok(provPanel.textContent.includes('Anthropic usage endpoint returned HTTP 401'));
+  assert.ok(provPanel.textContent.includes('AUTH'));
+  assert.ok(provPanel.textContent.includes('Auth failed — check credentials'));
   assert.ok(provPanel.textContent.includes('OpenRouter'));
   assert.ok(provPanel.textContent.includes('$98.31 / $150.00'));
   assert.ok(provPanel.textContent.includes('Ollama'));
@@ -490,26 +501,81 @@ const settle = () => new Promise(r => setImmediate(r));
   assert.ok(unavailPanel && unavailPanel.getAttribute('data-provider-quotas-unavailable') === '1', 'unavailable panel marked gracefully');
   assert.ok(unavailPanel.textContent.includes('ailang-ops not installed'));
 
+  // Optional unconfigured providers collapse into "+N unconfigured" until toggled
+  const optWin = {
+    setInterval: () => 1,
+    clearInterval: () => {},
+    fetch: async (url) => {
+      if (url === '/surface/schedules.json') return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-schedules/v1', now: nowUnix, schedules: [] }) };
+      if (url === '/surface/allowances.json') return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-allowances/v1', now: nowUnix, allowances: [] }) };
+      if (url === '/surface/presets.json') return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-presets/v1', presets: [] }) };
+      if (url === '/surface/provider-quotas.json') {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            schema: 'world/provider-quotas/v1',
+            available: true,
+            now: nowUnix,
+            fetched_at: nowUnix,
+            providers: [
+              { id: 'google', label: 'Google / Agy', state: 'ok', allowed: true, windows: [{ label: '7d', used_percent: 2, allowance_percent: 15 }] },
+              { id: 'openrouter', label: 'OpenRouter', state: 'unknown', allowed: true, enforced: false, reason: 'OPENROUTER_API_KEY missing' },
+              { id: 'ollama', label: 'Ollama', state: 'unknown', allowed: true, enforced: false, reason: 'OLLAMA_API_KEY missing' },
+            ],
+          }),
+        };
+      }
+      return { ok: false, status: 404, text: async () => '{}' };
+    },
+  };
+  const optStage = new FakeNode('section');
+  const optView = sv.createSchedulesView({ createElement: tag => new FakeNode(tag), getElementById: () => null }, optWin);
+  optView.open(optStage);
+  await settle();
+  await settle();
+  assert.equal(optStage.querySelectorAll('.sched-provider-card').length, 1, 'optional unconfigured providers hidden by default');
+  const optToggle = optStage.querySelector('[data-toggle-optional-providers="1"]');
+  assert.ok(optToggle && optToggle.textContent.includes('+2 unconfigured'), 'optional toggle shows hidden count');
+  await optToggle.fire('click');
+  assert.equal(optStage.querySelectorAll('.sched-provider-card').length, 3, 'all providers visible after toggle');
+  assert.ok(optStage.textContent.includes('API key not configured'));
+
   // Badge updated with attention count
   assert.equal(badge.hidden, false);
   assert.equal(badge.textContent, '1');
 
-  // Rendered KPI cards, allowances panel (auto-shown because world-audit is stale), and 2 schedule cards
-  assert.equal(stage.querySelectorAll('.sched-kpi-card').length, 4);
+  // Rendered unified summary strip (4 cells), allowances panel collapsed by default until toggled
+  assert.equal(stage.querySelectorAll('.sched-summary-cell').length, 4);
+  const alPanelBefore = stage.querySelector('#sched-allowances-panel');
+  assert.ok(alPanelBefore && alPanelBefore.hidden === true, 'allowances panel stays collapsed by default');
+  const alToggleBtn = stage.querySelector('[data-toggle-allowances="1"]');
+  assert.ok(alToggleBtn && alToggleBtn.textContent.includes('1 need attention'), 'attention badge shown on allowances toggle');
+  await alToggleBtn.fire('click');
   const alPanel = stage.querySelector('#sched-allowances-panel');
-  assert.ok(alPanel && alPanel.hidden === false, 'allowances panel auto-opens when stale allowances exist');
+  assert.ok(alPanel && alPanel.hidden === false, 'allowances panel opens on demand');
   assert.ok(alPanel.textContent.includes('STALE'));
   assert.ok(alPanel.querySelector('.sched-renew-link').href.includes('/surface/repos?preset=world-audit'));
 
   const cards = stage.querySelectorAll('.sched-card');
   assert.equal(cards.length, 2);
   assert.ok(cards[0].textContent.includes('World UI Polish'));
-  assert.ok(cards[0].textContent.includes('promote_ready'));
   assert.ok(cards[0].textContent.includes('PR #1205'));
+  assert.equal(cards[0].querySelector('[data-schedule-details]'), null, 'details collapsed by default');
 
-  // Two-step remove does NOT post on first click
-  const removeBtn = cards[1].querySelectorAll('button').find(b => b.textContent === 'Remove');
-  assert.ok(removeBtn, 'Remove button present');
+  // Expanding details shows 30d Harm / promote_ready and preset fallback chain
+  const detBtn0 = cards[0].querySelector('[data-toggle-details="world-ui-polish"]');
+  assert.ok(detBtn0, 'Details toggle present');
+  await detBtn0.fire('click');
+  const expandedCard0 = stage.querySelectorAll('.sched-card')[0];
+  assert.ok(expandedCard0.textContent.includes('promote_ready'), 'expanded details show promote_ready');
+  assert.ok(expandedCard0.textContent.includes('world-ui-codex'), 'expanded details show fallback preset');
+
+  // Two-step remove lives inside Details and does NOT post on first click
+  const detBtn1 = stage.querySelectorAll('.sched-card')[1].querySelector('[data-toggle-details="nightly-audit"]');
+  await detBtn1.fire('click');
+  const removeBtn = stage.querySelectorAll('.sched-card')[1].querySelectorAll('button').find(b => b.textContent === 'Remove');
+  assert.ok(removeBtn, 'Remove button present in expanded details');
   const postCountBefore = fetches.filter(f => f.opts.method === 'POST').length;
   await removeBtn.fire('click');
   assert.equal(fetches.filter(f => f.opts.method === 'POST').length, postCountBefore, 'first Remove click only asks confirmation');
