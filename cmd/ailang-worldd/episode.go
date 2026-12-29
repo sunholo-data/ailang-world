@@ -78,6 +78,8 @@ usage: ailang-worldd episode start <episode> --repo <dir> [--branch <name>] [--p
            (publish a deterministic A2UI Review Brief: see 'ailang-worldd episode present --help')
        ailang-worldd episode export-patch <episode> [--out <file>] [--base <rev>] [--workspace-root <dir>] [--include-untracked] [--json]
            (read-only unattended patch export: see 'ailang-worldd episode export-patch --help')
+       ailang-worldd episode run-remote --request <gs://...|file> [--work-dir <dir>] [--hmac-key-env WORLD_CLOUD_HMAC_KEY] [--out-dir <dir>]
+           (in-container Cloud Run executor: see 'ailang-worldd episode run-remote --help')
 
 ATTENDED, like session new: start one World episode on a repo and print the
 launch line for its agent. In order:
@@ -205,6 +207,8 @@ func runEpisode(addr string, args []string, stdout, stderr io.Writer) int {
 		return runEpisodePresent(addr, args[1:], stdout, stderr)
 	case "export-patch":
 		return runEpisodeExportPatch(args[1:], stdout, stderr)
+	case "run-remote":
+		return runEpisodeRunRemote(args[1:], stdout, stderr)
 	case "gc":
 		return runEpisodeGC(args[1:], stdout, stderr)
 	case "--help", "-help", "-h", "help":

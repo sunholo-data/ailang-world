@@ -54,6 +54,7 @@ func TestRunnerSpecValidation(t *testing.T) {
 			GCSBucket:     "bucket.with_valid-chars1",
 			TimeoutS:      MaxTimeoutS,
 			MaxConcurrent: MaxMaxConcurrent,
+			ContainerArgs: []string{"episode", "run-remote", "--work-dir", "/tmp/work"},
 		}},
 	}
 	for _, tc := range validCases {
@@ -95,6 +96,10 @@ func TestRunnerSpecValidation(t *testing.T) {
 		{"over_max_timeout", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", TimeoutS: MaxTimeoutS + 1}},
 		{"negative_concurrent", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", MaxConcurrent: -1}},
 		{"over_max_concurrent", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", MaxConcurrent: MaxMaxConcurrent + 1}},
+		{"local_with_container_args", RunnerSpec{Kind: RunnerKindLocal, ContainerArgs: []string{"--flag"}}},
+		{"too_many_container_args", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", ContainerArgs: make([]string, MaxContainerArgs+1)}},
+		{"newline_in_container_args", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", ContainerArgs: []string{"ok", "bad\narg"}}},
+		{"nul_in_container_args", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", ContainerArgs: []string{"bad\x00arg"}}},
 	}
 	for _, tc := range invalidCases {
 		t.Run("invalid/"+tc.name, func(t *testing.T) {
@@ -504,5 +509,126 @@ func TestGCPClientErrorHandling(t *testing.T) {
 	}
 	if _, err := noTokClient.Dispatch(ctx, spec, req); err == nil || !strings.Contains(err.Error(), "no credentials") {
 		t.Fatalf("expected token error, got %v", err)
+	}
+}
+
+func TestGCPClientFetchUploadObjectAndContainerArgs(t *testing.T) {
+	spec := testCloudRunnerSpec()
+	spec.ContainerArgs = []string{"episode", "run-remote"}
+	epID := "sched-20261229t111111z-cafebabe"
+	execName := "projects/sunholo-world-dev/locations/europe-west1/jobs/ailang-agent-executor-codex-go/executions/exec-args"
+
+	var (
+		gotRunPayload runJobRequest
+		storedObjects = map[string][]byte{}
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-tok" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/upload/storage/v1/b/sunholo-world-episodes/o":
+			name := r.URL.Query().Get("name")
+			raw, _ := io.ReadAll(r.Body)
+			storedObjects[name] = raw
+			_, _ = w.Write([]byte(`{"name":"` + name + `"}`))
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/storage/v1/b/sunholo-world-episodes/o/"):
+			name := strings.TrimPrefix(r.URL.Path, "/storage/v1/b/sunholo-world-episodes/o/")
+			data, ok := storedObjects[name]
+			if !ok {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(data)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, ":run"):
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &gotRunPayload)
+			_, _ = w.Write([]byte(`{"name":"op-args","metadata":{"name":"` + execName + `"}}`))
+		default:
+			http.Error(w, "not found", http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := &GCPClient{
+		HTTPClient:  srv.Client(),
+		TokenSource: TokenFunc(func(context.Context) (string, error) { return "test-tok", nil }),
+		APIBase:     srv.URL,
+		GCSBase:     srv.URL,
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Dispatch forwards ContainerArgs alongside WORLD_EPISODE_URI and WORLD_EPISODE_ID.
+	req := EpisodeRequest{Schema: RequestSchema, EpisodeID: epID, Agent: "codex", TaskMD: "run"}
+	if _, err := client.Dispatch(ctx, spec, req); err != nil {
+		t.Fatalf("Dispatch with ContainerArgs: %v", err)
+	}
+	co := gotRunPayload.Overrides.ContainerOverrides[0]
+	if strings.Join(co.Args, " ") != "episode run-remote" {
+		t.Fatalf("containerOverrides[0].args = %v, want [episode run-remote]", co.Args)
+	}
+	if len(co.Env) != 2 {
+		t.Fatalf("containerOverrides[0].env len = %d, want 2", len(co.Env))
+	}
+
+	// UploadObject and FetchObject round-trip.
+	payload := []byte("fake git bundle payload")
+	uri, err := client.UploadObject(ctx, spec, "episodes/"+epID+"/diff.bundle", "application/octet-stream", payload)
+	if err != nil {
+		t.Fatalf("UploadObject: %v", err)
+	}
+	if uri != "gs://sunholo-world-episodes/episodes/"+epID+"/diff.bundle" {
+		t.Fatalf("UploadObject URI = %q", uri)
+	}
+	got, err := client.FetchObject(ctx, spec, uri, 1024)
+	if err != nil {
+		t.Fatalf("FetchObject: %v", err)
+	}
+	if string(got) != string(payload) {
+		t.Fatalf("FetchObject = %q, want %q", string(got), string(payload))
+	}
+
+	// FetchObject enforces maxBytes cap and same-bucket confinement.
+	if _, err := client.FetchObject(ctx, spec, uri, 4); !errors.Is(err, ErrObjectTooLarge) {
+		t.Fatalf("expected ErrObjectTooLarge, got %v", err)
+	}
+	if _, err := client.FetchObject(ctx, spec, "gs://evil-bucket/episodes/"+epID+"/diff.bundle", 1024); err == nil {
+		t.Fatal("FetchObject allowed cross-bucket URI")
+	}
+	if _, err := client.FetchObject(ctx, spec, "gs://sunholo-world-episodes/episodes/"+epID+"/missing.bundle", 1024); !errors.Is(err, ErrObjectNotFound) {
+		t.Fatalf("expected ErrObjectNotFound, got %v", err)
+	}
+
+	// Standalone UploadGCSBytes / FetchGCSBytes round-trip.
+	standaloneURI, err := UploadGCSBytes(ctx, srv.Client(), "test-tok", srv.URL, spec.GCSBucket, "world-episodes/"+epID+"/diff.bundle", "application/octet-stream", []byte("standalone"))
+	if err != nil {
+		t.Fatalf("UploadGCSBytes: %v", err)
+	}
+	gotStandalone, err := FetchGCSBytes(ctx, srv.Client(), "test-tok", srv.URL, standaloneURI, 1024)
+	if err != nil || string(gotStandalone) != "standalone" {
+		t.Fatalf("FetchGCSBytes = (%q, %v)", string(gotStandalone), err)
+	}
+}
+
+func TestDefaultTokenSourceMetadataServer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Metadata-Flavor") != "Google" {
+			http.Error(w, "missing metadata flavor", http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte(`{"access_token":"meta-token-xyz","expires_in":3600,"token_type":"Bearer"}`))
+	}))
+	defer srv.Close()
+
+	t.Setenv(gcpAccessTokenEnvName, "")
+	t.Setenv(gcpMetadataURLEnvName, srv.URL)
+	ts := NewDefaultTokenSource()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	tok, err := ts.Token(ctx)
+	if err != nil || tok != "meta-token-xyz" {
+		t.Fatalf("metadata Token() = (%q, %v), want (%q, nil)", tok, err, "meta-token-xyz")
 	}
 }

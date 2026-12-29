@@ -1,0 +1,371 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sunholo-data/ailang-world/host/cloudrunner"
+	"github.com/sunholo-data/ailang-world/host/worktree"
+)
+
+func initLocalOriginRepoForRemoteTest(t *testing.T) (originDir, baseSHA string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	root := t.TempDir()
+	originDir = filepath.Join(root, "origin.git")
+	seedDir := filepath.Join(root, "seed")
+	if _, err := worktree.Output(ctx, "git", []string{"init", "--bare", "-b", "dev", originDir}); err != nil {
+		t.Fatalf("git init --bare: %v", err)
+	}
+	if _, err := worktree.Output(ctx, "git", []string{"clone", originDir, seedDir}); err != nil {
+		t.Fatalf("git clone seed: %v", err)
+	}
+	runGit := func(args ...string) string {
+		full := append([]string{"-C", seedDir, "-c", "user.name=Seed", "-c", "user.email=seed@invalid"}, args...)
+		out, err := worktree.Output(ctx, "git", full)
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(out)
+	}
+	runGit("checkout", "-B", "dev")
+	if err := os.WriteFile(filepath.Join(seedDir, "README.md"), []byte("# Demo\ninitial line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "initial")
+	runGit("push", "-u", "origin", "dev")
+	baseSHA = runGit("rev-parse", "HEAD")
+	return originDir, baseSHA
+}
+
+func TestEpisodeRunRemoteEndToEndOffline(t *testing.T) {
+	originDir, baseSHA := initLocalOriginRepoForRemoteTest(t)
+	hmacKey := []byte("0123456789abcdef0123456789abcdef")
+	t.Setenv(defaultCloudHMACKeyEnv, string(hmacKey))
+
+	epID := "sched-20261229t120500z-a1b2c3d4"
+	targetBranch := "world/" + epID
+	req := cloudrunner.EpisodeRequest{
+		Schema:       cloudrunner.RequestSchema,
+		EpisodeID:    epID,
+		ScheduleID:   "ailang-backlog",
+		PresetName:   "ailang-cloud",
+		PresetSHA256: strings.Repeat("a", 64),
+		RepoURL:      originDir,
+		BaseBranch:   "dev",
+		BaseSHA:      baseSHA,
+		TargetBranch: targetBranch,
+		Agent:        "codex",
+		Model:        "gpt-5.4",
+		TaskMD:       "Update README.md with a greeting.",
+		DeadlineUnix: time.Now().Add(10 * time.Minute).Unix(),
+		ResultURI:    "gs://sunholo-world-episodes/episodes/" + epID + "/result.json",
+	}
+	if _, err := cloudrunner.SignRequest(&req, hmacKey); err != nil {
+		t.Fatalf("SignRequest: %v", err)
+	}
+
+	reqFile := filepath.Join(t.TempDir(), "request.json")
+	rawReq, _ := json.MarshalIndent(req, "", "  ")
+	if err := os.WriteFile(reqFile, rawReq, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(t.TempDir(), "out")
+
+	var gotAgentReq RemoteAgentRequest
+	deps := defaultRemoteRunnerDeps()
+	deps.agentExec = RemoteAgentExecFunc(func(_ context.Context, r RemoteAgentRequest) (RemoteAgentOutcome, error) {
+		gotAgentReq = r
+		// Simulate an agent editing a file without committing (read-only git confinement).
+		if err := os.WriteFile(filepath.Join(r.WorkDir, "README.md"), []byte("# Demo\ninitial line\nadded by remote agent\n"), 0o644); err != nil {
+			return RemoteAgentOutcome{ExitCode: 1}, err
+		}
+		if err := os.WriteFile(filepath.Join(r.WorkDir, "newfile.txt"), []byte("hello world\n"), 0o644); err != nil {
+			return RemoteAgentOutcome{ExitCode: 1}, err
+		}
+		return RemoteAgentOutcome{ExitCode: 0, SummaryMD: "Updated README.md and added newfile.txt"}, nil
+	})
+
+	var stdout, stderr bytes.Buffer
+	code := runEpisodeRunRemoteWithDeps(
+		[]string{"--request", reqFile, "--out-dir", outDir},
+		&stdout, &stderr, deps,
+	)
+	if code != exitOK {
+		t.Fatalf("run-remote exit %d, want 0 (stdout=%q stderr=%q)", code, stdout.String(), stderr.String())
+	}
+	if gotAgentReq.Agent != "codex" || gotAgentReq.Model != "gpt-5.4" || gotAgentReq.TaskMD != req.TaskMD {
+		t.Fatalf("unexpected agent request: %+v", gotAgentReq)
+	}
+
+	// Verify signed result.json.
+	resBytes, err := os.ReadFile(filepath.Join(outDir, "result.json"))
+	if err != nil {
+		t.Fatalf("read result.json: %v", err)
+	}
+	var res cloudrunner.EpisodeResult
+	if err := json.Unmarshal(resBytes, &res); err != nil {
+		t.Fatalf("unmarshal result.json: %v", err)
+	}
+	if err := cloudrunner.VerifyResult(&res, hmacKey); err != nil {
+		t.Fatalf("VerifyResult failed: %v", err)
+	}
+	if res.Schema != cloudrunner.ResultSchema || res.EpisodeID != epID || res.Outcome != "ok" || res.ExitCode != 0 {
+		t.Fatalf("unexpected EpisodeResult header: %+v", res)
+	}
+	if res.BaseSHA != baseSHA || res.HeadSHA == "" || res.HeadSHA == baseSHA {
+		t.Fatalf("unexpected SHAs: base=%s head=%s", res.BaseSHA, res.HeadSHA)
+	}
+	if res.DiffLines != 2 || len(res.ChangedFiles) != 2 {
+		t.Fatalf("unexpected diff stats: files=%v lines=%d", res.ChangedFiles, res.DiffLines)
+	}
+
+	// Verify diff.bundle can be unbundled into a fresh clone of origin.
+	bundleBytes, err := os.ReadFile(filepath.Join(outDir, "diff.bundle"))
+	if err != nil {
+		t.Fatalf("read diff.bundle: %v", err)
+	}
+	verifyClone := filepath.Join(t.TempDir(), "verify-clone")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := worktree.Output(ctx, "git", []string{"clone", "--branch", "dev", originDir, verifyClone}); err != nil {
+		t.Fatalf("git clone verify: %v", err)
+	}
+	unbundled, err := cloudrunner.VerifyAndUnbundle(ctx, verifyClone, bundleBytes, res.BundleSHA256, baseSHA, targetBranch)
+	if err != nil {
+		t.Fatalf("VerifyAndUnbundle: %v", err)
+	}
+	if unbundled.HeadSHA != res.HeadSHA || unbundled.DiffLines != 2 {
+		t.Fatalf("unbundled mismatch: %+v vs %+v", unbundled, res)
+	}
+
+	// Confirm run-remote NEVER pushed anything to origin!
+	originRefs, err := worktree.Output(ctx, "git", []string{"--git-dir", originDir, "for-each-ref", "--format=%(refname)"})
+	if err != nil {
+		t.Fatalf("git for-each-ref origin: %v", err)
+	}
+	if strings.Contains(originRefs, targetBranch) {
+		t.Fatalf("run-remote unexpectedly pushed %s to origin! refs=%q", targetBranch, originRefs)
+	}
+}
+
+func TestEpisodeRunRemoteFailureUploadsSignedResultAndScrubsSecrets(t *testing.T) {
+	originDir, baseSHA := initLocalOriginRepoForRemoteTest(t)
+	hmacKey := []byte("super-secret-hmac-key-do-not-leak!!")
+	t.Setenv(defaultCloudHMACKeyEnv, string(hmacKey))
+
+	epID := "sched-20261229t121000z-deadbeef"
+	req := cloudrunner.EpisodeRequest{
+		Schema:       cloudrunner.RequestSchema,
+		EpisodeID:    epID,
+		ScheduleID:   "ailang-backlog",
+		PresetName:   "ailang-cloud",
+		PresetSHA256: strings.Repeat("b", 64),
+		RepoURL:      originDir,
+		BaseBranch:   "dev",
+		BaseSHA:      baseSHA,
+		TargetBranch: "world/" + epID,
+		Agent:        "claude",
+		TaskMD:       "Do something that fails.",
+		DeadlineUnix: time.Now().Add(10 * time.Minute).Unix(),
+		ResultURI:    "gs://sunholo-world-episodes/episodes/" + epID + "/result.json",
+	}
+	if _, err := cloudrunner.SignRequest(&req, hmacKey); err != nil {
+		t.Fatal(err)
+	}
+	reqFile := filepath.Join(t.TempDir(), "request.json")
+	rawReq, _ := json.Marshal(req)
+	if err := os.WriteFile(reqFile, rawReq, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(t.TempDir(), "out")
+
+	deps := defaultRemoteRunnerDeps()
+	deps.agentExec = RemoteAgentExecFunc(func(context.Context, RemoteAgentRequest) (RemoteAgentOutcome, error) {
+		return RemoteAgentOutcome{
+			ExitCode:    2,
+			FailureLine: "auth error with Bearer eyJhbGciOiJIUzI1NiJ9.secret and key " + string(hmacKey),
+		}, errors.New("exit status 2")
+	})
+
+	var stdout, stderr bytes.Buffer
+	code := runEpisodeRunRemoteWithDeps([]string{"--request", reqFile, "--out-dir", outDir}, &stdout, &stderr, deps)
+	if code != exitFatal {
+		t.Fatalf("expected exitFatal on agent failure, got %d", code)
+	}
+
+	resBytes, err := os.ReadFile(filepath.Join(outDir, "result.json"))
+	if err != nil {
+		t.Fatalf("expected signed result.json even on failure: %v", err)
+	}
+	var res cloudrunner.EpisodeResult
+	if err := json.Unmarshal(resBytes, &res); err != nil {
+		t.Fatal(err)
+	}
+	if err := cloudrunner.VerifyResult(&res, hmacKey); err != nil {
+		t.Fatalf("VerifyResult on failed episode: %v", err)
+	}
+	if res.Outcome != "failed" || res.ExitCode != 2 {
+		t.Fatalf("unexpected failed result: %+v", res)
+	}
+	if strings.Contains(res.FailureLine, string(hmacKey)) || strings.Contains(res.FailureLine, "eyJhbGciOiJIUzI1NiJ9") {
+		t.Fatalf("FailureLine leaked secret: %q", res.FailureLine)
+	}
+	if !strings.Contains(res.FailureLine, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] in FailureLine, got %q", res.FailureLine)
+	}
+}
+
+func TestEpisodeRunRemoteFailsClosedOnMissingOrBadHMAC(t *testing.T) {
+	req := cloudrunner.EpisodeRequest{
+		Schema:            cloudrunner.RequestSchema,
+		EpisodeID:         "sched-20261229t121500z-11223344",
+		RepoURL:           "/nonexistent",
+		TargetBranch:      "world/sched-20261229t121500z-11223344",
+		Agent:             "codex",
+		TaskMD:            "test",
+		RequestHMACSHA256: strings.Repeat("0", 64),
+	}
+	reqFile := filepath.Join(t.TempDir(), "request.json")
+	rawReq, _ := json.Marshal(req)
+	if err := os.WriteFile(reqFile, rawReq, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Missing HMAC key env var fails closed.
+	t.Setenv(defaultCloudHMACKeyEnv, "")
+	var stdout, stderr bytes.Buffer
+	if code := runEpisodeRunRemoteWithDeps([]string{"--request", reqFile}, &stdout, &stderr, defaultRemoteRunnerDeps()); code != exitFatal {
+		t.Fatalf("expected exitFatal when HMAC key missing, got %d", code)
+	}
+
+	// Invalid HMAC signature fails closed.
+	t.Setenv(defaultCloudHMACKeyEnv, "real-key-1234567890")
+	stdout.Reset()
+	stderr.Reset()
+	if code := runEpisodeRunRemoteWithDeps([]string{"--request", reqFile}, &stdout, &stderr, defaultRemoteRunnerDeps()); code != exitFatal {
+		t.Fatalf("expected exitFatal on bad HMAC signature, got %d (stderr=%q)", code, stderr.String())
+	}
+}
+
+func TestEpisodeRunRemoteHelp(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"episode", "run-remote", "--help"}, &stdout, &stderr)
+	if code != exitOK {
+		t.Fatalf("episode run-remote --help exit %d (stderr=%q)", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "ailang-worldd episode run-remote") || !strings.Contains(stdout.String(), "--request") {
+		t.Fatalf("unexpected help output: %q", stdout.String())
+	}
+}
+
+func TestEpisodeRunRemoteGCSRoundTrip(t *testing.T) {
+	originDir, baseSHA := initLocalOriginRepoForRemoteTest(t)
+	hmacKey := []byte("gcs-roundtrip-hmac-key-32-bytes!")
+	t.Setenv(defaultCloudHMACKeyEnv, string(hmacKey))
+
+	epID := "sched-20261229t122000z-feedface"
+	bucket := "sunholo-world-episodes"
+	reqObjPath, _ := cloudrunner.RequestObjectPath(epID)
+	resObjPath, _ := cloudrunner.ResultObjectPath(epID)
+	reqURI, _ := cloudrunner.GCSURI(bucket, reqObjPath)
+	resURI, _ := cloudrunner.GCSURI(bucket, resObjPath)
+
+	req := cloudrunner.EpisodeRequest{
+		Schema:       cloudrunner.RequestSchema,
+		EpisodeID:    epID,
+		ScheduleID:   "ailang-backlog",
+		PresetName:   "ailang-cloud",
+		PresetSHA256: strings.Repeat("c", 64),
+		RepoURL:      originDir,
+		BaseBranch:   "dev",
+		BaseSHA:      baseSHA,
+		TargetBranch: "world/" + epID,
+		Agent:        "agy",
+		TaskMD:       "Create gcs.txt",
+		DeadlineUnix: time.Now().Add(10 * time.Minute).Unix(),
+		ResultURI:    resURI,
+	}
+	if _, err := cloudrunner.SignRequest(&req, hmacKey); err != nil {
+		t.Fatal(err)
+	}
+	rawReq, _ := json.Marshal(req)
+
+	gcsObjects := map[string][]byte{
+		reqObjPath: rawReq,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fake-gcs-tok" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/storage/v1/b/"+bucket+"/o/"):
+			obj := strings.TrimPrefix(r.URL.Path, "/storage/v1/b/"+bucket+"/o/")
+			data, ok := gcsObjects[obj]
+			if !ok {
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write(data)
+		case r.Method == http.MethodPost && r.URL.Path == "/upload/storage/v1/b/"+bucket+"/o":
+			obj := r.URL.Query().Get("name")
+			data, _ := io.ReadAll(r.Body)
+			gcsObjects[obj] = data
+			_, _ = w.Write([]byte(`{"name":"` + obj + `"}`))
+		default:
+			http.Error(w, "unexpected route", http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	deps := defaultRemoteRunnerDeps()
+	deps.httpClient = srv.Client()
+	deps.gcsBase = srv.URL
+	deps.tokenSource = cloudrunner.TokenFunc(func(context.Context) (string, error) { return "fake-gcs-tok", nil })
+	deps.agentExec = RemoteAgentExecFunc(func(_ context.Context, r RemoteAgentRequest) (RemoteAgentOutcome, error) {
+		if err := os.WriteFile(filepath.Join(r.WorkDir, "gcs.txt"), []byte("uploaded via gcs\n"), 0o644); err != nil {
+			return RemoteAgentOutcome{ExitCode: 1}, err
+		}
+		return RemoteAgentOutcome{ExitCode: 0, SummaryMD: "Added gcs.txt"}, nil
+	})
+
+	var stdout, stderr bytes.Buffer
+	code := runEpisodeRunRemoteWithDeps([]string{"--request", reqURI}, &stdout, &stderr, deps)
+	if code != exitOK {
+		t.Fatalf("GCS run-remote exit %d (stdout=%q stderr=%q)", code, stdout.String(), stderr.String())
+	}
+
+	rawRes, ok := gcsObjects[resObjPath]
+	if !ok {
+		t.Fatalf("expected result.json uploaded at %s", resObjPath)
+	}
+	var res cloudrunner.EpisodeResult
+	if err := json.Unmarshal(rawRes, &res); err != nil {
+		t.Fatal(err)
+	}
+	if err := cloudrunner.VerifyResult(&res, hmacKey); err != nil {
+		t.Fatalf("VerifyResult: %v", err)
+	}
+	wantBundleObj := "world-episodes/" + epID + "/diff.bundle"
+	wantBundleURI := "gs://" + bucket + "/" + wantBundleObj
+	if res.BundleURI != wantBundleURI {
+		t.Fatalf("BundleURI = %q, want %q", res.BundleURI, wantBundleURI)
+	}
+	if len(gcsObjects[wantBundleObj]) == 0 {
+		t.Fatalf("expected diff.bundle uploaded at %s", wantBundleObj)
+	}
+}

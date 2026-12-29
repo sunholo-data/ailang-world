@@ -484,6 +484,7 @@ type Daemon struct {
 	cloudRunnerMu           sync.Mutex
 	cloudRunner             cloudrunner.Dispatcher
 	cloudHMACKey            []byte
+	cloudDeliverFunc        func(ctx context.Context, rec schedule.ScheduleRecord, episodeID, localRepoDir, baseBranch, targetBranch, headSHA string, unbundled cloudrunner.UnbundleInfo, now time.Time) (schedulerDeliveryResult, error)
 	appsDir                 string // row 274 M1: GET /surface/apps.json
 	connectors              *daemonConnectors
 	allowDomainPrepared     allowDomainChallengeStore
