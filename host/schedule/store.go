@@ -84,6 +84,13 @@ type RunRecord struct {
 	Reason         string  `json:"reason,omitempty"`
 	HarmGrade      string  `json:"harm_grade,omitempty"`
 	HarmReason     string  `json:"harm_reason,omitempty"`
+	Runner         string  `json:"runner,omitempty"`
+	CloudExecution string  `json:"cloud_execution,omitempty"`
+	Branch         string  `json:"branch,omitempty"`
+	PRNumber       int     `json:"pr_number,omitempty"`
+	PRURL          string  `json:"pr_url,omitempty"`
+	DeliveryStatus string  `json:"delivery_status,omitempty"`
+	DeliveryNote   string  `json:"delivery_note,omitempty"`
 }
 
 // AutonomySummary aggregates rolling harm-grade evidence for a schedule's
@@ -442,6 +449,20 @@ func (s *Store) RecordDelivery(id, commitSHA, status string, prNumber int, prURL
 	rec.LastDeliveryNote = note
 	rec.UpdatedAtUnix = nowUnix
 	s.data.Schedules[id] = rec
+	for i := len(s.data.Runs) - 1; i >= 0; i-- {
+		r := &s.data.Runs[i]
+		if r.ScheduleID == id && r.Outcome != OutcomeSkipped {
+			r.DeliveryStatus = status
+			r.DeliveryNote = note
+			if prNumber > 0 {
+				r.PRNumber = prNumber
+			}
+			if prURL != "" {
+				r.PRURL = prURL
+			}
+			break
+		}
+	}
 	return s.saveLocked()
 }
 
@@ -699,13 +720,23 @@ func (s *Store) recordStart(scheduleID, episodeID, presetUsed, cloudExecution, c
 	rec.UpdatedAtUnix = nowUnix
 	s.data.Schedules[scheduleID] = rec
 
-	s.data.Runs = append(s.data.Runs, RunRecord{
+	runRec := RunRecord{
 		ScheduleID:    scheduleID,
 		EpisodeID:     episodeID,
 		PresetUsed:    presetUsed,
 		StartedAtUnix: nowUnix,
 		Outcome:       OutcomeRunning,
-	})
+	}
+	if cloudExecution != "" {
+		runRec.Runner = "cloud_run"
+		runRec.CloudExecution = cloudExecution
+		if rec.Spec.BranchMode == approval.BranchModeContinue && rec.Spec.MissionBranch != "" {
+			runRec.Branch = rec.Spec.MissionBranch
+		} else if episodeID != "" {
+			runRec.Branch = "world/" + episodeID
+		}
+	}
+	s.data.Runs = append(s.data.Runs, runRec)
 	s.pruneRunsLocked()
 	return s.saveLocked()
 }

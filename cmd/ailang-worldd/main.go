@@ -553,6 +553,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	case "schedule":
 		if addrGiven {
+			if len(rest) > 1 && rest[1] == "run-now" {
+				subArgs := append([]string{"run-now", "--addr", *addr}, rest[2:]...)
+				return runSchedule(subArgs, stdout, stderr, realSessionEnv())
+			}
 			fmt.Fprintln(stderr, "ailang-worldd: --addr is a client flag and is not valid for 'schedule'; "+
 				"schedules live in schedules.json beside --db, not on a running daemon")
 			return exitUsage

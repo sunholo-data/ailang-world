@@ -118,6 +118,9 @@ func TestPolicyCloudRunnerDrift(t *testing.T) {
 		"normalizeRunnerKind",
 		"cloudConcurrencyAllows",
 		"cloudResultBoundsVerdict",
+		"cloudEpisodeOverlayState",
+		"cloudEpisodeRetained",
+		"clearOrphanAllowed",
 	} {
 		rows, ok := allLaws[name]
 		if !ok {
@@ -125,7 +128,7 @@ func TestPolicyCloudRunnerDrift(t *testing.T) {
 		}
 		subset[name] = rows
 	}
-	const wantRows = 5 + 9 + 9 // 23 inline test rows
+	const wantRows = 5 + 9 + 9 + 8 + 7 + 10 // 48 inline test rows
 	count := sketchtest.Replay(t, subset, map[string]sketchtest.Mirror{
 		"normalizeRunnerKind": func(t testing.TB, a []any) any {
 			return NormalizeRunnerKind(sketchtest.Str(t, a, 0))
@@ -139,6 +142,25 @@ func TestPolicyCloudRunnerDrift(t *testing.T) {
 				int(sketchtest.Int(t, a, 1)),
 				int(sketchtest.Int(t, a, 2)),
 				int(sketchtest.Int(t, a, 3)),
+				sketchtest.Bool(t, a, 4),
+			)
+		},
+		"cloudEpisodeOverlayState": func(t testing.TB, a []any) any {
+			return CloudEpisodeOverlayState(sketchtest.Str(t, a, 0), sketchtest.Bool(t, a, 1))
+		},
+		"cloudEpisodeRetained": func(t testing.TB, a []any) any {
+			return CloudEpisodeRetained(
+				sketchtest.Bool(t, a, 0),
+				int(sketchtest.Int(t, a, 1)),
+				int(sketchtest.Int(t, a, 2)),
+			)
+		},
+		"clearOrphanAllowed": func(t testing.TB, a []any) any {
+			return ClearOrphanAllowed(
+				sketchtest.Bool(t, a, 0),
+				sketchtest.Bool(t, a, 1),
+				sketchtest.Str(t, a, 2),
+				sketchtest.Str(t, a, 3),
 				sketchtest.Bool(t, a, 4),
 			)
 		},

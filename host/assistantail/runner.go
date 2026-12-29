@@ -371,6 +371,30 @@ func CloudResultBoundsVerdict(changedFiles, diffLines, maxFiles, maxLines int, b
 	return "ok"
 }
 
+// CloudEpisodeOverlayState mirrors assistantail/policy.cloudEpisodeOverlayState (bound by policy_drift_test.go).
+func CloudEpisodeOverlayState(outcome string, isActive bool) string {
+	if isActive {
+		return "running"
+	}
+	if outcome == "ok" {
+		return "ok"
+	}
+	if outcome == "failed" {
+		return "failed"
+	}
+	return ""
+}
+
+// CloudEpisodeRetained mirrors assistantail/policy.cloudEpisodeRetained (bound by policy_drift_test.go).
+func CloudEpisodeRetained(isActive bool, ageSeconds, windowSeconds int) bool {
+	return isActive || (ageSeconds >= 0 && ageSeconds <= windowSeconds)
+}
+
+// ClearOrphanAllowed mirrors assistantail/policy.clearOrphanAllowed (bound by policy_drift_test.go).
+func ClearOrphanAllowed(hasActiveEpisode, isCloudEpisode bool, earlyEndReason, blockedKind string, runnerLive bool) bool {
+	return hasActiveEpisode && !isCloudEpisode && !runnerLive && (earlyEndReason == "count_absent" || blockedKind == "overlap")
+}
+
 // EvaluateEpisodeStatuses classifies a batch of episodes via live AILANG
 // assistantail/policy.ail. Fails closed (returns an error) if AILANG is
 // unavailable or returns an error; there is no Go fallback.

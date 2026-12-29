@@ -9,12 +9,14 @@
 package cloudrunner
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -83,6 +85,39 @@ type RunnerSpec struct {
 // IsCloudRun reports whether r selects the Cloud Run executor backend.
 func (r *RunnerSpec) IsCloudRun() bool {
 	return r != nil && assistantail.NormalizeRunnerKind(r.Kind) == RunnerKindCloudRun
+}
+
+// ParsePresetRunner parses and validates the optional "runner" block from raw
+// preset JSON bytes. When raw is empty/unparseable or "runner" is omitted or
+// null, it returns (nil, nil), letting callers treat the preset as local.
+func ParsePresetRunner(raw []byte) (*RunnerSpec, error) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil, nil
+	}
+	var env struct {
+		Runner json.RawMessage `json:"runner"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, nil
+	}
+	trimmed := bytes.TrimSpace(env.Runner)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	var spec RunnerSpec
+	if err := dec.Decode(&spec); err != nil {
+		return nil, fmt.Errorf("parse preset runner: %w", err)
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return nil, errors.New("parse preset runner: unexpected trailing data")
+	}
+	if err := spec.Validate(); err != nil {
+		return nil, err
+	}
+	return &spec, nil
 }
 
 // NormalizedKind returns the Z3-verified canonical runner kind ("local" or "cloud_run").

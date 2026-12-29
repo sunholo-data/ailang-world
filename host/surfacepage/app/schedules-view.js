@@ -296,6 +296,9 @@
       } else if (kind === 'overlap') {
         const ep = detail.trim();
         const actions = ep ? [{ kind: 'episode', label: 'Open blocking episode →', episode: ep }] : [];
+        if (item?.runner_kind !== 'cloud_run' && String(item?.active_episode || '').trim()) {
+          actions.push({ kind: 'clear_orphan', label: 'Clear orphaned session' });
+        }
         notices.push({
           tone: 'err',
           text: ep ? `Waiting on earlier episode ${ep}` : 'Blocked by an overlapping episode',
@@ -359,6 +362,9 @@
         : `Finishing wait: ${r}`;
       const ep = String(item.active_episode || '').trim();
       const actions = ep ? [{ kind: 'episode', label: 'Inspect episode →', episode: ep }] : [];
+      if (r === 'count_absent' && item?.runner_kind !== 'cloud_run' && ep) {
+        actions.push({ kind: 'clear_orphan', label: 'Clear orphaned session' });
+      }
       notices.push({ tone: 'warn', text, actions });
     }
 
@@ -986,6 +992,8 @@
         state.busyIds.delete(id);
         if (payload.action === 'run-now' && res.episode_id) {
           setStatus(`Launched ${id} as ${res.episode_id}`, 'ok');
+        } else if (payload.action === 'clear-orphan' && res.cleared_episode) {
+          setStatus(`Cleared orphaned session ${res.cleared_episode} on ${id}`, 'ok');
         } else {
           setStatus(`${verbLabel} ${id} succeeded`, 'ok');
         }
@@ -1637,6 +1645,15 @@
               btn.type = 'button';
               btn.disabled = state.providerRefreshing;
               btn.addEventListener('click', () => { void refreshProviderQuotas(); });
+              actWrap.append(btn);
+            } else if (act.kind === 'clear_orphan') {
+              const btn = el('button', 'sched-notice-btn', act.label);
+              btn.type = 'button';
+              btn.disabled = isBusy;
+              btn.setAttribute('data-clear-orphan', spec.id || '');
+              btn.addEventListener('click', () => {
+                void runCardAction(spec.id, { v: 1, action: 'clear-orphan', id: spec.id }, 'Clearing orphaned session for');
+              });
               actWrap.append(btn);
             } else if (act.kind === 'edit') {
               const btn = el('button', 'sched-notice-btn', act.label);

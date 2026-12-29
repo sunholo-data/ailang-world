@@ -131,7 +131,7 @@ func DeriveAgentState(in AgentStateInput) (AgentState, BlockedReason) {
 // terminal finish/outcome record.
 func IsFinishedOpenState(state string) bool {
 	switch state {
-	case OpenPR, OpenPushFailed, OpenPRFailed, OpenAmbiguous:
+	case OpenPR, OpenPushFailed, OpenPRFailed, OpenAmbiguous, OpenOK, OpenFailed:
 		return true
 	default:
 		return false

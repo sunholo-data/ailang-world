@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -308,5 +310,137 @@ func TestScheduleCLIListHarmSummary(t *testing.T) {
 	}
 	if len(items) != 1 || items[0].Autonomy.CountH0 != 4 || items[0].Autonomy.CountH2 != 1 || items[0].Autonomy.CleanStreakH0 != 3 {
 		t.Fatalf("unexpected CLI JSON autonomy: %+v", items)
+	}
+}
+
+type scheduleRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f scheduleRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestScheduleCLIRunNowDelegatesCloudPresetToDaemon(t *testing.T) {
+	dir := t.TempDir()
+	schedFile := filepath.Join(dir, "schedules.json")
+	presetsDir := filepath.Join(dir, "presets")
+	if err := os.MkdirAll(presetsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cloudPresetJSON := `{
+  "schema": "world/preset/v1",
+  "name": "ailang-backlog-cloud",
+  "repo": "https://github.com/sunholo-data/ailang.git",
+  "base": "dev",
+  "agent": "codex",
+  "model": "gpt-5.4",
+  "runner": {
+    "kind": "cloud_run",
+    "project": "sunholo-world-dev",
+    "region": "europe-west1",
+    "job": "ailang-agent-executor-codex-go",
+    "gcs_bucket": "sunholo-world-episodes"
+  }
+}`
+	if err := os.WriteFile(filepath.Join(presetsDir, "ailang-backlog-cloud.json"), []byte(cloudPresetJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 12, 29, 14, 0, 0, 0, time.UTC)
+	st, err := schedule.Open(schedFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Upsert(approval.ScheduleSpec{
+		Schema:          approval.ScheduleSchema,
+		ID:              "ailang-backlog",
+		Name:            "AILANG Backlog",
+		Preset:          "ailang-backlog-cloud",
+		Task:            "Work on next issue",
+		TriggerKind:     approval.TriggerInterval,
+		EverySeconds:    3600,
+		AllowAutonomous: true,
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+
+	origClient := scheduleRunNowHTTPClient
+	t.Cleanup(func() { scheduleRunNowHTTPClient = origClient })
+
+	var (
+		gotURL       string
+		gotMethod    string
+		gotOrigin    string
+		gotFetchSite string
+		gotBody      map[string]any
+	)
+	wantExec := "projects/sunholo-world-dev/locations/europe-west1/jobs/ailang-agent-executor-codex-go/executions/exec-42"
+	scheduleRunNowHTTPClient = &http.Client{
+		Transport: scheduleRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			gotURL = r.URL.String()
+			gotMethod = r.Method
+			gotOrigin = r.Header.Get("Origin")
+			gotFetchSite = r.Header.Get("Sec-Fetch-Site")
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &gotBody)
+			return &http.Response{
+				StatusCode: http.StatusAccepted,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body: io.NopCloser(strings.NewReader(
+					`{"v":1,"status":"launched","id":"ailang-backlog","episode_id":"sched-20261229t140000z-abcd1234","preset_used":"ailang-backlog-cloud","cloud_execution":"` + wantExec + `"}`,
+				)),
+			}, nil
+		}),
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := runSchedule([]string{
+		"run-now", "ailang-backlog",
+		"--schedules-file", schedFile,
+		"--presets-dir", presetsDir,
+	}, &stdout, &stderr, testScheduleEnv(now.Unix()))
+	if code != exitOK {
+		t.Fatalf("run-now exit=%d, want 0 (stdout=%q stderr=%q)", code, stdout.String(), stderr.String())
+	}
+	if gotMethod != http.MethodPost || gotURL != "http://127.0.0.1:7644/surface/schedules" {
+		t.Fatalf("request = %s %s, want POST http://127.0.0.1:7644/surface/schedules", gotMethod, gotURL)
+	}
+	if gotOrigin != "http://127.0.0.1:7644" || gotFetchSite != "same-origin" {
+		t.Fatalf("headers Origin=%q Sec-Fetch-Site=%q, want http://127.0.0.1:7644 / same-origin", gotOrigin, gotFetchSite)
+	}
+	if gotBody["action"] != "run-now" || gotBody["id"] != "ailang-backlog" || gotBody["v"] != float64(1) {
+		t.Fatalf("unexpected POST body: %+v", gotBody)
+	}
+	outText := stdout.String()
+	if !strings.Contains(outText, "sched-20261229t140000z-abcd1234") || !strings.Contains(outText, wantExec) {
+		t.Fatalf("expected episode_id and cloud_execution in stdout, got:\n%s", outText)
+	}
+	// Verify no local sessions directory or credentials.db was created.
+	if _, err := os.Stat(filepath.Join(dir, "sessions")); !os.IsNotExist(err) {
+		t.Fatalf("cloud run-now unexpectedly created local sessions dir")
+	}
+
+	// Verify custom --addr and daemon refusal propagation.
+	scheduleRunNowHTTPClient = &http.Client{
+		Transport: scheduleRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			gotURL = r.URL.String()
+			gotOrigin = r.Header.Get("Origin")
+			return &http.Response{
+				StatusCode: http.StatusConflict,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"class":"OverlapActive","reason":"previous cloud scheduled episode is still live"}`)),
+			}, nil
+		}),
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = runSchedule([]string{
+		"run-now", "ailang-backlog",
+		"--schedules-file", schedFile,
+		"--presets-dir", presetsDir,
+		"--addr", "127.0.0.1:17644",
+	}, &stdout, &stderr, testScheduleEnv(now.Unix()))
+	if code != exitUsage || !strings.Contains(stderr.String(), "OverlapActive") {
+		t.Fatalf("expected exitUsage + OverlapActive on daemon refusal, got code=%d stderr=%q", code, stderr.String())
+	}
+	if gotURL != "http://127.0.0.1:17644/surface/schedules" || gotOrigin != "http://127.0.0.1:17644" {
+		t.Fatalf("custom --addr request = %s (Origin=%q)", gotURL, gotOrigin)
 	}
 }

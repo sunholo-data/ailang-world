@@ -110,6 +110,12 @@ func TestFollowOpenRejects(t *testing.T) {
 		"running-glyph":   func(o *FollowOpen) { o.Running[0].Episode = "w1" },
 		"running-grammar": func(o *FollowOpen) { o.Running[0].Episode = "Legacy!" },
 		"omitted":         func(o *FollowOpen) { o.Status, o.Reason, o.Omitted = OpenIncomplete, "capped", -1 },
+		"ok-live": func(o *FollowOpen) {
+			o.Episodes[0].State, o.Episodes[0].Label = OpenOK, OpenLabel(OpenOK)
+		},
+		"invalid-runner": func(o *FollowOpen) { o.Episodes[0].Runner = "kubernetes" },
+		"bad-pr-url":     func(o *FollowOpen) { o.Episodes[1].PRURL = "https://evil.example/a/b/pull/1" },
+		"bad-cloud-exec": func(o *FollowOpen) { o.Episodes[0].CloudExecution = "projects/../secret" },
 		"unavailable-unchecked-entries": func(o *FollowOpen) {
 			o.Status, o.Reason, o.CheckedAt = OpenUnavailable, "running status unavailable", ""
 		},

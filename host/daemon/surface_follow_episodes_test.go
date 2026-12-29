@@ -9,10 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surface"
 	"github.com/sunholo-data/ailang-world/host/surfacefollow"
+	"github.com/sunholo-data/ailang-world/host/surfacepage"
 )
 
 // Row 220 M3 end to end: real credentials and world stores, the daemon's
@@ -237,5 +239,201 @@ func TestFollowEpisodesReadsConsumedMintRequestsWithoutStartRecord(t *testing.T)
 	if ep.ID != "unconfigured:episode:ple-live-1" || ep.State != surface.OpenRunning || !ep.SessionLive ||
 		ep.Agent != "claude" || ep.Model != "opus" || ep.Branch != "world/ple-live-1" {
 		t.Fatalf("episode = %+v", ep)
+	}
+}
+
+func TestSurfaceFollowCloudRunEpisodesProjection(t *testing.T) {
+	cfg, _ := followFixture(t, 1)
+	d := newFollowDaemon(t, cfg)
+	repo := d.follow.config.Repos[0].Repo
+	presetsDir := t.TempDir()
+	d.presetsDir = presetsDir
+
+	cloudSHA := writeCloudPresetFileWithRepo(t, presetsDir, "ailang-backlog-cloud", repo, "ailang-agent-executor-codex-go", 4)
+	now := followClock{}.Now()
+
+	// Seed one local episode in credentials.db to verify deduplication.
+	w, err := store.OpenCredentials(d.credentialsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := boundedTestContext(t)
+	dupEp := "sched-20261229t110000z-localdup"
+	if err := w.MintSessionWithStart(ctx, store.SessionRow{
+		CredentialID: "cred-dup",
+		EpisodeID:    dupEp,
+		GrantsJSON:   "[]",
+		CreatedAt:    now.Unix() - 120,
+		ExpiresAt:    now.Unix() + 3600,
+	}, overlayStart(dupEp, repo, now)); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+
+	st, err := d.scheduleStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	specOK := approval.ScheduleSpec{
+		Schema:          approval.ScheduleSchema,
+		ID:              "ailang-backlog",
+		Name:            "AILANG Backlog",
+		Preset:          "ailang-backlog-cloud",
+		PresetSHA256:    cloudSHA,
+		Task:            "Resolve next backlog item",
+		TriggerKind:     approval.TriggerInterval,
+		EverySeconds:    3600,
+		AllowAutonomous: true,
+	}
+	if _, err := st.Upsert(specOK, now.Add(-48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Old settled Cloud Run episode (>24h ago) — should NOT appear.
+	oldEp := "sched-20261227t080000z-oldcloud"
+	if err := st.RecordStartCloud("ailang-backlog", oldEp, "ailang-backlog-cloud",
+		"projects/sunholo-world-dev/locations/europe-west1/jobs/ailang-agent-executor-codex-go/executions/exec-old",
+		"gs://sunholo-world-episodes/episodes/"+oldEp+"/result.json",
+		now.Add(-30*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordFinish("ailang-backlog", oldEp, true, 0, "old run", now.Add(-29*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Recently settled OK Cloud Run episode (within 24h) with PR and delivery note.
+	okEp := "sched-20261229t090000z-cloudok1"
+	okExec := "projects/sunholo-world-dev/locations/europe-west1/jobs/ailang-agent-executor-codex-go/executions/exec-ok-1"
+	if err := st.RecordStartCloud("ailang-backlog", okEp, "ailang-backlog-cloud",
+		okExec, "gs://sunholo-world-episodes/episodes/"+okEp+"/result.json",
+		now.Add(-3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordFinish("ailang-backlog", okEp, true, 0, "Fixed evaluator edge case", now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordDelivery("ailang-backlog", strings.Repeat("a", 40), "auto_merge_armed", 1255,
+		"https://github.com/sunholo-data/ailang/pull/1255", "auto-merge armed on PR #1255", now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Recently settled FAILED Cloud Run episode (within 24h).
+	failEp := "sched-20261229t100000z-cloudfail"
+	failExec := "projects/sunholo-world-dev/locations/europe-west1/jobs/ailang-agent-executor-codex-go/executions/exec-fail-1"
+	if err := st.RecordStartCloud("ailang-backlog", failEp, "ailang-backlog-cloud",
+		failExec, "gs://sunholo-world-episodes/episodes/"+failEp+"/result.json",
+		now.Add(-90*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordFinish("ailang-backlog", failEp, false, 0, "codex auth error", now.Add(-80*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. Duplicate episode ID already in local credentials.db — must not duplicate.
+	if err := st.RecordStartCloud("ailang-backlog", dupEp, "ailang-backlog-cloud",
+		"projects/sunholo-world-dev/locations/europe-west1/jobs/ailang-agent-executor-codex-go/executions/exec-dup",
+		"gs://sunholo-world-episodes/episodes/"+dupEp+"/result.json",
+		now.Add(-30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordFinish("ailang-backlog", dupEp, true, 0, "dup settled", now.Add(-25*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	// 5. Currently active running Cloud Run episode.
+	activeEp := "sched-20261229t114500z-cloudrun"
+	activeExec := "projects/sunholo-world-dev/locations/europe-west1/jobs/ailang-agent-executor-codex-go/executions/exec-live-1"
+	if err := st.RecordStartCloud("ailang-backlog", activeEp, "ailang-backlog-cloud",
+		activeExec, "gs://sunholo-world-episodes/episodes/"+activeEp+"/result.json",
+		now.Add(-15*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	startFollowTest(t, d, &followGit{})
+	waitFollow(t, func() bool {
+		s := d.follow.publisher.Snapshot()
+		return len(s.Envelope.Repos) == 1 && s.Envelope.Open != nil
+	})
+
+	body := followRequest(d, "/surface/index.json")
+	if body.Code != 200 {
+		t.Fatalf("GET /surface/index.json: %d %s", body.Code, body.Body.String())
+	}
+	ix, err := surface.DecodeFollow(body.Body.Bytes())
+	if err != nil {
+		t.Fatalf("DecodeFollow: %v", err)
+	}
+	if ix.Open == nil || ix.Open.Status != surface.OpenComplete {
+		t.Fatalf("unexpected open overlay: %+v", ix.Open)
+	}
+
+	byEp := map[string]surface.OpenEpisode{}
+	counts := map[string]int{}
+	for _, e := range ix.Open.Episodes {
+		byEp[e.Episode] = e
+		counts[e.Episode]++
+	}
+	if counts[dupEp] != 1 {
+		t.Fatalf("expected deduplicated local episode %s count=1, got %d", dupEp, counts[dupEp])
+	}
+	if _, found := byEp[oldEp]; found {
+		t.Fatalf("settled cloud episode older than 24h %s should be omitted", oldEp)
+	}
+
+	act, found := byEp[activeEp]
+	if !found {
+		t.Fatalf("active cloud episode %s missing from /surface/index.json open.episodes: %+v", activeEp, ix.Open.Episodes)
+	}
+	if act.Repo != "repo0" || act.Branch != "world/"+activeEp || act.State != surface.OpenRunning ||
+		!act.SessionLive || act.Runner != "cloud_run" || act.CloudExecution != activeExec ||
+		act.StartedAt == "" || act.FinishedAt != "" || act.Agent != "codex" || act.Model != "gpt-5.4" {
+		t.Fatalf("unexpected active cloud episode projection: %+v", act)
+	}
+
+	okItem, found := byEp[okEp]
+	if !found {
+		t.Fatalf("settled ok cloud episode %s missing from /surface/index.json", okEp)
+	}
+	if okItem.Repo != "repo0" || okItem.Branch != "world/"+okEp || okItem.State != surface.OpenOK ||
+		okItem.SessionLive || okItem.Runner != "cloud_run" || okItem.CloudExecution != okExec ||
+		okItem.StartedAt == "" || okItem.FinishedAt == "" ||
+		okItem.PRNumber != 1255 || okItem.PRURL != "https://github.com/sunholo-data/ailang/pull/1255" ||
+		okItem.Summary != "Fixed evaluator edge case" || okItem.DeliveryNote != "auto-merge armed on PR #1255" {
+		t.Fatalf("unexpected settled ok cloud episode projection: %+v", okItem)
+	}
+
+	failItem, found := byEp[failEp]
+	if !found {
+		t.Fatalf("settled failed cloud episode %s missing from /surface/index.json", failEp)
+	}
+	if failItem.Repo != "repo0" || failItem.State != surface.OpenFailed || failItem.SessionLive ||
+		failItem.Runner != "cloud_run" || failItem.CloudExecution != failExec ||
+		failItem.FinishedAt == "" || failItem.Summary != "codex auth error" {
+		t.Fatalf("unexpected settled failed cloud episode projection: %+v", failItem)
+	}
+
+	// Verify /surface/model.json projects Cloud Run episodes into Heads & Timeline cleanly.
+	modelRec := followRequest(d, "/surface/model.json")
+	if modelRec.Code != 200 {
+		t.Fatalf("GET /surface/model.json: %d %s", modelRec.Code, modelRec.Body.String())
+	}
+	var model surfacepage.FollowModel
+	if err := json.Unmarshal(modelRec.Body.Bytes(), &model); err != nil {
+		t.Fatalf("unmarshal model.json: %v", err)
+	}
+	foundModelActive := false
+	foundModelOK := false
+	for _, lane := range model.Lanes {
+		for _, stNode := range lane.States {
+			if stNode.Episode == activeEp && stNode.Open != nil && stNode.Open.Runner == "cloud_run" && stNode.AgentState == surface.AgentWorking {
+				foundModelActive = true
+			}
+			if stNode.Episode == okEp && stNode.Open != nil && stNode.Open.Runner == "cloud_run" && stNode.PR == 1255 {
+				foundModelOK = true
+			}
+		}
+	}
+	if !foundModelActive || !foundModelOK {
+		t.Fatalf("expected active (%v) and settled ok (%v) cloud episodes in /surface/model.json", foundModelActive, foundModelOK)
 	}
 }

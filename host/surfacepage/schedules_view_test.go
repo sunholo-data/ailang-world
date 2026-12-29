@@ -153,8 +153,24 @@ assert.equal(sv.isOptionalUnconfiguredProvider({ state: 'ok', enforced: false })
   assert.equal(ovNotices.length, 2);
   assert.equal(ovNotices[0].actions[0].kind, 'episode');
   assert.equal(ovNotices[0].actions[0].episode, 'sched-ep-99');
+  assert.equal(ovNotices[0].actions[1].kind, 'clear_orphan');
+  assert.equal(ovNotices[0].actions[1].label, 'Clear orphaned session');
   assert.ok(ovNotices[1].text.includes('no live agent process tracked'));
   assert.equal(ovNotices[1].actions[0].label, 'Inspect episode →');
+  assert.equal(ovNotices[1].actions[1].kind, 'clear_orphan');
+  assert.equal(ovNotices[1].actions[1].label, 'Clear orphaned session');
+
+  // Cloud Run overlap must NOT show Clear orphaned session (reconciles via Cloud Run API)
+  const cloudOvItem = {
+    spec: { id: 'cloud-ov', preset: 'ailang-cloud' },
+    runner_kind: 'cloud_run',
+    active_episode: 'sched-cloud-99',
+    blocked: { kind: 'overlap', detail: 'sched-cloud-99' },
+  };
+  const cloudOvNotices = sv.buildScheduleNotices(cloudOvItem, sv.scheduleStatusInfo(cloudOvItem), { tier: 'ok', label: 'ok' });
+  assert.equal(cloudOvNotices.length, 1);
+  assert.equal(cloudOvNotices[0].actions.length, 1);
+  assert.equal(cloudOvNotices[0].actions[0].kind, 'episode');
 
   const pqItem = {
     spec: { id: 'twilight', preset: 'twilightgame' },
@@ -691,6 +707,55 @@ const settle = () => new Promise(r => setImmediate(r));
   assert.equal(view.handleEscape(), true);
   assert.equal(stage.querySelector('.sched-drawer'), null);
   assert.equal(view.handleEscape(), false);
+
+  // 1-click Clear orphaned session button POSTs clear-orphan and reloads schedules
+  const orphanFetches = [];
+  const orphanSchedule = {
+    spec: {
+      schema: 'world/schedule/v1',
+      id: 'stuck-local',
+      name: 'Stuck Local',
+      preset: 'world-ui',
+      task: 'Run task',
+      trigger_kind: 'interval',
+      every_seconds: 3600,
+    },
+    runner_kind: 'local',
+    active_episode: 'sched-orphan-1',
+    blocked: { kind: 'overlap', detail: 'sched-orphan-1' },
+    early_end_wait: { reason: 'count_absent' },
+  };
+  const orphanWin = {
+    setInterval: () => 1,
+    clearInterval: () => {},
+    fetch: async (url, opts) => {
+      orphanFetches.push({ url, opts });
+      if (opts && opts.method === 'POST') {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ v: 1, cleared_episode: 'sched-orphan-1', schedule: { ...orphanSchedule, active_episode: '', blocked: {}, early_end_wait: null } }) };
+      }
+      if (url === '/surface/schedules.json') return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-schedules/v1', now: nowUnix, schedules: [orphanSchedule] }) };
+      if (url === '/surface/allowances.json') return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-allowances/v1', now: nowUnix, allowances: [] }) };
+      if (url === '/surface/presets.json') return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-presets/v1', presets: [] }) };
+      if (url === '/surface/provider-quotas.json') return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/provider-quotas/v1', available: false, providers: [] }) };
+      return { ok: false, status: 404, text: async () => '{}' };
+    },
+  };
+  const orphanStage = new FakeNode('section');
+  const orphanView = sv.createSchedulesView({ createElement: tag => new FakeNode(tag), getElementById: () => null }, orphanWin);
+  orphanView.open(orphanStage);
+  await settle();
+  await settle();
+  const clearBtn = orphanStage.querySelector('[data-clear-orphan="stuck-local"]');
+  assert.ok(clearBtn, 'Clear orphaned session button rendered');
+  assert.equal(clearBtn.textContent, 'Clear orphaned session');
+  await clearBtn.fire('click');
+  await settle();
+  await settle();
+  const clearPost = orphanFetches.find(f => f.opts && f.opts.method === 'POST');
+  assert.ok(clearPost, 'Clear orphaned session posted to /surface/schedules');
+  assert.deepEqual(JSON.parse(clearPost.opts.body), { v: 1, action: 'clear-orphan', id: 'stuck-local' });
+  const schedLoads = orphanFetches.filter(f => f.url === '/surface/schedules.json').length;
+  assert.ok(schedLoads >= 2, 'schedules list reloaded after clear-orphan');
 
   console.log('HARNESS PASS');
 })().catch(err => {

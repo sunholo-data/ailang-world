@@ -1550,7 +1550,7 @@ func (d *Daemon) handleSurfaceSchedules(w http.ResponseWriter, r *http.Request, 
 }
 
 // handleSurfaceSchedulesPost serves POST /surface/schedules behind approvalRoute.
-// Supported actions: "upsert", "pause", "resume", "remove", "run-now".
+// Supported actions: "upsert", "pause", "resume", "remove", "run-now", "clear-orphan".
 func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Request, origins []string) {
 	setSurfaceInputHeaders(w)
 	if r.URL.RawQuery != "" {
@@ -1843,7 +1843,103 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 			"schedule":    d.buildSurfaceScheduleItem(st, updated, now),
 		})
 
+	case "clear-orphan":
+		id := strings.TrimSpace(body.ID)
+		if id == "" {
+			writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "clear-orphan requires id")
+			return
+		}
+		rec, ok := st.Get(id)
+		if !ok {
+			writeApprovalRefusal(w, http.StatusNotFound, "NotFound", "schedule not found: "+id)
+			return
+		}
+		ep := strings.TrimSpace(rec.ActiveEpisode)
+		if ep == "" {
+			writeApprovalRefusal(w, http.StatusConflict, "NoActiveEpisode", "schedule has no active episode to clear")
+			return
+		}
+		if strings.TrimSpace(rec.ActiveCloudExecution) != "" {
+			writeApprovalRefusal(w, http.StatusConflict, "CloudEpisodeManaged", "active episode is a Cloud Run execution and reconciles via Cloud Run API")
+			return
+		}
+		ctx, cancel := d.readCtx(r)
+		defer cancel()
+
+		d.schedulerMu.Lock()
+		wait, hasWait := d.earlyEnd.waits[id]
+		d.schedulerMu.Unlock()
+		earlyReason := ""
+		if hasWait && wait.Episode == ep {
+			earlyReason = wait.Reason
+		}
+
+		runnerLive := false
+		inFlight, lastActivity, activityUntil := d.activity.episodeActivity(now)
+		if inFlight[ep] || activityUntil[ep].After(now) {
+			runnerLive = true
+		} else if ts, ok := lastActivity[ep]; ok && !ts.After(now) && now.Sub(ts) <= surface.DefaultWorkingWindow {
+			runnerLive = true
+		}
+		if !runnerLive {
+			_, everMinted, _, _, stateErr := d.episodeSessionState(ctx, ep, nowUnix)
+			if stateErr == nil && !everMinted && rec.LastRunAtUnix > 0 && nowUnix-rec.LastRunAtUnix < schedulerLaunchGraceSeconds {
+				runnerLive = true
+			}
+		}
+		if !runnerLive {
+			_, release, probeWhy := d.probeEpisodeEnd(ctx, ep, now)
+			if release != nil {
+				release()
+			}
+			switch probeWhy {
+			case "lock_held", "count_ahead", "launch_lock_left", "in_flight", "not_quiet":
+				runnerLive = true
+			}
+		}
+
+		if !assistantail.ClearOrphanAllowed(ep != "", false, earlyReason, rec.Blocked.Kind, runnerLive) {
+			if runnerLive {
+				writeApprovalRefusal(w, http.StatusConflict, "EpisodeStillLive", "active local episode still has a live or freshly starting runner process")
+				return
+			}
+			writeApprovalRefusal(w, http.StatusConflict, "NotOrphaned", "active episode is not in an orphaned overlap or count_absent state")
+			return
+		}
+
+		revoked := 0
+		if d.credentialsPath != "" {
+			if _, statErr := os.Stat(d.credentialsPath); statErr == nil {
+				wr, credErr := store.OpenCredentials(d.credentialsPath)
+				if credErr != nil {
+					d.approvalInternal(w, r, credErr)
+					return
+				}
+				rows, listErr := wr.ListEpisodeSessions(ctx, ep)
+				if listErr == nil {
+					for _, row := range rows {
+						if err := wr.RevokeSession(ctx, row.CredentialID); err == nil {
+							revoked++
+						}
+					}
+				}
+				_ = wr.Close()
+			}
+		}
+		d.noteEarlyEnd(id, "", "", nowUnix)
+		if err := st.RecordFinish(id, ep, false, 0, "cleared orphaned local session from UI", now); err != nil {
+			d.approvalInternal(w, r, err)
+			return
+		}
+		updated, _ := st.Get(id)
+		writeApprovalJSON(w, http.StatusOK, map[string]any{
+			"v":                1,
+			"cleared_episode":  ep,
+			"revoked_sessions": revoked,
+			"schedule":         d.buildSurfaceScheduleItem(st, updated, now),
+		})
+
 	default:
-		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "action must be upsert, pause, resume, remove, or run-now")
+		writeApprovalRefusal(w, http.StatusBadRequest, "BadRequest", "action must be upsert, pause, resume, remove, run-now, or clear-orphan")
 	}
 }

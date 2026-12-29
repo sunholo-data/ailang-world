@@ -3554,3 +3554,161 @@ func TestHarmGradeDeliveryDowngradeAndCleanMergeAndSurfaceJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestSurfaceSchedulesClearOrphan(t *testing.T) {
+	t.Run("clears_count_absent_orphan_revokes_session_and_records_finish", func(t *testing.T) {
+		r := earlyTickCase(t, "count_absent")
+		r.tick(r.now)
+
+		// Verify early_end_wait is count_absent before clearing.
+		rawWait, found := scheduleWaitJSON(t, r.a)
+		if !found || !strings.Contains(string(rawWait), `"count_absent"`) {
+			t.Fatalf("expected count_absent early_end_wait before clear-orphan, got found=%v raw=%s", found, rawWait)
+		}
+
+		res := postSurfaceSchedules(r.a, []byte(`{"v":1,"action":"clear-orphan","id":"s"}`))
+		if res.Code != http.StatusOK {
+			t.Fatalf("POST clear-orphan status=%d body=%s", res.Code, res.Body.String())
+		}
+		var body struct {
+			V               int                 `json:"v"`
+			ClearedEpisode  string              `json:"cleared_episode"`
+			RevokedSessions int                 `json:"revoked_sessions"`
+			Schedule        surfaceScheduleItem `json:"schedule"`
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode clear-orphan response: %v", err)
+		}
+		if body.ClearedEpisode != reviewEpisode || body.RevokedSessions != 1 {
+			t.Fatalf("unexpected clear-orphan payload: %+v", body)
+		}
+		if body.Schedule.ActiveEpisode != "" || body.Schedule.Blocked.Kind != "" || body.Schedule.EarlyEndWait != nil {
+			t.Fatalf("expected active/blocked/early_end_wait cleared, got %+v", body.Schedule)
+		}
+		if body.Schedule.LastOutcome != schedule.OutcomeFailed {
+			t.Fatalf("LastOutcome = %q, want %q", body.Schedule.LastOutcome, schedule.OutcomeFailed)
+		}
+
+		// Confirm session credential was revoked in credentials.db.
+		ctx := boundedTestContext(t)
+		ro, err := store.OpenCredentialsReadOnly(r.a.d.credentialsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := ro.ListEpisodeSessions(ctx, reviewEpisode)
+		_ = ro.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 0 {
+			t.Fatalf("expected orphaned session revoked, still found %d rows", len(rows))
+		}
+
+		// Confirm run record captured the finish reason.
+		runs := r.a.d.schedules.Runs("s")
+		if len(runs) == 0 || runs[len(runs)-1].Reason != "cleared orphaned local session from UI" {
+			t.Fatalf("unexpected runs after clear-orphan: %+v", runs)
+		}
+	})
+
+	t.Run("clears_overlap_blocked_local_orphan_when_runner_absent", func(t *testing.T) {
+		r := earlyTickCase(t, "count_absent")
+		// Record overlap block without populating early_end_wait.
+		_, err := r.a.d.schedules.SetBlocked("s", "overlap", reviewEpisode, r.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := postSurfaceSchedules(r.a, []byte(`{"v":1,"action":"clear-orphan","id":"s"}`))
+		if res.Code != http.StatusOK {
+			t.Fatalf("POST clear-orphan on overlap status=%d body=%s", res.Code, res.Body.String())
+		}
+		rec, _ := r.a.d.schedules.Get("s")
+		if rec.ActiveEpisode != "" || rec.Blocked.Kind != "" {
+			t.Fatalf("expected active and blocked cleared, got %+v", rec)
+		}
+	})
+
+	t.Run("refuses_when_no_active_episode", func(t *testing.T) {
+		a, _, _ := setupEpisodeLaunchRig(t)
+		now := time.Unix(a.d.approveNow(), 0).UTC()
+		spec := approval.ScheduleSpec{
+			Schema:       approval.ScheduleSchema,
+			ID:           "idle-sched",
+			Name:         "Idle",
+			Preset:       "demo-preset",
+			Task:         "Do work",
+			TriggerKind:  approval.TriggerInterval,
+			EverySeconds: 3600,
+		}
+		if _, err := a.d.schedules.Upsert(spec, now); err != nil {
+			t.Fatal(err)
+		}
+		res := postSurfaceSchedules(a, []byte(`{"v":1,"action":"clear-orphan","id":"idle-sched"}`))
+		if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "NoActiveEpisode") {
+			t.Fatalf("expected 409 NoActiveEpisode, got %d %s", res.Code, res.Body.String())
+		}
+	})
+
+	t.Run("refuses_when_active_episode_is_cloud_run", func(t *testing.T) {
+		a, _, _ := setupEpisodeLaunchRig(t)
+		now := time.Unix(a.d.approveNow(), 0).UTC()
+		spec := approval.ScheduleSpec{
+			Schema:       approval.ScheduleSchema,
+			ID:           "cloud-sched",
+			Name:         "Cloud",
+			Preset:       "demo-preset",
+			Task:         "Do cloud work",
+			TriggerKind:  approval.TriggerInterval,
+			EverySeconds: 3600,
+		}
+		if _, err := a.d.schedules.Upsert(spec, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.d.schedules.RecordStartCloud("cloud-sched", "sched-cloud-ep-1", "demo-cloud",
+			"projects/sunholo-world-dev/locations/europe-west1/jobs/j/executions/e1",
+			"gs://sunholo-world-episodes/episodes/sched-cloud-ep-1/result.json", now); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = a.d.schedules.SetBlocked("cloud-sched", "overlap", "sched-cloud-ep-1", now)
+
+		res := postSurfaceSchedules(a, []byte(`{"v":1,"action":"clear-orphan","id":"cloud-sched"}`))
+		if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "CloudEpisodeManaged") {
+			t.Fatalf("expected 409 CloudEpisodeManaged, got %d %s", res.Code, res.Body.String())
+		}
+	})
+
+	t.Run("refuses_when_local_runner_is_live", func(t *testing.T) {
+		r := earlyTickCase(t, "count_ahead")
+		r.tick(r.now)
+		_, _ = r.a.d.schedules.SetBlocked("s", "overlap", reviewEpisode, r.now)
+
+		res := postSurfaceSchedules(r.a, []byte(`{"v":1,"action":"clear-orphan","id":"s"}`))
+		if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "EpisodeStillLive") {
+			t.Fatalf("expected 409 EpisodeStillLive for count_ahead, got %d %s", res.Code, res.Body.String())
+		}
+		rec, _ := r.a.d.schedules.Get("s")
+		if rec.ActiveEpisode != reviewEpisode {
+			t.Fatalf("live active episode should not have been cleared: %+v", rec)
+		}
+
+		// Also verify refusal when operator lock is held (even if count_absent wait was set).
+		r2 := earlyTickCase(t, "count_absent")
+		r2.tick(r2.now)
+		r2.a.d.earlyEnd.openLock = func(string, string) (*store.OperatorEpisodeLock, error) {
+			return nil, syscall.EWOULDBLOCK
+		}
+		res2 := postSurfaceSchedules(r2.a, []byte(`{"v":1,"action":"clear-orphan","id":"s"}`))
+		if res2.Code != http.StatusConflict || !strings.Contains(res2.Body.String(), "EpisodeStillLive") {
+			t.Fatalf("expected 409 EpisodeStillLive for lock_held, got %d %s", res2.Code, res2.Body.String())
+		}
+	})
+
+	t.Run("refuses_when_not_in_overlap_or_count_absent_state", func(t *testing.T) {
+		r := earlyTickCase(t, "count_absent")
+		// Do not tick (no early_end_wait) and no overlap block recorded.
+		res := postSurfaceSchedules(r.a, []byte(`{"v":1,"action":"clear-orphan","id":"s"}`))
+		if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "NotOrphaned") {
+			t.Fatalf("expected 409 NotOrphaned, got %d %s", res.Code, res.Body.String())
+		}
+	})
+}

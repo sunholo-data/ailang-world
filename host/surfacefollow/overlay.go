@@ -76,12 +76,33 @@ type FinishFact struct {
 	PR      int
 }
 
+// CloudEpisodeFact is one active or recently settled Cloud Run episode
+// projected from the standing schedule store (which has no local session row).
+type CloudEpisodeFact struct {
+	Episode        string
+	RepoID         string
+	Branch         string
+	State          string // "running", "ok", or "failed"
+	StartedAt      string // RFC 3339 UTC
+	FinishedAt     string // RFC 3339 UTC (empty while running)
+	BaseSHA        string
+	Agent          string
+	Model          string
+	TaskTitle      string
+	PRNumber       int
+	PRURL          string
+	Summary        string
+	DeliveryNote   string
+	CloudExecution string
+}
+
 // EpisodeFacts is one successful read.
 type EpisodeFacts struct {
-	ReadAt   time.Time
-	Sessions []SessionFact
-	Starts   []StartFact
-	Finishes map[string]FinishFact
+	ReadAt        time.Time
+	Sessions      []SessionFact
+	Starts        []StartFact
+	CloudEpisodes []CloudEpisodeFact
+	Finishes      map[string]FinishFact
 	// Incomplete lists the fixed reasons of read bounds reached.
 	Incomplete []string
 	// EndObserved is when the follower first saw each episode not live. The
@@ -320,6 +341,112 @@ func BuildOverlay(parts []surface.FollowPartition, facts *EpisodeFacts, failed b
 		})
 		if e.AgentState == surface.AgentBlocked {
 			group = 0
+		}
+		e.Label = surface.OpenLabel(e.State)
+		cands = append(cands, candidate{open: e, group: group})
+	}
+
+	// Project active and recently settled Cloud Run episodes from the schedule
+	// store without duplicating any episode already present locally.
+	seenCloud := map[string]bool{}
+	for _, ce := range facts.CloudEpisodes {
+		ep := strings.TrimSpace(ce.Episode)
+		if !surface.EpisodeGrammar.MatchString(ep) {
+			invalid++
+			continue
+		}
+		if episodes[ep] || seenCloud[ep] {
+			continue
+		}
+		seenCloud[ep] = true
+		repoID := ce.RepoID
+		if repoID == "" {
+			o.Unconfigured++
+			repoID = surface.UnconfiguredRepoID
+		}
+		id, err := surface.QualifyID(repoID, "episode", ep)
+		if err != nil {
+			invalid++
+			continue
+		}
+		started, err := time.Parse(time.RFC3339, ce.StartedAt)
+		if err != nil {
+			invalid++
+			continue
+		}
+		startedUTC := started.UTC().Format(time.RFC3339)
+
+		branch := strings.TrimSpace(ce.Branch)
+		if branch == "" {
+			branch = "world/" + ep
+		}
+		prNum := ce.PRNumber
+		if prNum < 0 {
+			prNum = 0
+		}
+		e := surface.OpenEpisode{
+			ID:             id,
+			Repo:           repoID,
+			Episode:        ep,
+			StartedAt:      startedUTC,
+			Branch:         surface.SanitizeOpenText(branch, 120),
+			Task:           surface.SanitizeOpenText(ce.TaskTitle, 120),
+			Agent:          surface.SanitizeOpenText(ce.Agent, 64),
+			Model:          surface.SanitizeOpenText(ce.Model, 64),
+			PRNumber:       prNum,
+			PRURL:          surface.SanitizeGitHubPRURL(ce.PRURL),
+			Summary:        surface.SanitizeOpenText(ce.Summary, 240),
+			DeliveryNote:   surface.SanitizeOpenText(ce.DeliveryNote, 240),
+			Runner:         "cloud_run",
+			CloudExecution: surface.SanitizeCloudExecution(ce.CloudExecution),
+			Cost:           facts.Costs[ep],
+		}
+		if _, err := surface.QualifyID(repoID, "commit", ce.BaseSHA); err == nil {
+			e.Base = ce.BaseSHA
+			if _, ok := states[repoID][e.Base]; ok {
+				e.Anchor = repoID + ":commit:" + e.Base
+			} else if facts.BaseAncestors != nil {
+				for _, anc := range facts.BaseAncestors[repoID+":"+e.Base] {
+					if _, ok := states[repoID][anc]; ok {
+						e.Anchor = repoID + ":commit:" + anc
+						break
+					}
+				}
+			}
+		}
+		e.BaseOutsideWindow = e.Anchor == ""
+
+		group := 2
+		switch ce.State {
+		case surface.OpenRunning:
+			e.State = surface.OpenRunning
+			e.SessionLive = true
+			e.AgentState = surface.AgentWorking
+			group = 0
+		case surface.OpenOK:
+			e.State = surface.OpenOK
+			e.SessionLive = false
+			e.AgentState = surface.AgentDone
+			finAt := now.Format(time.RFC3339)
+			if t, err := time.Parse(time.RFC3339, ce.FinishedAt); err == nil {
+				finAt = t.UTC().Format(time.RFC3339)
+			}
+			e.EndedAt = finAt
+			e.FinishedAt = finAt
+			e.LastRun = &surface.LaunchResult{EndedAt: finAt, Failed: false}
+		case surface.OpenFailed:
+			e.State = surface.OpenFailed
+			e.SessionLive = false
+			e.AgentState = surface.AgentDone
+			finAt := now.Format(time.RFC3339)
+			if t, err := time.Parse(time.RFC3339, ce.FinishedAt); err == nil {
+				finAt = t.UTC().Format(time.RFC3339)
+			}
+			e.EndedAt = finAt
+			e.FinishedAt = finAt
+			e.LastRun = &surface.LaunchResult{EndedAt: finAt, Failed: true}
+		default:
+			continue
 		}
 		e.Label = surface.OpenLabel(e.State)
 		cands = append(cands, candidate{open: e, group: group})
