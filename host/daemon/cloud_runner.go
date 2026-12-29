@@ -511,39 +511,52 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 									refusalStatus = "delivery_refused"
 									refusalNote = reason
 								} else {
-									var unbundleErr error
-									unbundled, unbundleErr = cloudrunner.VerifyAndUnbundle(ctx, localRepoDir, bundleBytes, res.BundleSHA256, res.BaseSHA, targetBranch)
-									if unbundleErr != nil {
+									presetRemote := "origin"
+									if rawPreset, _ := d.readSchedulePreset(presetName); len(rawPreset) > 0 {
+										if r := strings.TrimSpace(parseCloudPresetFields(rawPreset).Remote); r != "" {
+											presetRemote = r
+										}
+									}
+									if fetchBaseErr := ensureCloudBaseCommit(ctx, localRepoDir, presetRemote, baseBranch, res.BaseSHA); fetchBaseErr != nil {
 										succeeded = false
-										reason = fmt.Sprintf("cloud bundle verify/unbundle failed: %v", unbundleErr)
+										reason = fmt.Sprintf("cloud bundle base fetch failed: %v", fetchBaseErr)
 										refusalStatus = "delivery_refused"
 										refusalNote = reason
 									} else {
-										// 5. Enforce Z3 bounds & delivery_guardrails against authoritative unbundled diff.
-										authVerdict := assistantail.CloudResultBoundsVerdict(
-											len(unbundled.ChangedFiles),
-											unbundled.DiffLines,
-											rec.Spec.DeliveryGuardrails.MaxFiles,
-											rec.Spec.DeliveryGuardrails.MaxChangedLines,
-											true,
-										)
-										if authVerdict != "ok" {
+										var unbundleErr error
+										unbundled, unbundleErr = cloudrunner.VerifyAndUnbundle(ctx, localRepoDir, bundleBytes, res.BundleSHA256, res.BaseSHA, targetBranch)
+										if unbundleErr != nil {
 											succeeded = false
-											reason = "cloud_result_bounds:" + authVerdict
+											reason = fmt.Sprintf("cloud bundle verify/unbundle failed: %v", unbundleErr)
 											refusalStatus = "delivery_refused"
 											refusalNote = reason
 										} else {
-											staticGuardrails := rec.Spec.DeliveryGuardrails
-											staticGuardrails.RequireGreenCI = false
-											if allowed, guardReason := approval.EvaluateDeliveryGuardrails(staticGuardrails, unbundled.ChangedFiles, unbundled.DiffLines, true); !allowed {
+											// 5. Enforce Z3 bounds & delivery_guardrails against authoritative unbundled diff.
+											authVerdict := assistantail.CloudResultBoundsVerdict(
+												len(unbundled.ChangedFiles),
+												unbundled.DiffLines,
+												rec.Spec.DeliveryGuardrails.MaxFiles,
+												rec.Spec.DeliveryGuardrails.MaxChangedLines,
+												true,
+											)
+											if authVerdict != "ok" {
 												succeeded = false
-												reason = "delivery_guardrail_refused: " + guardReason
+												reason = "cloud_result_bounds:" + authVerdict
 												refusalStatus = "delivery_refused"
-												refusalNote = guardReason
+												refusalNote = reason
 											} else {
-												readyToDeliver = true
-												if summary := strings.TrimSpace(res.SummaryMD); summary != "" {
-													reason = clipCloudSummary(summary)
+												staticGuardrails := rec.Spec.DeliveryGuardrails
+												staticGuardrails.RequireGreenCI = false
+												if allowed, guardReason := approval.EvaluateDeliveryGuardrails(staticGuardrails, unbundled.ChangedFiles, unbundled.DiffLines, true); !allowed {
+													succeeded = false
+													reason = "delivery_guardrail_refused: " + guardReason
+													refusalStatus = "delivery_refused"
+													refusalNote = guardReason
+												} else {
+													readyToDeliver = true
+													if summary := strings.TrimSpace(res.SummaryMD); summary != "" {
+														reason = clipCloudSummary(summary)
+													}
 												}
 											}
 										}
@@ -769,6 +782,77 @@ func cloudRunDurationSeconds(res *cloudrunner.EpisodeResult, runs []schedule.Run
 		return 0
 	}
 	return dur
+}
+
+func isValidGitCommitSHA(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
+// ensureCloudBaseCommit ensures localRepoDir has baseSHA in its object database
+// before cloudrunner.VerifyAndUnbundle runs. When the remote base branch advances
+// after localRepoDir last fetched, Cloud Run clones the newer commit and produces
+// a bundle rooted at that commit; fetching the preset's remote/baseBranch brings
+// the prerequisite commit into localRepoDir without touching HEAD or worktree.
+func ensureCloudBaseCommit(ctx context.Context, localRepoDir, remote, baseBranch, baseSHA string) error {
+	baseSHA = strings.TrimSpace(baseSHA)
+	if !isValidGitCommitSHA(baseSHA) {
+		return nil
+	}
+	if _, err := worktree.Output(ctx, "git", []string{
+		"-C", localRepoDir,
+		"-c", "core.fsmonitor=false",
+		"cat-file", "-e", baseSHA + "^{commit}",
+	}); err == nil {
+		return nil
+	}
+	remote = strings.TrimSpace(remote)
+	if remote == "" {
+		remote = "origin"
+	}
+	if strings.HasPrefix(remote, "-") {
+		return fmt.Errorf("invalid git remote %q", remote)
+	}
+	baseBranch = strings.TrimSpace(baseBranch)
+	if strings.HasPrefix(baseBranch, "-") {
+		return fmt.Errorf("invalid git base branch %q", baseBranch)
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	args := []string{
+		"-C", localRepoDir,
+		"-c", "core.fsmonitor=false",
+		"fetch", "--no-tags", remote,
+	}
+	if baseBranch != "" {
+		args = append(args, baseBranch)
+	}
+	if _, err := worktree.Output(fetchCtx, "git", args); err != nil {
+		return fmt.Errorf("git fetch %s %s for base %s: %w", remote, baseBranch, shortCommitSHA(baseSHA), err)
+	}
+	if _, err := worktree.Output(ctx, "git", []string{
+		"-C", localRepoDir,
+		"-c", "core.fsmonitor=false",
+		"cat-file", "-e", baseSHA + "^{commit}",
+	}); err != nil {
+		// Fall back to fetching the exact commit object (e.g. if baseBranch moved or was force-pushed).
+		if _, exactErr := worktree.Output(fetchCtx, "git", []string{
+			"-C", localRepoDir,
+			"-c", "core.fsmonitor=false",
+			"fetch", "--no-tags", remote, baseSHA,
+		}); exactErr != nil {
+			return fmt.Errorf("base commit %s still missing after fetch %s %s: %w", shortCommitSHA(baseSHA), remote, baseBranch, exactErr)
+		}
+	}
+	return nil
 }
 
 func clipCloudSummary(s string) string {
