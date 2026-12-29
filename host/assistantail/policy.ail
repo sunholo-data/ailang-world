@@ -656,6 +656,51 @@ tests [
     && (earlyEndReason == "count_absent" || blockedKind == "overlap")
 }
 
+export func outboxInboxAllowed(target: string, allowlist: [string]) -> bool ! {}
+tests [
+  (("user", ["user", "ohmyailang"]), true),
+  (("ohmyailang", ["user", "ohmyailang", "ailang-ops"]), true),
+  (("ailang-ops", ["user", "ohmyailang"]), false),
+  (("user", []), false),
+  (("", ["", "user"]), false),
+  ((" user ", ["user"]), false),
+  (("USER", ["user"]), false)
+]
+{
+  let t = trim(target);
+  t != "" && t == target && foldl(\acc x. acc || x == target, false, allowlist)
+}
+
+export func classifySummarySignal(line: string) -> string ! {}
+tests [
+  ("[DECISION] Choose SQLite vs Postgres", "decision"),
+  ("- [DECISION] Choose SQLite vs Postgres", "decision"),
+  ("* [NEEDS-DESIGN] Auth flow needs spec", "needs_design"),
+  ("[NEEDS-DESIGN] Need spec for outbox", "needs_design"),
+  ("  [ROADMAP-GAP] Bytecode VM lacks regex", "roadmap_gap"),
+  ("[QUESTION] Should we enable auto-merge?", "question"),
+  ("[HANDOFF:ailang-ops] Deploy updated binary", "handoff"),
+  ("- [HANDOFF:ohmyailang] Review PR #42", "handoff"),
+  ("FIXED: #1234", "fixed"),
+  ("- FIXED: #99 (https://github.com/org/repo/pull/100)", "fixed"),
+  ("FIXED:#55", "fixed"),
+  ("[HANDOFF:] missing target", ""),
+  ("Mentioned [DECISION] in the middle of prose", ""),
+  ("Regular summary line", ""),
+  ("", "")
+]
+{
+  let t = trim(line);
+  let s = if startsWith(t, "- ") || startsWith(t, "* ") then trim(substring(t, 2, strLength(t))) else t;
+  if startsWith(s, "[DECISION]") then "decision"
+  else if startsWith(s, "[NEEDS-DESIGN]") then "needs_design"
+  else if startsWith(s, "[ROADMAP-GAP]") then "roadmap_gap"
+  else if startsWith(s, "[QUESTION]") then "question"
+  else if startsWith(s, "[HANDOFF:") && !(startsWith(s, "[HANDOFF:]")) && contains(s, "]") then "handoff"
+  else if startsWith(s, "FIXED: #") || startsWith(s, "FIXED:#") then "fixed"
+  else ""
+}
+
 func truncStr(s: string, maxLen: int) -> string ! {} {
   if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
 }

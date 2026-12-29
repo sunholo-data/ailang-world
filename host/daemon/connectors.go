@@ -184,6 +184,26 @@ func (dc *daemonConnectors) setGHRunner(r connector.GHRunner) {
 	}
 }
 
+func (dc *daemonConnectors) ailangMessagesConfig() *connector.Config {
+	if dc == nil {
+		return nil
+	}
+	dc.reloadIfChanged()
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+	for _, cfg := range dc.configs {
+		if cfg != nil && cfg.Transport == connector.TransportAilangMessages {
+			cp := *cfg
+			if cfg.MessagesStore != nil {
+				st := *cfg.MessagesStore
+				cp.MessagesStore = &st
+			}
+			return &cp
+		}
+	}
+	return nil
+}
+
 func (dc *daemonConnectors) gatewayFor(binding *authority.SessionBinding) *connector.Gateway {
 	if dc == nil || binding == nil {
 		return nil

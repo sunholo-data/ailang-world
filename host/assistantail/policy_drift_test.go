@@ -169,3 +169,42 @@ func TestPolicyCloudRunnerDrift(t *testing.T) {
 		t.Fatalf("replayed %d rows, want %d", count, wantRows)
 	}
 }
+
+func TestPolicySettlementOutboxDrift(t *testing.T) {
+	allLaws := sketchtest.Load(t, "policy.ail", "assistantail/policy")
+	subset := map[string][]sketchtest.Row{}
+	for _, name := range []string{
+		"outboxInboxAllowed",
+		"classifySummarySignal",
+	} {
+		rows, ok := allLaws[name]
+		if !ok {
+			t.Fatalf("missing law %q in policy.ail", name)
+		}
+		subset[name] = rows
+	}
+	const wantRows = 7 + 15 // 22 inline test rows
+	count := sketchtest.Replay(t, subset, map[string]sketchtest.Mirror{
+		"outboxInboxAllowed": func(t testing.TB, a []any) any {
+			rawList, ok := a[1].([]any)
+			if !ok {
+				t.Fatalf("arg 1 is %T, want []any", a[1])
+			}
+			allowlist := make([]string, len(rawList))
+			for i, item := range rawList {
+				s, ok := item.(string)
+				if !ok {
+					t.Fatalf("allowlist[%d] is %T, want string", i, item)
+				}
+				allowlist[i] = s
+			}
+			return OutboxInboxAllowed(sketchtest.Str(t, a, 0), allowlist)
+		},
+		"classifySummarySignal": func(t testing.TB, a []any) any {
+			return ClassifySummarySignal(sketchtest.Str(t, a, 0))
+		},
+	}, wantRows)
+	if count != wantRows {
+		t.Fatalf("replayed %d rows, want %d", count, wantRows)
+	}
+}

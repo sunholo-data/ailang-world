@@ -450,44 +450,48 @@ type Daemon struct {
 	surfaceUsage surfaceUsageMemo
 	// execProfilesDir and presetsDir are read-only operator directories surfaced
 	// on GET /surface/profiles.json and GET /surface/presets.json (row 269).
-	execProfilesDir         string
-	presetsDir              string
-	allowanceChallenges     allowanceChallengeStore
-	uiErrors                surfaceUIErrorLog
-	uiFeedbackMu            sync.Mutex
-	uiNoteAssignMu          sync.Mutex
-	uiNoteSweepAfter        int64 // unix time; only the scheduler tick touches it
-	uiTelemetryMu           sync.Mutex
-	appRunsMu               sync.Mutex
-	docparseBin             string
-	docparseRunner          func(ctx context.Context, workdir string, args []string) ([]byte, error)
-	agentqBin               string
-	agentqRunner            func(ctx context.Context, workdir string, args []string) ([]byte, error)
+	execProfilesDir           string
+	presetsDir                string
+	allowanceChallenges       allowanceChallengeStore
+	uiErrors                  surfaceUIErrorLog
+	uiFeedbackMu              sync.Mutex
+	uiNoteAssignMu            sync.Mutex
+	uiNoteSweepAfter          int64 // unix time; only the scheduler tick touches it
+	uiTelemetryMu             sync.Mutex
+	appRunsMu                 sync.Mutex
+	docparseBin               string
+	docparseRunner            func(ctx context.Context, workdir string, args []string) ([]byte, error)
+	agentqBin                 string
+	agentqRunner              func(ctx context.Context, workdir string, args []string) ([]byte, error)
 	assistantRunner           func(ctx context.Context, engine, prompt string) (string, error)
 	assistantCLIRunner        func(ctx context.Context, args []string) (string, error)
 	assistantScreenshotRunner func(ctx context.Context, url string, width, height int) ([]byte, error)
 	assistantPolicyRunner     func(ctx context.Context, env assistantail.Envelope) (assistantail.Result, error)
-	earlyEnd                earlyEndState
-	episodeLauncher         func(episodeLaunchExec) error
-	episodeGuardCheck       func(context.Context, episodeguard.Request) (episodeguard.Reservation, error)
-	claudeTokenLookup       func() (string, string)
-	freeMemoryMB            func(context.Context) (int64, error)
-	providerQuotaEnabled    bool
-	providerQuotaProbe      func(context.Context) ([]byte, error)
-	providerQuotas          providerQuotaCache
-	schedulerDeliveryRunner func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
-	schedules               *schedule.Store
-	schedulerLogReasons     map[string]string
-	schedulerMu             sync.Mutex
-	schedulerCancel         context.CancelFunc
-	schedulerDone           chan struct{}
-	cloudRunnerMu           sync.Mutex
-	cloudRunner             cloudrunner.Dispatcher
-	cloudHMACKey            []byte
-	cloudDeliverFunc        func(ctx context.Context, rec schedule.ScheduleRecord, episodeID, localRepoDir, baseBranch, targetBranch, headSHA string, unbundled cloudrunner.UnbundleInfo, now time.Time) (schedulerDeliveryResult, error)
-	appsDir                 string // row 274 M1: GET /surface/apps.json
-	connectors              *daemonConnectors
-	allowDomainPrepared     allowDomainChallengeStore
+	earlyEnd                  earlyEndState
+	episodeLauncher           func(episodeLaunchExec) error
+	episodeGuardCheck         func(context.Context, episodeguard.Request) (episodeguard.Reservation, error)
+	claudeTokenLookup         func() (string, string)
+	freeMemoryMB              func(context.Context) (int64, error)
+	providerQuotaEnabled      bool
+	providerQuotaProbe        func(context.Context) ([]byte, error)
+	providerQuotas            providerQuotaCache
+	schedulerDeliveryRunner   func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
+	schedules                 *schedule.Store
+	schedulerLogReasons       map[string]string
+	schedulerMu               sync.Mutex
+	schedulerCancel           context.CancelFunc
+	schedulerDone             chan struct{}
+	cloudRunnerMu             sync.Mutex
+	cloudRunner               cloudrunner.Dispatcher
+	cloudHMACKey              []byte
+	cloudDeliverFunc          func(ctx context.Context, rec schedule.ScheduleRecord, episodeID, localRepoDir, baseBranch, targetBranch, headSHA string, unbundled cloudrunner.UnbundleInfo, now time.Time) (schedulerDeliveryResult, error)
+	outboxMu                  sync.Mutex
+	outboxSent                map[string]struct{}
+	outboxSentOrd             []string
+	outboxSender              outboxSendFunc
+	appsDir                   string // row 274 M1: GET /surface/apps.json
+	connectors                *daemonConnectors
+	allowDomainPrepared       allowDomainChallengeStore
 
 	// resolver maps an inbound Authorization: Bearer session credential to a
 	// binding (w-session-authority D5/D6). New wires it to authority.New over

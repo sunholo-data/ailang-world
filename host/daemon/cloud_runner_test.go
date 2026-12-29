@@ -1047,3 +1047,333 @@ func TestCloudHMACKeyReads0600FileBesideDB(t *testing.T) {
 		t.Fatalf("getCloudHMACKey() = %q, want %q", got, "shared-cloud-hmac-secret")
 	}
 }
+
+func writeCloudPresetFileFull(t *testing.T, presetsDir, name, project, region, job string, maxConcurrent, jobMaxConcurrent int) string {
+	t.Helper()
+	runner := map[string]any{
+		"kind":           "cloud_run",
+		"project":        project,
+		"region":         region,
+		"job":            job,
+		"gcs_bucket":     "sunholo-world-episodes",
+		"timeout_s":      3600,
+		"max_concurrent": maxConcurrent,
+	}
+	if jobMaxConcurrent > 0 {
+		runner["job_max_concurrent"] = jobMaxConcurrent
+	}
+	doc := map[string]any{
+		"schema": "world/preset/v1",
+		"name":   name,
+		"repo":   "https://github.com/sunholo-data/ailang.git",
+		"remote": "origin",
+		"base":   "dev",
+		"agent":  "codex",
+		"model":  "gpt-5.4",
+		"ttl_s":  3600,
+		"grants": []map[string]any{{"set": "se-tools", "budget": 50}},
+		"runner": runner,
+	}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(presetsDir, name+".json"), string(raw))
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func TestCloudRunnerPerJobConcurrencySerialization(t *testing.T) {
+	t.Run("distinct_presets_same_job_serialize_with_job_max_concurrent_1_and_retry_next_tick", func(t *testing.T) {
+		a, _, _ := setupEpisodeLaunchRig(t)
+		now := time.Unix(a.d.approveNow(), 0).UTC()
+		hmacKey := []byte("0123456789abcdef0123456789abcdef")
+		a.d.SetCloudHMACKey(hmacKey)
+
+		shaA := writeCloudPresetFileFull(t, a.d.presetsDir, "ailang-backlog-cloud", "ailang-multivac", "europe-west1", "ailang-agent-executor-codex-go", 4, 1)
+		shaB := writeCloudPresetFileFull(t, a.d.presetsDir, "docs-mission-cloud", "ailang-multivac", "europe-west1", "ailang-agent-executor-codex-go", 4, 1)
+		seedStandingAllowanceWithID(t, a, "sa-0000000000000011", "ailang-backlog-cloud", shaA, 10, now.Unix()+86400)
+		seedStandingAllowanceWithID(t, a, "sa-0000000000000012", "docs-mission-cloud", shaB, 10, now.Unix()+86400)
+
+		fake := newFakeCloudDispatcher()
+		a.d.SetCloudRunner(fake)
+
+		specA := approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              "ailang-backlog",
+			Name:            "AILANG Backlog",
+			Preset:          "ailang-backlog-cloud",
+			PresetSHA256:    shaA,
+			Task:            "Work backlog",
+			TriggerKind:     approval.TriggerInterval,
+			EverySeconds:    3600,
+			AllowAutonomous: true,
+			CircuitBreaker:  approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 1},
+		}
+		specB := approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              "docs-mission",
+			Name:            "Docs Mission",
+			Preset:          "docs-mission-cloud",
+			PresetSHA256:    shaB,
+			Task:            "Update docs",
+			TriggerKind:     approval.TriggerInterval,
+			EverySeconds:    3600,
+			AllowAutonomous: true,
+			CircuitBreaker:  approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 1},
+		}
+		if _, err := a.d.schedules.Upsert(specA, now.Add(-2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.d.schedules.Upsert(specB, now.Add(-2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+
+		// Tick 1: ailang-backlog launches first (sorted ID order); docs-mission is serialized on the same job.
+		a.d.runSchedulerTick(context.Background(), now)
+
+		if len(fake.dispatched) != 1 || fake.dispatched[0].ScheduleID != "ailang-backlog" {
+			t.Fatalf("expected only ailang-backlog dispatched on tick 1, got %+v", fake.dispatched)
+		}
+		recA, _ := a.d.schedules.Get("ailang-backlog")
+		recB, _ := a.d.schedules.Get("docs-mission")
+		if recA.ActiveEpisode == "" || recA.ActiveCloudExecution == "" {
+			t.Fatalf("expected ailang-backlog active, got %+v", recA)
+		}
+		if recB.ActiveEpisode != "" {
+			t.Fatalf("expected docs-mission blocked, not active: %+v", recB)
+		}
+		if recB.Blocked.Kind != "cloud_concurrency" || !strings.Contains(recB.Blocked.Detail, "job ailang-agent-executor-codex-go (1/1 active)") {
+			t.Fatalf("docs-mission Blocked = %+v, want kind=cloud_concurrency detail containing 'job ailang-agent-executor-codex-go (1/1 active)'", recB.Blocked)
+		}
+		if recB.Paused || recB.Breaker.Paused || recB.Breaker.ConsecutiveFailures != 0 {
+			t.Fatalf("job concurrency block must be non-punitive: paused=%v breaker=%+v", recB.Paused, recB.Breaker)
+		}
+		if got := a.d.activeCloudRunsForJob("ailang-multivac", "europe-west1", "ailang-agent-executor-codex-go"); got != 1 {
+			t.Fatalf("activeCloudRunsForJob = %d, want 1", got)
+		}
+
+		// Complete ailang-backlog and run the next tick (30s later): docs-mission must now automatically launch!
+		resA := &cloudrunner.EpisodeResult{
+			Schema:        cloudrunner.ResultSchema,
+			EpisodeID:     recA.ActiveEpisode,
+			ExecutionName: recA.ActiveCloudExecution,
+			ExitCode:      0,
+			Outcome:       "ok",
+			SummaryMD:     "Done",
+		}
+		if _, err := cloudrunner.SignResult(resA, hmacKey); err != nil {
+			t.Fatal(err)
+		}
+		fake.mu.Lock()
+		fake.pollStates[recA.ActiveCloudExecution] = cloudrunner.ExecutionStatus{
+			Name:  recA.ActiveCloudExecution,
+			State: cloudrunner.StateSucceeded,
+		}
+		fake.results[recA.ActiveCloudResultURI] = resA
+		fake.mu.Unlock()
+
+		a.d.runSchedulerTick(context.Background(), now.Add(30*time.Second))
+
+		if len(fake.dispatched) != 2 || fake.dispatched[1].ScheduleID != "docs-mission" {
+			t.Fatalf("expected docs-mission to launch once job slot freed, got %+v", fake.dispatched)
+		}
+		recB, _ = a.d.schedules.Get("docs-mission")
+		if recB.ActiveEpisode == "" || recB.ActiveCloudExecution == "" {
+			t.Fatalf("expected docs-mission active on tick 2, got %+v", recB)
+		}
+	})
+
+	t.Run("distinct_presets_same_job_serialize_when_active_preset_sets_max_concurrent_1", func(t *testing.T) {
+		a, _, _ := setupEpisodeLaunchRig(t)
+		now := time.Unix(a.d.approveNow(), 0).UTC()
+
+		// Preset A sets max_concurrent: 1 (no job_max_concurrent); Preset B sets max_concurrent: 4 (no job_max_concurrent).
+		// Taking min cap across active + candidate must serialize B behind A!
+		shaA := writeCloudPresetFileFull(t, a.d.presetsDir, "ailang-v1-cloud", "ailang-multivac", "europe-west1", "ailang-agent-executor-codex-go", 1, 0)
+		shaB := writeCloudPresetFileFull(t, a.d.presetsDir, "docs-mission-cloud", "ailang-multivac", "europe-west1", "ailang-agent-executor-codex-go", 4, 0)
+		seedStandingAllowanceWithID(t, a, "sa-0000000000000021", "ailang-v1-cloud", shaA, 10, now.Unix()+86400)
+		seedStandingAllowanceWithID(t, a, "sa-0000000000000022", "docs-mission-cloud", shaB, 10, now.Unix()+86400)
+
+		fake := newFakeCloudDispatcher()
+		a.d.SetCloudRunner(fake)
+
+		specA := approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              "ailang-v1",
+			Name:            "AILANG v1",
+			Preset:          "ailang-v1-cloud",
+			PresetSHA256:    shaA,
+			Task:            "Work v1",
+			TriggerKind:     approval.TriggerInterval,
+			EverySeconds:    3600,
+			AllowAutonomous: true,
+		}
+		if _, err := a.d.schedules.Upsert(specA, now.Add(-2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.d.schedules.RecordStartCloud(
+			"ailang-v1",
+			"sched-v1-active",
+			"ailang-v1-cloud",
+			"projects/ailang-multivac/locations/europe-west1/jobs/ailang-agent-executor-codex-go/executions/exec-v1",
+			"gs://sunholo-world-episodes/episodes/sched-v1-active/result.json",
+			now.Add(-5*time.Minute),
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		specB := approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              "docs-mission",
+			Name:            "Docs Mission",
+			Preset:          "docs-mission-cloud",
+			PresetSHA256:    shaB,
+			Task:            "Update docs",
+			TriggerKind:     approval.TriggerInterval,
+			EverySeconds:    3600,
+			AllowAutonomous: true,
+			CircuitBreaker:  approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 1},
+		}
+		if _, err := a.d.schedules.Upsert(specB, now.Add(-2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+
+		a.d.runSchedulerTick(context.Background(), now)
+
+		if len(fake.dispatched) != 0 {
+			t.Fatalf("expected 0 dispatches while job held by max_concurrent=1 preset, got %d", len(fake.dispatched))
+		}
+		recB, _ := a.d.schedules.Get("docs-mission")
+		if recB.Blocked.Kind != "cloud_concurrency" || !strings.Contains(recB.Blocked.Detail, "job ailang-agent-executor-codex-go (1/1 active)") {
+			t.Fatalf("unexpected Blocked state: %+v", recB.Blocked)
+		}
+	})
+
+	t.Run("active_execution_path_counts_even_if_preset_changed_after_launch", func(t *testing.T) {
+		a, _, _ := setupEpisodeLaunchRig(t)
+		now := time.Unix(a.d.approveNow(), 0).UTC()
+
+		// Preset A was later edited to point to a different job, but its active execution
+		// path still targets ailang-agent-executor-codex-go.
+		shaA := writeCloudPresetFileFull(t, a.d.presetsDir, "preset-edited-cloud", "ailang-multivac", "europe-west1", "some-other-job", 4, 4)
+		shaB := writeCloudPresetFileFull(t, a.d.presetsDir, "docs-mission-cloud", "ailang-multivac", "europe-west1", "ailang-agent-executor-codex-go", 4, 1)
+		seedStandingAllowanceWithID(t, a, "sa-0000000000000031", "preset-edited-cloud", shaA, 10, now.Unix()+86400)
+		seedStandingAllowanceWithID(t, a, "sa-0000000000000032", "docs-mission-cloud", shaB, 10, now.Unix()+86400)
+
+		fake := newFakeCloudDispatcher()
+		a.d.SetCloudRunner(fake)
+
+		specA := approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              "edited-active",
+			Name:            "Edited Active",
+			Preset:          "preset-edited-cloud",
+			PresetSHA256:    shaA,
+			Task:            "Old work",
+			TriggerKind:     approval.TriggerInterval,
+			EverySeconds:    3600,
+			AllowAutonomous: true,
+		}
+		if _, err := a.d.schedules.Upsert(specA, now.Add(-2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		_ = a.d.schedules.RecordStartCloud(
+			"edited-active",
+			"sched-old-exec",
+			"preset-edited-cloud",
+			"projects/ailang-multivac/locations/europe-west1/jobs/ailang-agent-executor-codex-go/executions/exec-legacy",
+			"gs://sunholo-world-episodes/episodes/sched-old-exec/result.json",
+			now.Add(-5*time.Minute),
+		)
+
+		if got := a.d.activeCloudRunsForJob("ailang-multivac", "europe-west1", "ailang-agent-executor-codex-go"); got != 1 {
+			t.Fatalf("activeCloudRunsForJob = %d, want 1", got)
+		}
+
+		specB := approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              "docs-mission",
+			Name:            "Docs Mission",
+			Preset:          "docs-mission-cloud",
+			PresetSHA256:    shaB,
+			Task:            "Docs pass",
+			TriggerKind:     approval.TriggerInterval,
+			EverySeconds:    3600,
+			AllowAutonomous: true,
+		}
+		if _, err := a.d.schedules.Upsert(specB, now.Add(-2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+
+		a.d.runSchedulerTick(context.Background(), now)
+
+		if len(fake.dispatched) != 0 {
+			t.Fatalf("expected 0 dispatches while execution path holds target job, got %d", len(fake.dispatched))
+		}
+		recB, _ := a.d.schedules.Get("docs-mission")
+		if recB.Blocked.Kind != "cloud_concurrency" || !strings.Contains(recB.Blocked.Detail, "job ailang-agent-executor-codex-go (1/1 active)") {
+			t.Fatalf("unexpected Blocked state: %+v", recB.Blocked)
+		}
+	})
+
+	t.Run("distinct_jobs_run_concurrently", func(t *testing.T) {
+		a, _, _ := setupEpisodeLaunchRig(t)
+		now := time.Unix(a.d.approveNow(), 0).UTC()
+
+		shaA := writeCloudPresetFileFull(t, a.d.presetsDir, "job-alpha-cloud", "ailang-multivac", "europe-west1", "ailang-agent-executor-codex-go", 1, 1)
+		shaB := writeCloudPresetFileFull(t, a.d.presetsDir, "job-beta-cloud", "ailang-multivac", "europe-west1", "ailang-agent-executor-claude-go", 1, 1)
+		seedStandingAllowanceWithID(t, a, "sa-0000000000000041", "job-alpha-cloud", shaA, 10, now.Unix()+86400)
+		seedStandingAllowanceWithID(t, a, "sa-0000000000000042", "job-beta-cloud", shaB, 10, now.Unix()+86400)
+
+		fake := newFakeCloudDispatcher()
+		a.d.SetCloudRunner(fake)
+
+		for _, item := range []struct {
+			id, preset, sha string
+		}{
+			{"sched-alpha", "job-alpha-cloud", shaA},
+			{"sched-beta", "job-beta-cloud", shaB},
+		} {
+			spec := approval.ScheduleSpec{
+				Schema:          approval.ScheduleSchema,
+				ID:              item.id,
+				Name:            item.id,
+				Preset:          item.preset,
+				PresetSHA256:    item.sha,
+				Task:            "Work on " + item.id,
+				TriggerKind:     approval.TriggerInterval,
+				EverySeconds:    3600,
+				AllowAutonomous: true,
+			}
+			if _, err := a.d.schedules.Upsert(spec, now.Add(-2*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		a.d.runSchedulerTick(context.Background(), now)
+
+		if len(fake.dispatched) != 2 {
+			t.Fatalf("expected both distinct jobs to dispatch concurrently, got %d dispatches", len(fake.dispatched))
+		}
+		if got := a.d.activeCloudRunsForJob("ailang-multivac", "europe-west1", "ailang-agent-executor-codex-go"); got != 1 {
+			t.Fatalf("activeCloudRunsForJob(codex) = %d, want 1", got)
+		}
+		if got := a.d.activeCloudRunsForJob("ailang-multivac", "europe-west1", "ailang-agent-executor-claude-go"); got != 1 {
+			t.Fatalf("activeCloudRunsForJob(claude) = %d, want 1", got)
+		}
+	})
+
+	t.Run("presetRunnerSpec_accepts_job_max_concurrent_and_validates_bounds", func(t *testing.T) {
+		good := []byte(`{"runner":{"kind":"cloud_run","project":"ailang-multivac","region":"europe-west1","job":"exec-1","gcs_bucket":"my-bucket","max_concurrent":4,"job_max_concurrent":1}}`)
+		spec, err := presetRunnerSpec(good)
+		if err != nil || spec == nil || spec.JobMaxConcurrent != 1 {
+			t.Fatalf("presetRunnerSpec(good) = (%+v, %v), want JobMaxConcurrent=1", spec, err)
+		}
+
+		bad := []byte(`{"runner":{"kind":"cloud_run","project":"ailang-multivac","region":"europe-west1","job":"exec-1","gcs_bucket":"my-bucket","job_max_concurrent":17}}`)
+		if _, err := presetRunnerSpec(bad); err == nil {
+			t.Fatal("presetRunnerSpec accepted job_max_concurrent=17")
+		}
+	})
+}

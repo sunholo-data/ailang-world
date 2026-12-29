@@ -10,6 +10,7 @@ import (
 	"math"
 	"path"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -48,7 +49,17 @@ const (
 
 	// maxMinFreeMemoryMB caps ScheduleSpec.MinFreeMemoryMB (64 GiB).
 	maxMinFreeMemoryMB int64 = 65536
+
+	// maxOutboxInboxes caps ScheduleSpec.OutboxInboxes.
+	maxOutboxInboxes = 16
 )
+
+var outboxInboxPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+// isValidOutboxInbox reports whether inbox conforms to the strict outbox inbox grammar.
+func isValidOutboxInbox(inbox string) bool {
+	return outboxInboxPattern.MatchString(inbox)
+}
 
 var (
 	ErrQuotaInvalid    = errors.New("approval: quota: invalid quota policy")
@@ -666,6 +677,8 @@ type ScheduleSpec struct {
 	Quotas                    QuotaPolicy          `json:"quotas,omitempty"`
 	CircuitBreaker            CircuitBreakerPolicy `json:"circuit_breaker,omitempty"`
 	OverlapPolicy             string               `json:"overlap_policy,omitempty"` // "skip" default
+	OutboxInboxes             []string             `json:"outbox_inboxes,omitempty"` // optional allowlist of target ailang-messages inboxes
+	FeedbackInbox             string               `json:"feedback_inbox,omitempty"` // optional target inbox for escalations (defaults to "user" when allowlisted)
 }
 
 // Validate checks every structural, trigger, quota, and circuit-breaker invariant on s.
@@ -780,6 +793,24 @@ func (s ScheduleSpec) Validate() error {
 	}
 	if err := s.CircuitBreaker.Validate(); err != nil {
 		return err
+	}
+	if len(s.OutboxInboxes) > maxOutboxInboxes {
+		return fmt.Errorf("%w: outbox_inboxes has %d entries, max %d", ErrScheduleInvalid, len(s.OutboxInboxes), maxOutboxInboxes)
+	}
+	if len(s.OutboxInboxes) > 0 {
+		seen := make(map[string]struct{}, len(s.OutboxInboxes))
+		for i, inbox := range s.OutboxInboxes {
+			if !isValidOutboxInbox(inbox) {
+				return fmt.Errorf("%w: outbox_inboxes[%d]: invalid inbox %q", ErrScheduleInvalid, i, inbox)
+			}
+			if _, dup := seen[inbox]; dup {
+				return fmt.Errorf("%w: outbox_inboxes[%d]: duplicate inbox %q", ErrScheduleInvalid, i, inbox)
+			}
+			seen[inbox] = struct{}{}
+		}
+	}
+	if s.FeedbackInbox != "" && !isValidOutboxInbox(s.FeedbackInbox) {
+		return fmt.Errorf("%w: invalid feedback_inbox %q", ErrScheduleInvalid, s.FeedbackInbox)
 	}
 	return nil
 }

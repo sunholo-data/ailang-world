@@ -72,14 +72,46 @@ var (
 
 // RunnerSpec configures where episodes for a preset execute.
 type RunnerSpec struct {
-	Kind          string   `json:"kind"`
-	Project       string   `json:"project,omitempty"`
-	Region        string   `json:"region,omitempty"`
-	Job           string   `json:"job,omitempty"`
-	GCSBucket     string   `json:"gcs_bucket,omitempty"`
-	TimeoutS      int      `json:"timeout_s,omitempty"`
-	MaxConcurrent int      `json:"max_concurrent,omitempty"`
-	ContainerArgs []string `json:"container_args,omitempty"`
+	Kind             string   `json:"kind"`
+	Project          string   `json:"project,omitempty"`
+	Region           string   `json:"region,omitempty"`
+	Job              string   `json:"job,omitempty"`
+	GCSBucket        string   `json:"gcs_bucket,omitempty"`
+	TimeoutS         int      `json:"timeout_s,omitempty"`
+	MaxConcurrent    int      `json:"max_concurrent,omitempty"`
+	JobMaxConcurrent int      `json:"job_max_concurrent,omitempty"`
+	ContainerArgs    []string `json:"container_args,omitempty"`
+}
+
+// JobKey constructs the canonical "project/region/job" identifier for a Cloud Run Job.
+// Returns "" if any component is empty.
+func JobKey(project, region, job string) string {
+	p := strings.TrimSpace(project)
+	r := strings.TrimSpace(region)
+	j := strings.TrimSpace(job)
+	if p == "" || r == "" || j == "" {
+		return ""
+	}
+	return p + "/" + r + "/" + j
+}
+
+// ParseExecutionJobKey extracts (project, region, job) from a Cloud Run v2
+// execution resource name: projects/{project}/locations/{region}/jobs/{job}/executions/{exec}.
+func ParseExecutionJobKey(execName string) (project, region, job string, ok bool) {
+	m := cloudRunExecNameRe.FindStringSubmatch(strings.TrimSpace(execName))
+	if len(m) != 5 {
+		return "", "", "", false
+	}
+	return m[1], m[2], m[3], true
+}
+
+// JobKey returns the canonical "project/region/job" key for a cloud_run RunnerSpec,
+// or "" for nil/local specs.
+func (r *RunnerSpec) JobKey() string {
+	if r == nil || !r.IsCloudRun() {
+		return ""
+	}
+	return JobKey(r.Project, r.Region, r.Job)
 }
 
 // IsCloudRun reports whether r selects the Cloud Run executor backend.
@@ -144,18 +176,27 @@ func (r *RunnerSpec) EffectiveMaxConcurrent() int {
 	return r.MaxConcurrent
 }
 
+// EffectiveJobMaxConcurrent returns the configured per-job concurrency cap,
+// falling back to EffectiveMaxConcurrent when job_max_concurrent is omitted (0).
+func (r *RunnerSpec) EffectiveJobMaxConcurrent() int {
+	if r != nil && r.JobMaxConcurrent > 0 {
+		return r.JobMaxConcurrent
+	}
+	return r.EffectiveMaxConcurrent()
+}
+
 // Validate enforces strict runner configuration rules.
 // A nil spec or kind ""/"local" forbids cloud-only fields.
 // Kind "cloud_run" requires safe GCP project, region, job, and gcs_bucket identifiers
-// and bounds timeout_s (<= 14400) and max_concurrent (<= 16).
+// and bounds timeout_s (<= 14400), max_concurrent (<= 16), and job_max_concurrent (<= 16).
 func (r *RunnerSpec) Validate() error {
 	if r == nil {
 		return nil
 	}
 	switch r.Kind {
 	case "", RunnerKindLocal:
-		if r.Project != "" || r.Region != "" || r.Job != "" || r.GCSBucket != "" || r.TimeoutS != 0 || r.MaxConcurrent != 0 || len(r.ContainerArgs) > 0 {
-			return errors.New("runner: local runner forbids cloud-only fields (project, region, job, gcs_bucket, timeout_s, max_concurrent, container_args)")
+		if r.Project != "" || r.Region != "" || r.Job != "" || r.GCSBucket != "" || r.TimeoutS != 0 || r.MaxConcurrent != 0 || r.JobMaxConcurrent != 0 || len(r.ContainerArgs) > 0 {
+			return errors.New("runner: local runner forbids cloud-only fields (project, region, job, gcs_bucket, timeout_s, max_concurrent, job_max_concurrent, container_args)")
 		}
 		return nil
 	case RunnerKindCloudRun:
@@ -176,6 +217,9 @@ func (r *RunnerSpec) Validate() error {
 		}
 		if r.MaxConcurrent < 0 || r.MaxConcurrent > MaxMaxConcurrent {
 			return fmt.Errorf("runner: max_concurrent %d out of range [0, %d]", r.MaxConcurrent, MaxMaxConcurrent)
+		}
+		if r.JobMaxConcurrent < 0 || r.JobMaxConcurrent > MaxMaxConcurrent {
+			return fmt.Errorf("runner: job_max_concurrent %d out of range [0, %d]", r.JobMaxConcurrent, MaxMaxConcurrent)
 		}
 		if len(r.ContainerArgs) > MaxContainerArgs {
 			return fmt.Errorf("runner: container_args has %d entries, max %d", len(r.ContainerArgs), MaxContainerArgs)

@@ -494,6 +494,10 @@ func TestScheduleSpecValidate(t *testing.T) {
 			s.FallbackPresets = []string{"fb-1", "fb-2", "fb-3", "fb-4"}
 			s.MinFreeMemoryMB = 65536
 		}},
+		{"outbox-inboxes-and-feedback-inbox", func(s *ScheduleSpec) {
+			s.OutboxInboxes = []string{"user", "ohmyailang", "ailang-ops", "team_1.ops"}
+			s.FeedbackInbox = "user"
+		}},
 	} {
 		t.Run("valid/"+tc.name, func(t *testing.T) {
 			s := validCron
@@ -531,6 +535,31 @@ func TestScheduleSpecValidate(t *testing.T) {
 		}},
 		{"min-free-memory-too-large", func(s *ScheduleSpec) {
 			s.MinFreeMemoryMB = 65537
+		}},
+		{"outbox-inbox-uppercase", func(s *ScheduleSpec) {
+			s.OutboxInboxes = []string{"User"}
+		}},
+		{"outbox-inbox-leading-dash", func(s *ScheduleSpec) {
+			s.OutboxInboxes = []string{"-ops"}
+		}},
+		{"outbox-inbox-slash", func(s *ScheduleSpec) {
+			s.OutboxInboxes = []string{"a/b"}
+		}},
+		{"outbox-inbox-too-long", func(s *ScheduleSpec) {
+			s.OutboxInboxes = []string{strings.Repeat("a", 65)}
+		}},
+		{"outbox-inbox-duplicate", func(s *ScheduleSpec) {
+			s.OutboxInboxes = []string{"user", "user"}
+		}},
+		{"outbox-inbox-too-many", func(s *ScheduleSpec) {
+			inboxes := make([]string, maxOutboxInboxes+1)
+			for i := range inboxes {
+				inboxes[i] = "inbox-" + string(rune('a'+i))
+			}
+			s.OutboxInboxes = inboxes
+		}},
+		{"feedback-inbox-invalid", func(s *ScheduleSpec) {
+			s.FeedbackInbox = "Bad Inbox!"
 		}},
 	} {
 		t.Run("invalid/"+tc.name, func(t *testing.T) {

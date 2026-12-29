@@ -1067,7 +1067,8 @@ rows = {"actionKindAllowed": 9, "cliCommandAllowed": 12, "finishOutcomeFailed": 
         "agentProviderBucket": 7, "providerQuotaAllows": 8,
         "normalizeRunnerKind": 5, "cloudConcurrencyAllows": 9,
         "cloudResultBoundsVerdict": 9, "cloudEpisodeOverlayState": 8,
-        "cloudEpisodeRetained": 7, "clearOrphanAllowed": 10}
+        "cloudEpisodeRetained": 7, "clearOrphanAllowed": 10,
+        "outboxInboxAllowed": 7, "classifySummarySignal": 15}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:

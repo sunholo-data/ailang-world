@@ -1281,6 +1281,16 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					d.forgetScheduleRefusals(id)
 					return false
 				}
+				if !operator && len(rec.Spec.OutboxInboxes) > 0 {
+					summaryMD, _ := d.uiNoteClaimText(ctx, finishedEpisode, nowUTC)
+					d.emitSettlementOutbox(ctx, rec, settlementOutboxInput{
+						EpisodeID:    finishedEpisode,
+						SummaryMD:    summaryMD,
+						DeliveryNote: rec.LastDeliveryNote,
+						PRURL:        rec.LastPRURL,
+						OriginInbox:  outboxOriginInbox(rec.Spec),
+					})
+				}
 			}
 			return true
 		}() {
@@ -1379,14 +1389,11 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				continue
 			}
 			if runnerSpec != nil && runnerSpec.IsCloudRun() {
-				activeCloud := d.activeCloudRunsForPreset(cand)
-				maxCloud := runnerSpec.EffectiveMaxConcurrent()
-				if !assistantail.CloudConcurrencyAllows(activeCloud, maxCloud) {
-					detail := fmt.Sprintf("%s (%d/%d active)", cand, activeCloud, maxCloud)
+				if blocked, detail, skipReason := d.checkCloudConcurrency(cand, *runnerSpec); blocked {
 					if singleBlockKind == "" {
 						singleBlockKind, singleBlockDetail = "cloud_concurrency", detail
 					}
-					skipReasons = append(skipReasons, fmt.Sprintf("%s: cloud_concurrency (%d/%d)", cand, activeCloud, maxCloud))
+					skipReasons = append(skipReasons, skipReason)
 					continue
 				}
 				episodeID, execRef, dispatchErr := d.dispatchCloudScheduledEpisode(ctx, rec, cand, candSHA, raw, *runnerSpec, nowUTC)
@@ -1753,16 +1760,15 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 				if runnerErr != nil {
 					status, class, reason = http.StatusBadRequest, "InvalidRunner", runnerErr.Error()
 				} else if runnerSpec != nil && runnerSpec.IsCloudRun() {
-					activeCloud := d.activeCloudRunsForPreset(cand)
-					maxCloud := runnerSpec.EffectiveMaxConcurrent()
-					if assistantail.CloudConcurrencyAllows(activeCloud, maxCloud) {
+					if blocked, detail, _ := d.checkCloudConcurrency(cand, *runnerSpec); !blocked {
 						selectedPreset = cand
 						selectedCloud = runnerSpec
 						selectedRaw = raw
 						selectedSHA = candSHA
 						break
+					} else {
+						status, class, reason = http.StatusTooManyRequests, "CloudConcurrency", fmt.Sprintf("cloud concurrency cap reached for %s", detail)
 					}
-					status, class, reason = http.StatusTooManyRequests, "CloudConcurrency", fmt.Sprintf("cloud concurrency cap reached for %s (%d/%d)", cand, activeCloud, maxCloud)
 				} else {
 					env, tokenErr := d.launchEnv(presetAgent(rec.Spec.Agent, raw, candSHA))
 					if tokenErr == nil {

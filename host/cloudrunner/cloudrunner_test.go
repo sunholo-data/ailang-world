@@ -47,14 +47,24 @@ func TestRunnerSpecValidation(t *testing.T) {
 			GCSBucket: "sunholo-world-episodes",
 		}},
 		{"cloud_run_max_bounds", RunnerSpec{
-			Kind:          RunnerKindCloudRun,
-			Project:       "my-proj-123",
-			Region:        "us-central1",
-			Job:           "exec-job-1",
-			GCSBucket:     "bucket.with_valid-chars1",
-			TimeoutS:      MaxTimeoutS,
-			MaxConcurrent: MaxMaxConcurrent,
-			ContainerArgs: []string{"episode", "run-remote", "--work-dir", "/tmp/work"},
+			Kind:             RunnerKindCloudRun,
+			Project:          "my-proj-123",
+			Region:           "us-central1",
+			Job:              "exec-job-1",
+			GCSBucket:        "bucket.with_valid-chars1",
+			TimeoutS:         MaxTimeoutS,
+			MaxConcurrent:    MaxMaxConcurrent,
+			JobMaxConcurrent: MaxMaxConcurrent,
+			ContainerArgs:    []string{"episode", "run-remote", "--work-dir", "/tmp/work"},
+		}},
+		{"cloud_run_job_max_concurrent_one", RunnerSpec{
+			Kind:             RunnerKindCloudRun,
+			Project:          "ailang-multivac",
+			Region:           "europe-west1",
+			Job:              "ailang-agent-executor-codex-go",
+			GCSBucket:        "sunholo-world-episodes",
+			MaxConcurrent:    4,
+			JobMaxConcurrent: 1,
 		}},
 	}
 	for _, tc := range validCases {
@@ -72,8 +82,32 @@ func TestRunnerSpecValidation(t *testing.T) {
 		Job:       "exec-job",
 		GCSBucket: "my-bucket",
 	}
-	if def.EffectiveTimeoutS() != DefaultTimeoutS || def.EffectiveMaxConcurrent() != DefaultMaxConcurrent {
-		t.Fatalf("unexpected defaults: timeout=%d max_concurrent=%d", def.EffectiveTimeoutS(), def.EffectiveMaxConcurrent())
+	if def.EffectiveTimeoutS() != DefaultTimeoutS || def.EffectiveMaxConcurrent() != DefaultMaxConcurrent || def.EffectiveJobMaxConcurrent() != DefaultMaxConcurrent {
+		t.Fatalf("unexpected defaults: timeout=%d max_concurrent=%d job_max_concurrent=%d", def.EffectiveTimeoutS(), def.EffectiveMaxConcurrent(), def.EffectiveJobMaxConcurrent())
+	}
+	if def.JobKey() != "sunholo-world-dev/europe-west1/exec-job" {
+		t.Fatalf("JobKey() = %q", def.JobKey())
+	}
+	withJobCap := def
+	withJobCap.MaxConcurrent = 4
+	withJobCap.JobMaxConcurrent = 1
+	if withJobCap.EffectiveJobMaxConcurrent() != 1 {
+		t.Fatalf("EffectiveJobMaxConcurrent() = %d, want 1", withJobCap.EffectiveJobMaxConcurrent())
+	}
+	// Omitted job_max_concurrent must not be emitted in JSON (preserves preset SHA-256).
+	marshaled, err := json.Marshal(def)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	if strings.Contains(string(marshaled), "job_max_concurrent") {
+		t.Fatalf("expected job_max_concurrent omitted when 0, got %s", string(marshaled))
+	}
+	p, r, j, ok := ParseExecutionJobKey("projects/ailang-multivac/locations/europe-west1/jobs/ailang-agent-executor-codex-go/executions/exec-99")
+	if !ok || JobKey(p, r, j) != "ailang-multivac/europe-west1/ailang-agent-executor-codex-go" {
+		t.Fatalf("ParseExecutionJobKey = (%q, %q, %q, %v)", p, r, j, ok)
+	}
+	if _, _, _, ok := ParseExecutionJobKey("not-a-valid-exec"); ok {
+		t.Fatal("ParseExecutionJobKey accepted malformed execution name")
 	}
 
 	invalidCases := []struct {
@@ -82,6 +116,7 @@ func TestRunnerSpecValidation(t *testing.T) {
 	}{
 		{"local_with_project", RunnerSpec{Kind: RunnerKindLocal, Project: "sunholo-world-dev"}},
 		{"local_with_timeout", RunnerSpec{Kind: "", TimeoutS: 60}},
+		{"local_with_job_max_concurrent", RunnerSpec{Kind: RunnerKindLocal, JobMaxConcurrent: 1}},
 		{"unknown_kind", RunnerSpec{Kind: "k8s"}},
 		{"missing_project", RunnerSpec{Kind: RunnerKindCloudRun, Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket"}},
 		{"flag_like_project", RunnerSpec{Kind: RunnerKindCloudRun, Project: "-evil-proj", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket"}},
@@ -96,6 +131,8 @@ func TestRunnerSpecValidation(t *testing.T) {
 		{"over_max_timeout", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", TimeoutS: MaxTimeoutS + 1}},
 		{"negative_concurrent", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", MaxConcurrent: -1}},
 		{"over_max_concurrent", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", MaxConcurrent: MaxMaxConcurrent + 1}},
+		{"negative_job_max_concurrent", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", JobMaxConcurrent: -1}},
+		{"over_max_job_max_concurrent", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", JobMaxConcurrent: MaxMaxConcurrent + 1}},
 		{"local_with_container_args", RunnerSpec{Kind: RunnerKindLocal, ContainerArgs: []string{"--flag"}}},
 		{"too_many_container_args", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", ContainerArgs: make([]string, MaxContainerArgs+1)}},
 		{"newline_in_container_args", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", ContainerArgs: []string{"ok", "bad\narg"}}},
