@@ -69,12 +69,13 @@ var (
 
 // RemoteAgentRequest describes a headless agent invocation inside run-remote.
 type RemoteAgentRequest struct {
-	Agent    string
-	Model    string
-	WorkDir  string
-	TaskFile string
-	TaskMD   string
-	Deadline time.Time
+	Agent      string
+	Model      string
+	WorkDir    string
+	TaskFile   string
+	TaskMD     string
+	Deadline   time.Time
+	HMACKeyEnv string
 }
 
 // RemoteAgentOutcome captures the exit code and bounded output from a remote agent.
@@ -153,7 +154,7 @@ func (cliRemoteAgentExec) Run(ctx context.Context, req RemoteAgentRequest) (Remo
 	}
 	defer func() { _ = errFile.Close() }()
 
-	res, runErr := agentrun.Run(ctx, argv, req.WorkDir, childenv.Scrubbed(os.Environ()), outFile, errFile, timeout)
+	res, runErr := agentrun.Run(ctx, argv, req.WorkDir, scrubRemoteAgentEnv(os.Environ(), req.HMACKeyEnv), outFile, errFile, timeout)
 	stdoutText := readFileTailBounded(outFile.Name(), maxRemoteAgentOutputBytes)
 	stderrText := readFileTailBounded(errFile.Name(), maxRemoteAgentOutputBytes)
 
@@ -185,6 +186,31 @@ func (cliRemoteAgentExec) Run(ctx context.Context, req RemoteAgentRequest) (Remo
 	}, nil
 }
 
+func scrubRemoteAgentEnv(environ []string, hmacKeyEnv string) []string {
+	blocked := map[string]bool{
+		defaultCloudHMACKeyEnv:     true,
+		"GITHUB_TOKEN":             true,
+		"GH_TOKEN":                 true,
+		"AILANG_CHILD_GIT_APP_KEY": true,
+		"AILANG_REGISTRY_URL":      true,
+		"OPENAI_API_KEY":           true,
+		"OPENROUTER_API_KEY":       true,
+	}
+	if k := strings.TrimSpace(hmacKeyEnv); k != "" {
+		blocked[k] = true
+	}
+	scrubbed := childenv.Scrubbed(environ)
+	kept := make([]string, 0, len(scrubbed))
+	for _, kv := range scrubbed {
+		key, _, ok := strings.Cut(kv, "=")
+		if ok && blocked[key] {
+			continue
+		}
+		kept = append(kept, kv)
+	}
+	return kept
+}
+
 func buildRemoteAgentArgv(agent, model, taskFile, taskMD string) ([]string, error) {
 	prompt := strings.TrimSpace(taskMD)
 	if taskFile != "" && prompt == "" {
@@ -192,19 +218,22 @@ func buildRemoteAgentArgv(agent, model, taskFile, taskMD string) ([]string, erro
 	}
 	switch strings.ToLower(strings.TrimSpace(agent)) {
 	case "codex":
-		argv := []string{"codex", "exec", "--skip-git-repo-check"}
+		// Inside the ephemeral Cloud Run container (zero push/publish/HMAC creds),
+		// the container itself is the external sandbox; bypass nested Landlock/bwrap
+		// and approval prompts so codex exec can edit files and run tests.
+		argv := []string{"codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "--ephemeral"}
 		if m := strings.TrimSpace(model); m != "" {
 			argv = append(argv, "-m", m)
 		}
 		return append(argv, prompt), nil
 	case "claude":
-		argv := []string{"claude", "-p", prompt}
+		argv := []string{"claude", "-p", prompt, "--permission-mode", "bypassPermissions", "--no-session-persistence"}
 		if m := strings.TrimSpace(model); m != "" {
 			argv = append(argv, "--model", m)
 		}
 		return argv, nil
 	case "agy":
-		argv := []string{"agy", "-p", prompt}
+		argv := []string{"agy", "-p", prompt, "--dangerously-skip-permissions", "--print-timeout", "0s"}
 		if m := strings.TrimSpace(model); m != "" {
 			argv = append(argv, "--model", m)
 		}
@@ -417,12 +446,13 @@ func runEpisodeRunRemoteWithDeps(args []string, stdout, stderr io.Writer, deps r
 	}
 	agentCtx, agentCancel := context.WithDeadline(ctx, deadline)
 	outcome, agentErr := deps.agentExec.Run(agentCtx, RemoteAgentRequest{
-		Agent:    req.Agent,
-		Model:    req.Model,
-		WorkDir:  repoDir,
-		TaskFile: taskFile,
-		TaskMD:   req.TaskMD,
-		Deadline: deadline,
+		Agent:      req.Agent,
+		Model:      req.Model,
+		WorkDir:    repoDir,
+		TaskFile:   taskFile,
+		TaskMD:     req.TaskMD,
+		Deadline:   deadline,
+		HMACKeyEnv: keyEnvName,
 	})
 	agentCancel()
 
