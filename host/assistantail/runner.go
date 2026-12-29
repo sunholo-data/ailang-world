@@ -344,6 +344,33 @@ func ProviderQuotaAllows(state string, enforced bool) bool {
 	return true
 }
 
+// NormalizeRunnerKind mirrors assistantail/policy.normalizeRunnerKind (bound by policy_drift_test.go).
+func NormalizeRunnerKind(kind string) string {
+	if kind == "cloud_run" {
+		return "cloud_run"
+	}
+	return "local"
+}
+
+// CloudConcurrencyAllows mirrors assistantail/policy.cloudConcurrencyAllows (bound by policy_drift_test.go).
+func CloudConcurrencyAllows(activeCloud, maxCloud int) bool {
+	return maxCloud == 0 || activeCloud < maxCloud
+}
+
+// CloudResultBoundsVerdict mirrors assistantail/policy.cloudResultBoundsVerdict (bound by policy_drift_test.go).
+func CloudResultBoundsVerdict(changedFiles, diffLines, maxFiles, maxLines int, bundleMatch bool) string {
+	if !bundleMatch {
+		return "bundle_mismatch"
+	}
+	if maxFiles > 0 && changedFiles > maxFiles {
+		return "too_many_files"
+	}
+	if maxLines > 0 && diffLines > maxLines {
+		return "too_many_lines"
+	}
+	return "ok"
+}
+
 // EvaluateEpisodeStatuses classifies a batch of episodes via live AILANG
 // assistantail/policy.ail. Fails closed (returns an error) if AILANG is
 // unavailable or returns an error; there is no Go fallback.

@@ -512,6 +512,72 @@ tests [
   else true
 }
 
+export func normalizeRunnerKind(kind: string) -> string ! {}
+ensures {
+  result == (if kind == "cloud_run" then "cloud_run" else "local")
+}
+tests [
+  ("cloud_run", "cloud_run"),
+  ("local", "local"),
+  ("", "local"),
+  ("CLOUD_RUN", "local"),
+  ("kubernetes", "local")
+]
+{
+  if kind == "cloud_run" then "cloud_run" else "local"
+}
+
+export func cloudConcurrencyAllows(activeCloud: int, maxCloud: int) -> bool ! {}
+requires { activeCloud >= 0 && maxCloud >= 0 }
+ensures { result == (maxCloud == 0 || activeCloud < maxCloud) }
+tests [
+  ((0, 0), true),
+  ((3, 0), true),
+  ((0, 1), true),
+  ((1, 1), false),
+  ((2, 1), false),
+  ((0, 4), true),
+  ((3, 4), true),
+  ((4, 4), false),
+  ((5, 4), false)
+]
+{
+  maxCloud == 0 || activeCloud < maxCloud
+}
+
+export func cloudResultBoundsVerdict(
+  changedFiles: int,
+  diffLines: int,
+  maxFiles: int,
+  maxLines: int,
+  bundleMatch: bool
+) -> string ! {}
+ensures {
+  result == (
+    if !(bundleMatch) then "bundle_mismatch"
+    else if maxFiles > 0 && changedFiles > maxFiles then "too_many_files"
+    else if maxLines > 0 && diffLines > maxLines then "too_many_lines"
+    else "ok"
+  )
+}
+tests [
+  ((0, 0, 10, 500, true), "ok"),
+  ((10, 500, 10, 500, true), "ok"),
+  ((5, 100, 0, 0, true), "ok"),
+  ((0, 0, 10, 500, false), "bundle_mismatch"),
+  ((11, 600, 10, 500, false), "bundle_mismatch"),
+  ((11, 100, 10, 500, true), "too_many_files"),
+  ((11, 600, 10, 500, true), "too_many_files"),
+  ((5, 501, 10, 500, true), "too_many_lines"),
+  ((5, 501, 0, 500, true), "too_many_lines")
+]
+{
+  if !(bundleMatch) then "bundle_mismatch"
+  else if maxFiles > 0 && changedFiles > maxFiles then "too_many_files"
+  else if maxLines > 0 && diffLines > maxLines then "too_many_lines"
+  else "ok"
+}
+
 func truncStr(s: string, maxLen: int) -> string ! {} {
   if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
 }

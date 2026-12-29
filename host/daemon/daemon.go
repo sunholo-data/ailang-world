@@ -57,6 +57,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/capsule"
+	"github.com/sunholo-data/ailang-world/host/cloudrunner"
 	"github.com/sunholo-data/ailang-world/host/container"
 	"github.com/sunholo-data/ailang-world/host/coordinator"
 	"github.com/sunholo-data/ailang-world/host/episodeguard"
@@ -480,6 +481,9 @@ type Daemon struct {
 	schedulerMu             sync.Mutex
 	schedulerCancel         context.CancelFunc
 	schedulerDone           chan struct{}
+	cloudRunnerMu           sync.Mutex
+	cloudRunner             cloudrunner.Dispatcher
+	cloudHMACKey            []byte
 	appsDir                 string // row 274 M1: GET /surface/apps.json
 	connectors              *daemonConnectors
 	allowDomainPrepared     allowDomainChallengeStore

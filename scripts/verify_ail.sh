@@ -454,7 +454,8 @@ REQUIRED_VERIFIED = {
         "actionTaskBoundsOk",
         "actionLabelBoundsOk", "actionProposalCap", "safeSurfaceUrl",
         "safeHashTarget", "a2uiToneAllowed", "a2uiCheckStatusAllowed",
-        "a2uiCardCap", "quotaTier", "agentProviderBucket", "providerQuotaAllows"},
+        "a2uiCardCap", "quotaTier", "agentProviderBucket", "providerQuotaAllows",
+        "normalizeRunnerKind", "cloudConcurrencyAllows", "cloudResultBoundsVerdict"},
     "host/connector/contract.ail": {
         "classifyLiveContractStatus", "contractPassed"},
     "host/connector/readiness.ail": {
@@ -1062,7 +1063,9 @@ rows = {"actionKindAllowed": 9, "cliCommandAllowed": 12, "finishOutcomeFailed": 
         "actionLabelBoundsOk": 5, "actionProposalCap": 5, "safeSurfaceUrl": 7,
         "safeHashTarget": 6, "a2uiToneAllowed": 6, "a2uiCheckStatusAllowed": 6,
         "a2uiCardCap": 5, "quotaTier": 11,
-        "agentProviderBucket": 7, "providerQuotaAllows": 8}
+        "agentProviderBucket": 7, "providerQuotaAllows": 8,
+        "normalizeRunnerKind": 5, "cloudConcurrencyAllows": 9,
+        "cloudResultBoundsVerdict": 9}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:

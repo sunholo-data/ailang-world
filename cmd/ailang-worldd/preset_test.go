@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/cloudrunner"
 	"github.com/sunholo-data/ailang-world/host/daemon"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/worktree"
@@ -632,5 +633,100 @@ func TestPresetInitAutoAddsExecLongForLongProfile(t *testing.T) {
 		if hasLong != tc.wantLong {
 			t.Errorf("%s: hasExecLong=%v, want %v (grants=%+v)", tc.name, hasLong, tc.wantLong, got.Grants)
 		}
+	}
+}
+
+func TestPresetCloudRunRunnerValidationAndSHA256(t *testing.T) {
+	f := newPresetFixture(t)
+	var basePreset launchPreset
+	if err := json.Unmarshal(f.data, &basePreset); err != nil {
+		t.Fatal(err)
+	}
+
+	// Load baseline local preset digest.
+	localResolved, err := loadLaunchPreset(presetTestContext(t), "p", f.dir, f.r.profiles, f.r.f.ws)
+	if err != nil {
+		t.Fatalf("loadLaunchPreset(local): %v", err)
+	}
+	if localResolved.Runner != nil && localResolved.Runner.IsCloudRun() {
+		t.Fatalf("expected local runner by default, got %+v", localResolved.Runner)
+	}
+
+	// Valid cloud_run runner parses, validates, and changes preset_sha256.
+	cloudPreset := basePreset
+	cloudPreset.Runner = &cloudrunner.RunnerSpec{
+		Kind:          cloudrunner.RunnerKindCloudRun,
+		Project:       "sunholo-world-dev",
+		Region:        "europe-west1",
+		Job:           "ailang-agent-executor-codex-go",
+		GCSBucket:     "sunholo-world-episodes",
+		TimeoutS:      3600,
+		MaxConcurrent: 4,
+	}
+	cloudData, err := json.MarshalIndent(cloudPreset, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.file, cloudData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cloudResolved, err := loadLaunchPreset(presetTestContext(t), "p", f.dir, f.r.profiles, f.r.f.ws)
+	if err != nil {
+		t.Fatalf("loadLaunchPreset(cloud_run): %v", err)
+	}
+	if cloudResolved.Runner == nil || !cloudResolved.Runner.IsCloudRun() || cloudResolved.Runner.Job != "ailang-agent-executor-codex-go" {
+		t.Fatalf("unexpected resolved cloud runner: %+v", cloudResolved.Runner)
+	}
+	if cloudResolved.SHA256 == localResolved.SHA256 {
+		t.Fatalf("changing runner did not change preset_sha256: %s", cloudResolved.SHA256)
+	}
+
+	// Mutating one runner field must also move preset_sha256 (standing allowance binds runner).
+	cloudPreset2 := cloudPreset
+	r2 := *cloudPreset.Runner
+	r2.Job = "ailang-agent-executor-claude-go"
+	cloudPreset2.Runner = &r2
+	cloudData2, _ := json.MarshalIndent(cloudPreset2, "", "  ")
+	if err := os.WriteFile(f.file, cloudData2, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cloudResolved2, err := loadLaunchPreset(presetTestContext(t), "p", f.dir, f.r.profiles, f.r.f.ws)
+	if err != nil {
+		t.Fatalf("loadLaunchPreset(cloud_run 2): %v", err)
+	}
+	if cloudResolved2.SHA256 == cloudResolved.SHA256 {
+		t.Fatalf("mutating runner.job did not change preset_sha256: %s", cloudResolved2.SHA256)
+	}
+
+	// Invalid runner configurations must refuse cleanly before daemon contact.
+	fetchDaemonHealth = func(string) (daemon.HealthResponse, error) {
+		t.Fatal("invalid runner contacted daemon")
+		return daemon.HealthResponse{}, nil
+	}
+	invalidRunners := []struct {
+		name   string
+		runner *cloudrunner.RunnerSpec
+	}{
+		{"bad_kind", &cloudrunner.RunnerSpec{Kind: "ecs"}},
+		{"local_with_cloud_fields", &cloudrunner.RunnerSpec{Kind: "local", Project: "sunholo-world-dev"}},
+		{"missing_bucket", &cloudrunner.RunnerSpec{Kind: "cloud_run", Project: "sunholo-world-dev", Region: "europe-west1", Job: "exec-job"}},
+		{"flag_like_job", &cloudrunner.RunnerSpec{Kind: "cloud_run", Project: "sunholo-world-dev", Region: "europe-west1", Job: "-bad-job", GCSBucket: "sunholo-world-episodes"}},
+		{"timeout_too_high", &cloudrunner.RunnerSpec{Kind: "cloud_run", Project: "sunholo-world-dev", Region: "europe-west1", Job: "exec-job", GCSBucket: "sunholo-world-episodes", TimeoutS: 99999}},
+		{"max_concurrent_too_high", &cloudrunner.RunnerSpec{Kind: "cloud_run", Project: "sunholo-world-dev", Region: "europe-west1", Job: "exec-job", GCSBucket: "sunholo-world-episodes", MaxConcurrent: 32}},
+	}
+	for _, tc := range invalidRunners {
+		t.Run("invalid/"+tc.name, func(t *testing.T) {
+			bad := basePreset
+			bad.Runner = tc.runner
+			raw, _ := json.MarshalIndent(bad, "", "  ")
+			if err := os.WriteFile(f.file, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var out, errOut bytes.Buffer
+			if code := runPreset([]string{"check", "p", "--presets-dir", f.dir, "--exec-profiles-dir", f.r.profiles, "--no-daemon"}, &out, &errOut); code == 0 {
+				t.Fatalf("expected preset check refusal for %s, got exit 0", tc.name)
+			}
+		})
 	}
 }

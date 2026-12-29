@@ -24,6 +24,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/assistantail"
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/cloudrunner"
 	"github.com/sunholo-data/ailang-world/host/episodeguard"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
@@ -62,6 +63,9 @@ type surfaceScheduleItem struct {
 	LastPRNumber          int                          `json:"last_pr_number,omitempty"`
 	LastPRURL             string                       `json:"last_pr_url,omitempty"`
 	LastDeliveryNote      string                       `json:"last_delivery_note,omitempty"`
+	RunnerKind            string                       `json:"runner_kind"`
+	CloudJob              string                       `json:"cloud_job,omitempty"`
+	CloudExecution        string                       `json:"cloud_execution,omitempty"`
 	Usage                 approval.QuotaUsage          `json:"usage"`
 	Autonomy              schedule.AutonomySummary     `json:"autonomy"`
 }
@@ -1123,7 +1127,16 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		if rec.ActiveEpisode == "" {
 			d.noteEarlyEnd(rec.Spec.ID, "", "", nowUnix)
 		}
-		if rec.ActiveEpisode != "" && !func() bool {
+		if rec.ActiveEpisode != "" && rec.ActiveCloudExecution != "" {
+			var keepGoing bool
+			rec, activeLive, keepGoing = d.reconcileCloudActiveEpisode(ctx, rec, nowUTC)
+			if !keepGoing {
+				if ctx.Err() != nil {
+					return
+				}
+				continue
+			}
+		} else if rec.ActiveEpisode != "" && !func() bool {
 			live, everMinted, last, operator, err := d.episodeSessionState(ctx, rec.ActiveEpisode, nowUnix)
 			if err != nil && rec.LastOutcome == schedule.OutcomeRunning {
 				d.noteEarlyEnd(rec.Spec.ID, "", "", nowUnix)
@@ -1357,6 +1370,43 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				skipReasons = append(skipReasons, fmt.Sprintf("%s: %s", cand, class))
 				continue
 			}
+			runnerSpec, runnerErr := presetRunnerSpec(raw)
+			if runnerErr != nil {
+				if singleBlockKind == "" {
+					singleBlockKind, singleBlockDetail = "cloud_dispatch", runnerErr.Error()
+				}
+				skipReasons = append(skipReasons, fmt.Sprintf("%s: invalid runner (%v)", cand, runnerErr))
+				continue
+			}
+			if runnerSpec != nil && runnerSpec.IsCloudRun() {
+				activeCloud := d.activeCloudRunsForPreset(cand)
+				maxCloud := runnerSpec.EffectiveMaxConcurrent()
+				if !assistantail.CloudConcurrencyAllows(activeCloud, maxCloud) {
+					detail := fmt.Sprintf("%s (%d/%d active)", cand, activeCloud, maxCloud)
+					if singleBlockKind == "" {
+						singleBlockKind, singleBlockDetail = "cloud_concurrency", detail
+					}
+					skipReasons = append(skipReasons, fmt.Sprintf("%s: cloud_concurrency (%d/%d)", cand, activeCloud, maxCloud))
+					continue
+				}
+				episodeID, execRef, dispatchErr := d.dispatchCloudScheduledEpisode(ctx, rec, cand, candSHA, raw, *runnerSpec, nowUTC)
+				if dispatchErr != nil {
+					fmt.Fprintf(d.errLog, "ailang-worldd: scheduler cloud dispatch %s (preset %s) failed: %v\n", rec.Spec.ID, cand, dispatchErr)
+					if singleBlockKind == "" {
+						singleBlockKind, singleBlockDetail = "cloud_dispatch", dispatchErr.Error()
+					}
+					skipReasons = append(skipReasons, fmt.Sprintf("%s: cloud_dispatch (%v)", cand, dispatchErr))
+					continue
+				}
+				if i > 0 {
+					fmt.Fprintf(d.errLog, "ailang-worldd: scheduler %s falling back from %s to cloud preset %s\n", rec.Spec.ID, rec.Spec.Preset, cand)
+				}
+				if err := d.schedules.RecordStartCloud(rec.Spec.ID, episodeID, cand, execRef.Name, execRef.ResultURI, nowUTC); err != nil {
+					fmt.Fprintf(d.errLog, "ailang-worldd: scheduler record cloud start %s failed: %v\n", rec.Spec.ID, err)
+				}
+				launched = true
+				break
+			}
 			if project := presetProfile(raw); project != "" && d.execProfileLeftOut(project) && d.execProfileRetryPending(project, nowUnix) {
 				if singleBlockKind == "" {
 					singleBlockKind, singleBlockDetail = "exec_profile", project
@@ -1415,9 +1465,9 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					_ = d.schedules.RecordSkip(rec.Spec.ID, reason, nowUTC)
 				}
 			} else if len(rec.Spec.FallbackPresets) == 0 {
-				if singleBlockKind == "provider_quota" {
-					if d.recordScheduleBlock(ctx, rec, "provider_quota", singleBlockDetail, nowUTC) {
-						_ = d.schedules.RecordSkip(rec.Spec.ID, "provider_quota: "+singleBlockDetail, nowUTC)
+				if singleBlockKind == "provider_quota" || singleBlockKind == "cloud_concurrency" || singleBlockKind == "cloud_dispatch" {
+					if d.recordScheduleBlock(ctx, rec, singleBlockKind, singleBlockDetail, nowUTC) {
+						_ = d.schedules.RecordSkip(rec.Spec.ID, singleBlockKind+": "+singleBlockDetail, nowUTC)
 					}
 				} else {
 					d.recordScheduleBlock(ctx, rec, singleBlockKind, singleBlockDetail, nowUTC)
@@ -1426,10 +1476,8 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				combined := strings.Join(skipReasons, "; ")
 				kind := "allowance"
 				switch singleBlockKind {
-				case "claude_token":
-					kind = "claude_token"
-				case "provider_quota":
-					kind = "provider_quota"
+				case "claude_token", "provider_quota", "cloud_concurrency", "cloud_dispatch":
+					kind = singleBlockKind
 				}
 				if d.recordScheduleBlock(ctx, rec, kind, combined, nowUTC) {
 					_ = d.schedules.RecordSkip(rec.Spec.ID, "all presets unavailable: "+combined, nowUTC)
@@ -1443,6 +1491,7 @@ func (d *Daemon) buildSurfaceScheduleItem(st *schedule.Store, rec schedule.Sched
 	d.schedulerMu.Lock()
 	wait, found := d.earlyEnd.waits[rec.Spec.ID]
 	d.schedulerMu.Unlock()
+	runnerKind, cloudJob, cloudExec := d.scheduleRunnerInfo(rec)
 	item := surfaceScheduleItem{
 		Blocked:               rec.Blocked,
 		Spec:                  rec.Spec,
@@ -1459,6 +1508,9 @@ func (d *Daemon) buildSurfaceScheduleItem(st *schedule.Store, rec schedule.Sched
 		LastPRNumber:          rec.LastPRNumber,
 		LastPRURL:             rec.LastPRURL,
 		LastDeliveryNote:      rec.LastDeliveryNote,
+		RunnerKind:            runnerKind,
+		CloudJob:              cloudJob,
+		CloudExecution:        cloudExec,
 		Usage:                 st.Usage(rec.Spec.ID, now),
 		Autonomy:              st.AutonomySummary(rec.Spec.ID, now, schedule.DefaultAutonomyWindowDays),
 	}
@@ -1646,19 +1698,26 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		if rec.ActiveEpisode != "" {
-			live, _, _, _, err := d.episodeSessionState(ctx, rec.ActiveEpisode, nowUnix)
-			if err != nil {
-				d.approvalInternal(w, r, err)
-				return
-			}
-			if live {
+			if rec.ActiveCloudExecution != "" {
 				if rec.Spec.OverlapPolicy != "allow" {
-					writeApprovalRefusal(w, http.StatusConflict, "OverlapActive", "previous scheduled episode is still live")
+					writeApprovalRefusal(w, http.StatusConflict, "OverlapActive", "previous cloud scheduled episode is still live")
 					return
 				}
-			} else if rec.LastOutcome == schedule.OutcomeRunning {
-				writeApprovalRefusal(w, http.StatusConflict, "PreviousFinishing", "the previous episode has ended and is being finished; try again in a minute")
-				return
+			} else {
+				live, _, _, _, err := d.episodeSessionState(ctx, rec.ActiveEpisode, nowUnix)
+				if err != nil {
+					d.approvalInternal(w, r, err)
+					return
+				}
+				if live {
+					if rec.Spec.OverlapPolicy != "allow" {
+						writeApprovalRefusal(w, http.StatusConflict, "OverlapActive", "previous scheduled episode is still live")
+						return
+					}
+				} else if rec.LastOutcome == schedule.OutcomeRunning {
+					writeApprovalRefusal(w, http.StatusConflict, "PreviousFinishing", "the previous episode has ended and is being finished; try again in a minute")
+					return
+				}
 			}
 		}
 
@@ -1677,6 +1736,9 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 		var (
 			selectedPreset string
 			selectedEnv    []string
+			selectedCloud  *cloudrunner.RunnerSpec
+			selectedRaw    []byte
+			selectedSHA    string
 			firstToken     string
 			lastStatus     int
 			lastClass      string
@@ -1687,14 +1749,30 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 			raw, candSHA := d.readSchedulePreset(cand)
 			status, class, reason, allowed := d.checkStandingAllowanceForPreset(ctx, cand, candSHA, nowUnix)
 			if allowed {
-				env, tokenErr := d.launchEnv(presetAgent(rec.Spec.Agent, raw, candSHA))
-				if tokenErr == nil {
-					selectedPreset, selectedEnv = cand, env
-					break
-				}
-				status, class, reason = http.StatusConflict, "ClaudeTokenUnavailable", tokenErr.Error()
-				if len(skipReasons) == 0 {
-					firstToken = reason
+				runnerSpec, runnerErr := presetRunnerSpec(raw)
+				if runnerErr != nil {
+					status, class, reason = http.StatusBadRequest, "InvalidRunner", runnerErr.Error()
+				} else if runnerSpec != nil && runnerSpec.IsCloudRun() {
+					activeCloud := d.activeCloudRunsForPreset(cand)
+					maxCloud := runnerSpec.EffectiveMaxConcurrent()
+					if assistantail.CloudConcurrencyAllows(activeCloud, maxCloud) {
+						selectedPreset = cand
+						selectedCloud = runnerSpec
+						selectedRaw = raw
+						selectedSHA = candSHA
+						break
+					}
+					status, class, reason = http.StatusTooManyRequests, "CloudConcurrency", fmt.Sprintf("cloud concurrency cap reached for %s (%d/%d)", cand, activeCloud, maxCloud)
+				} else {
+					env, tokenErr := d.launchEnv(presetAgent(rec.Spec.Agent, raw, candSHA))
+					if tokenErr == nil {
+						selectedPreset, selectedEnv = cand, env
+						break
+					}
+					status, class, reason = http.StatusConflict, "ClaudeTokenUnavailable", tokenErr.Error()
+					if len(skipReasons) == 0 {
+						firstToken = reason
+					}
 				}
 			}
 			lastStatus, lastClass, lastReason = status, class, reason
@@ -1714,6 +1792,29 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 				return
 			}
 			writeApprovalRefusal(w, http.StatusForbidden, "AllowanceRequired", "all presets unavailable: "+strings.Join(skipReasons, "; "))
+			return
+		}
+
+		if selectedCloud != nil {
+			episodeID, execRef, err := d.dispatchCloudScheduledEpisode(ctx, rec, selectedPreset, selectedSHA, selectedRaw, *selectedCloud, now)
+			if err != nil {
+				writeApprovalRefusal(w, http.StatusBadGateway, "CloudDispatchFailed", err.Error())
+				return
+			}
+			if err := st.RecordStartCloud(id, episodeID, selectedPreset, execRef.Name, execRef.ResultURI, now); err != nil {
+				d.approvalInternal(w, r, err)
+				return
+			}
+			updated, _ := st.Get(id)
+			writeApprovalJSON(w, http.StatusAccepted, map[string]any{
+				"v":               1,
+				"status":          "launched",
+				"id":              id,
+				"episode_id":      episodeID,
+				"preset_used":     selectedPreset,
+				"cloud_execution": execRef.Name,
+				"schedule":        d.buildSurfaceScheduleItem(st, updated, now),
+			})
 			return
 		}
 
