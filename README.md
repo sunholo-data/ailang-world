@@ -172,8 +172,8 @@ in iteration 312 after the attended D-WORLD-86 ruling.
   `demo seed`.
 - **Two pinned AILANG binaries**: the `.ail` interpreter that runs every transition plan (its
   hash is in every log entry, so it moves only deliberately) and the tool binary the coding
-  tools run (refused at any other release, D-WORLD-57). Since 2026-12-25 both are pinned at
-  **v1.6.3**; superseded releases stay in the manifest as `retired` rows. The release manifest
+  tools run (refused at any other release, D-WORLD-57). Since 2026-12-29 both are pinned at
+  **v1.8.0**; superseded releases stay in the manifest as `retired` rows. The release manifest
   is [`pins/ailang-releases.json`](pins/ailang-releases.json), compiled into the binaries;
   `world-publish epoch nominate` names a new release in a store's epoch registry, as a candidate
   of the current epoch (headless) or as a new epoch (attended).
@@ -334,7 +334,7 @@ live handler.
 Subprocess effects use the capsule floor: a pinned executable, empty
 capabilities, an FS jail, a scrubbed environment, a wall-clock timeout, and an
 output cap. The coding tools add AILANG's own policy layer on top: the archived
-v1.6.3 tool binary runs under a rendered policy that roots every path at the
+v1.8.0 tool binary runs under a rendered policy that roots every path at the
 episode worktree, keeps `.git` and the deny list read-only, and gives no shell
 (measured facts: the site's
 [tool confinement](https://www.sunholo.com/ailang-world/docs/security/tool-confinement)

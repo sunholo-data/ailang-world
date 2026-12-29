@@ -66,18 +66,18 @@ away from an irreversible write.
 
 ## The two pinned AILANG binaries
 
-World runs AILANG in two different jobs, each with its own pin. Since 2026-12-25 both pins name
+World runs AILANG in two different jobs, each with its own pin. Since 2026-12-29 both pins name
 the same release, installed at two paths. Both are checked by version at startup.
 
 | Name in the docs | Release | Used for | Passed as |
 |---|---|---|---|
-| `PIN` | **AILANG v1.6.3** (commit `4c31782`) | The interpreter that runs every transition (plan and finish phases), type-checks transition sources at publish time, and builds/verifies `world/core` | `serve --ailang-bin`, `world-publish transitions --ailang-bin` |
-| `TOOL` | **AILANG v1.6.3** (commit `4c31782`) | The binary the coding tools run inside the episode worktree (`policy-tool` and `run --policy`) | `serve --tool-ailang-bin` |
+| `PIN` | **AILANG v1.8.0** (commit `0779af9`) | The interpreter that runs every transition (plan and finish phases), type-checks transition sources at publish time, and builds/verifies `world/core` | `serve --ailang-bin`, `world-publish transitions --ailang-bin` |
+| `TOOL` | **AILANG v1.8.0** (commit `0779af9`) | The binary the coding tools run inside the episode worktree (`policy-tool` and `run --policy`) | `serve --tool-ailang-bin` |
 
 **Why two pins.**
 
 - `PIN` is the **replay pin**. Its content hash is written into every log entry and every
-  registry descriptor, so it only moves deliberately. v1.6.3 is also the compiler the
+  registry descriptor, so it only moves deliberately. v1.8.0 is also the compiler the
   `world/core` golden ready-packet names, and CI verifies the `.ail` sources against it.
 - `TOOL` is a separately archived, hash-verified binary pinned for its **confinement
   behaviour** (sandbox, `.git` protection, `--chdir`, `--args-json`, and the four `run` outcome
@@ -114,20 +114,20 @@ Release assets are named `<os>.<arch>.ailang.tar.gz`. Check the download against
 example, on Apple silicon (Linux uses `linux.x64` and its own digest):
 
 ```bash
-mkdir -p ~/.pinned-ailang ~/.pinned-ailang-tools/v1.6.3
+mkdir -p ~/.pinned-ailang ~/.pinned-ailang-tools/v1.8.0
 cd "$(mktemp -d)"
 
-curl -fsSLO https://github.com/sunholo-data/ailang/releases/download/v1.6.3/darwin.arm64.ailang.tar.gz
-echo "7245d169328b767550e5d95fc423d144363ac2e5c2007f8dbd8fc458061a303e  darwin.arm64.ailang.tar.gz" | shasum -a 256 -c - &&
+curl -fsSLO https://github.com/sunholo-data/ailang/releases/download/v1.8.0/darwin.arm64.ailang.tar.gz
+echo "c7328000c6d985aeb320040320731b8c94cbd5ff9cf3cd8bd9ed0148e3733b8a  darwin.arm64.ailang.tar.gz" | shasum -a 256 -c - &&
   tar -xzf darwin.arm64.ailang.tar.gz -C ~/.pinned-ailang ailang &&
-  cp ~/.pinned-ailang/ailang ~/.pinned-ailang-tools/v1.6.3/ailang
+  cp ~/.pinned-ailang/ailang ~/.pinned-ailang-tools/v1.8.0/ailang
 
 export PIN=$HOME/.pinned-ailang/ailang
-export TOOL=$HOME/.pinned-ailang-tools/v1.6.3/ailang
+export TOOL=$HOME/.pinned-ailang-tools/v1.8.0/ailang
 $PIN --version && $TOOL --version
 ```
 
-The first line of each `--version` must read `AILANG v1.6.3`.
+The first line of each `--version` must read `AILANG v1.8.0`.
 
 :::warning Keep the pins out of `/tmp`
 macOS clears `/tmp` on reboot. Older runbooks used `/tmp/ailang-v0300/ailang` (v0.30.0, the
