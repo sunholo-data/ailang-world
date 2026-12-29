@@ -18,6 +18,7 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/appregistry"
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/cloudrunner"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/verbs"
 	"github.com/sunholo-data/ailang-world/host/worktree"
@@ -60,35 +61,37 @@ type presetLaunch struct {
 	DeadlineS float64 `json:"deadline_s,omitempty"`
 }
 type launchPreset struct {
-	App       *appregistry.Pin  `json:"app,omitempty"`
-	Committer string            `json:"committer,omitempty"`
-	Schema    string            `json:"schema"`
-	Name      string            `json:"name"`
-	Repo      string            `json:"repo"`
-	Remote    string            `json:"remote"`
-	Base      string            `json:"base"`
-	Profile   string            `json:"profile,omitempty"`
-	Agent     string            `json:"agent"`
-	Model     string            `json:"model,omitempty"`
-	TTLS      int64             `json:"ttl_s"`
-	Grants    []presetGrant     `json:"grants"`
-	Daemon    json.RawMessage   `json:"daemon,omitempty"`
-	Launch    *presetLaunch     `json:"launch,omitempty"`
-	Checks    []json.RawMessage `json:"checks,omitempty"`
+	App       *appregistry.Pin        `json:"app,omitempty"`
+	Committer string                  `json:"committer,omitempty"`
+	Schema    string                  `json:"schema"`
+	Name      string                  `json:"name"`
+	Repo      string                  `json:"repo"`
+	Remote    string                  `json:"remote"`
+	Base      string                  `json:"base"`
+	Profile   string                  `json:"profile,omitempty"`
+	Agent     string                  `json:"agent"`
+	Model     string                  `json:"model,omitempty"`
+	TTLS      int64                   `json:"ttl_s"`
+	Grants    []presetGrant           `json:"grants"`
+	Daemon    json.RawMessage         `json:"daemon,omitempty"`
+	Launch    *presetLaunch           `json:"launch,omitempty"`
+	Runner    *cloudrunner.RunnerSpec `json:"runner,omitempty"`
+	Checks    []json.RawMessage       `json:"checks,omitempty"`
 }
 type resolvedPreset struct {
-	Name          string              `json:"name"`
-	SHA256        string              `json:"sha256"`
-	Path          string              `json:"path"`
-	File          string              `json:"file"`
-	Preset        launchPreset        `json:"preset"`
-	BaseSHA       string              `json:"base_sha"`
-	RemoteURL     string              `json:"remote_url"`
-	Lag           string              `json:"lag"`
-	Daemon        presetDaemon        `json:"daemon"`
-	Grants        []broker.Capability `json:"grants"`
-	Checks        []store.StartCheck  `json:"checks"`
-	ProfileDigest string              `json:"profile_digest,omitempty"`
+	Name          string                  `json:"name"`
+	SHA256        string                  `json:"sha256"`
+	Path          string                  `json:"path"`
+	File          string                  `json:"file"`
+	Preset        launchPreset            `json:"preset"`
+	BaseSHA       string                  `json:"base_sha"`
+	RemoteURL     string                  `json:"remote_url"`
+	Lag           string                  `json:"lag"`
+	Daemon        presetDaemon            `json:"daemon"`
+	Grants        []broker.Capability     `json:"grants"`
+	Checks        []store.StartCheck      `json:"checks"`
+	ProfileDigest string                  `json:"profile_digest,omitempty"`
+	Runner        *cloudrunner.RunnerSpec `json:"runner,omitempty"`
 }
 
 // UnmarshalJSON enforces the two closed grant forms, including a budget.
@@ -433,7 +436,10 @@ func loadLaunchPreset(ctx context.Context, name, dir, profilesDir, workspaceRoot
 			return nil, errors.New("launch deadline_s must be non-negative")
 		}
 	}
-	r := &resolvedPreset{Name: name, SHA256: serviceHash(data), Path: path, File: string(data), Preset: p, Daemon: d}
+	if err := p.Runner.Validate(); err != nil {
+		return nil, err
+	}
+	r := &resolvedPreset{Name: name, SHA256: serviceHash(data), Path: path, File: string(data), Preset: p, Daemon: d, Runner: p.Runner}
 	for _, g := range p.Grants {
 		if g.Budget < 0 {
 			return nil, errors.New("grant budget must be non-negative")

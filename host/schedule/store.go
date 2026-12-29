@@ -56,6 +56,9 @@ type ScheduleRecord struct {
 	PauseReason           string                       `json:"pause_reason,omitempty"`
 	Breaker               approval.CircuitBreakerState `json:"breaker,omitempty"`
 	ActiveEpisode         string                       `json:"active_episode,omitempty"`
+	ActiveCloudExecution  string                       `json:"active_cloud_execution,omitempty"`
+	ActiveCloudResultURI  string                       `json:"active_cloud_result_uri,omitempty"`
+	ActiveCloudPreset     string                       `json:"active_cloud_preset,omitempty"`
 	AwaitingReviewEpisode string                       `json:"awaiting_review_episode,omitempty"`
 	LastRunAtUnix         int64                        `json:"last_run_at_unix,omitempty"`
 	LastOutcome           string                       `json:"last_outcome,omitempty"`
@@ -660,6 +663,16 @@ func (s *Store) RecordStart(scheduleID, episodeID string, now time.Time) error {
 // the preset (primary or fallback) that actually launched, advances LastRunAtUnix
 // and NextRunAtUnix, and persists atomically.
 func (s *Store) RecordStartWithPreset(scheduleID, episodeID, presetUsed string, now time.Time) error {
+	return s.recordStart(scheduleID, episodeID, presetUsed, "", "", now)
+}
+
+// RecordStartCloud records the start of a Cloud Run scheduled episode along with
+// its execution handle and GCS result URI, advancing LastRunAtUnix and NextRunAtUnix.
+func (s *Store) RecordStartCloud(scheduleID, episodeID, presetUsed, cloudExecution, cloudResultURI string, now time.Time) error {
+	return s.recordStart(scheduleID, episodeID, presetUsed, cloudExecution, cloudResultURI, now)
+}
+
+func (s *Store) recordStart(scheduleID, episodeID, presetUsed, cloudExecution, cloudResultURI string, now time.Time) error {
 	nowUTC := now.UTC()
 	nowUnix := nowUTC.Unix()
 
@@ -672,6 +685,13 @@ func (s *Store) RecordStartWithPreset(scheduleID, episodeID, presetUsed string, 
 	}
 	rec.Blocked = BlockState{}
 	rec.ActiveEpisode = episodeID
+	rec.ActiveCloudExecution = cloudExecution
+	rec.ActiveCloudResultURI = cloudResultURI
+	if cloudExecution != "" {
+		rec.ActiveCloudPreset = presetUsed
+	} else {
+		rec.ActiveCloudPreset = ""
+	}
 	rec.AwaitingReviewEpisode = ""
 	rec.LastRunAtUnix = nowUnix
 	rec.LastOutcome = OutcomeRunning
@@ -742,6 +762,9 @@ func (s *Store) RecordQuotaFailover(scheduleID, episodeID, reason string, now ti
 	}
 	if rec.ActiveEpisode == episodeID || episodeID == "" {
 		rec.ActiveEpisode = ""
+		rec.ActiveCloudExecution = ""
+		rec.ActiveCloudResultURI = ""
+		rec.ActiveCloudPreset = ""
 	}
 	rec.Blocked = BlockState{}
 	rec.LastOutcome = OutcomeSkipped
@@ -798,6 +821,9 @@ func (s *Store) RecordFinish(scheduleID, episodeID string, succeeded bool, costU
 	}
 	if rec.ActiveEpisode == episodeID || episodeID == "" {
 		rec.ActiveEpisode = ""
+		rec.ActiveCloudExecution = ""
+		rec.ActiveCloudResultURI = ""
+		rec.ActiveCloudPreset = ""
 	}
 	rec.Blocked = BlockState{}
 	rec.LastOutcome = outcome

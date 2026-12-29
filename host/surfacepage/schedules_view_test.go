@@ -30,6 +30,7 @@ func TestSchedulesViewMarkupAndCSP(t *testing.T) {
 		`.sched-drawer`,
 		`.sched-providers-panel`,
 		`.sched-pace-marker`,
+		`.sched-pill.is-cloud`,
 		`prefers-reduced-motion: reduce`,
 	} {
 		if !bytes.Contains(AppStyle, []byte(want)) {
@@ -164,6 +165,31 @@ assert.equal(sv.isOptionalUnconfiguredProvider({ state: 'ok', enforced: false })
   assert.equal(pqNotices[0].actions[0].kind, 'allowance');
   assert.equal(pqNotices[0].actions[0].label, 'Renew allowance →');
   assert.equal(pqNotices[0].actions[1].kind, 'resume');
+
+  // Cloud Run non-punitive block notices
+  const ccItem = {
+    spec: { id: 'ailang-backlog', preset: 'ailang-backlog-cloud' },
+    runner_kind: 'cloud_run',
+    cloud_job: 'ailang-agent-executor-codex-go',
+    blocked: { kind: 'cloud_concurrency', detail: 'ailang-backlog-cloud (4/4 active)' },
+  };
+  const ccNotices = sv.buildScheduleNotices(ccItem, sv.scheduleStatusInfo(ccItem), { tier: 'ok', label: 'ok' });
+  assert.equal(ccNotices.length, 1);
+  assert.equal(ccNotices[0].tone, 'warn');
+  assert.ok(ccNotices[0].text.includes('Cloud Run concurrency cap reached'));
+  assert.equal(ccNotices[0].actions[0].kind, 'edit');
+
+  const cdItem = {
+    spec: { id: 'ailang-triage', preset: 'ailang-triage-cloud' },
+    runner_kind: 'cloud_run',
+    cloud_job: 'ailang-agent-executor-codex-go',
+    blocked: { kind: 'cloud_dispatch', detail: 'gcloud token expired' },
+  };
+  const cdNotices = sv.buildScheduleNotices(cdItem, sv.scheduleStatusInfo(cdItem), { tier: 'ok', label: 'ok' });
+  assert.equal(cdNotices.length, 1);
+  assert.equal(cdNotices[0].tone, 'warn');
+  assert.ok(cdNotices[0].text.includes('Cloud Run dispatch unavailable'));
+  assert.equal(cdNotices[0].actions[0].kind, 'edit');
 }
 
 // 5. buildUpsertSpec preserves advanced fields on edit and handles trigger switching
@@ -266,6 +292,9 @@ const sampleSchedules = [
     spec: existingSpec,
     paused: false,
     active_episode: 'sched-ep-1',
+    runner_kind: 'cloud_run',
+    cloud_job: 'ailang-agent-executor-codex-go',
+    cloud_execution: 'projects/sunholo-world-dev/locations/europe-west1/jobs/ailang-agent-executor-codex-go/executions/exec-1',
     next_run_at_unix: nowUnix + 3600,
     last_delivery_status: 'merged',
     last_pr_number: 1205,
@@ -599,18 +628,29 @@ const settle = () => new Promise(r => setImmediate(r));
   assert.ok(cards[0].textContent.includes('PR #1205'));
   assert.equal(cards[0].querySelector('[data-schedule-details]'), null, 'details collapsed by default');
 
+  // Cloud Run badge renders on cloud_run schedule with job title, and not on local schedule
+  const cloudPill0 = cards[0].querySelector('[data-runner-kind="cloud_run"]');
+  assert.ok(cloudPill0, 'cloud pill rendered on cloud_run schedule');
+  assert.equal(cloudPill0.textContent, 'cloud');
+  assert.equal(cloudPill0.title, 'ailang-agent-executor-codex-go');
+  assert.equal(cards[1].querySelector('[data-runner-kind="cloud_run"]'), null, 'local schedule must not render cloud pill');
+
   // Paused card with stale allowance renders inline Renew allowance link + Resume button in the notice bar
   const renewNoticeLink = cards[1].querySelector('[data-unblock-allowance="world-audit"]');
   assert.ok(renewNoticeLink && renewNoticeLink.href.includes('/surface/repos?preset=world-audit'), 'inline Renew allowance link rendered');
   assert.ok(cards[1].querySelector('[data-unblock-resume="nightly-audit"]'), 'inline Resume button rendered');
 
-  // Expanding details shows 30d Harm / promote_ready and preset fallback chain
+  // Expanding details shows 30d Harm / promote_ready, preset fallback chain, and Cloud Run job/execution
   const detBtn0 = cards[0].querySelector('[data-toggle-details="world-ui-polish"]');
   assert.ok(detBtn0, 'Details toggle present');
   await detBtn0.fire('click');
   const expandedCard0 = stage.querySelectorAll('.sched-card')[0];
   assert.ok(expandedCard0.textContent.includes('promote_ready'), 'expanded details show promote_ready');
   assert.ok(expandedCard0.textContent.includes('world-ui-codex'), 'expanded details show fallback preset');
+  const cloudDetails0 = expandedCard0.querySelector('[data-cloud-details="world-ui-polish"]');
+  assert.ok(cloudDetails0, 'cloud details line rendered in expanded tray');
+  assert.ok(cloudDetails0.textContent.includes('job: ailang-agent-executor-codex-go'));
+  assert.ok(cloudDetails0.textContent.includes('executions/exec-1'));
 
   // Two-step remove lives inside Details and does NOT post on first click
   const detBtn1 = stage.querySelectorAll('.sched-card')[1].querySelector('[data-toggle-details="nightly-audit"]');

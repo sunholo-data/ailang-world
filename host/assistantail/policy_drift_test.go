@@ -110,3 +110,40 @@ func TestPolicyProviderQuotaDrift(t *testing.T) {
 		t.Fatalf("replayed %d rows, want %d", count, wantRows)
 	}
 }
+
+func TestPolicyCloudRunnerDrift(t *testing.T) {
+	allLaws := sketchtest.Load(t, "policy.ail", "assistantail/policy")
+	subset := map[string][]sketchtest.Row{}
+	for _, name := range []string{
+		"normalizeRunnerKind",
+		"cloudConcurrencyAllows",
+		"cloudResultBoundsVerdict",
+	} {
+		rows, ok := allLaws[name]
+		if !ok {
+			t.Fatalf("missing law %q in policy.ail", name)
+		}
+		subset[name] = rows
+	}
+	const wantRows = 5 + 9 + 9 // 23 inline test rows
+	count := sketchtest.Replay(t, subset, map[string]sketchtest.Mirror{
+		"normalizeRunnerKind": func(t testing.TB, a []any) any {
+			return NormalizeRunnerKind(sketchtest.Str(t, a, 0))
+		},
+		"cloudConcurrencyAllows": func(t testing.TB, a []any) any {
+			return CloudConcurrencyAllows(int(sketchtest.Int(t, a, 0)), int(sketchtest.Int(t, a, 1)))
+		},
+		"cloudResultBoundsVerdict": func(t testing.TB, a []any) any {
+			return CloudResultBoundsVerdict(
+				int(sketchtest.Int(t, a, 0)),
+				int(sketchtest.Int(t, a, 1)),
+				int(sketchtest.Int(t, a, 2)),
+				int(sketchtest.Int(t, a, 3)),
+				sketchtest.Bool(t, a, 4),
+			)
+		},
+	}, wantRows)
+	if count != wantRows {
+		t.Fatalf("replayed %d rows, want %d", count, wantRows)
+	}
+}

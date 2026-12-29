@@ -323,6 +323,18 @@
           text: 'Anthropic OAuth expired — run "claude" on Studio to re-authenticate',
           actions: [{ kind: 'edit', label: 'Edit fallbacks' }],
         });
+      } else if (kind === 'cloud_concurrency') {
+        notices.push({
+          tone: 'warn',
+          text: `Cloud Run concurrency cap reached${detail ? ': ' + detail : ''}`,
+          actions: [{ kind: 'edit', label: 'Edit fallbacks' }],
+        });
+      } else if (kind === 'cloud_dispatch') {
+        notices.push({
+          tone: 'warn',
+          text: `Cloud Run dispatch unavailable${detail ? ': ' + detail : ''}`,
+          actions: [{ kind: 'edit', label: 'Edit fallbacks' }],
+        });
       } else {
         notices.push({
           tone: 'err',
@@ -1470,6 +1482,12 @@
       } else {
         titleLine.append(el('span', `sched-pill is-${info.tone}`, info.label));
       }
+      if (item.runner_kind === 'cloud_run') {
+        const cloudPill = el('span', 'sched-pill is-cloud', 'cloud');
+        cloudPill.setAttribute('data-runner-kind', 'cloud_run');
+        if (item.cloud_job) cloudPill.title = item.cloud_job;
+        titleLine.append(cloudPill);
+      }
       identCol.append(titleLine);
 
       const metaLine = el('div', 'sched-row-meta');
@@ -1676,6 +1694,15 @@
         if (monthlyLimit > 0) extraBits.push(`month ${usage.monthly_runs || 0}/${monthlyLimit}`);
         if (item.last_delivery_status) extraBits.push(`last: ${item.last_delivery_status.replace(/_/g, ' ')}`);
         detMeta.append(el('span', 'mono sched-harm-counts', extraBits.join(' · ')));
+
+        if (item.runner_kind === 'cloud_run' || item.cloud_job || item.cloud_execution) {
+          const cloudBits = ['runner: cloud_run'];
+          if (item.cloud_job) cloudBits.push(`job: ${item.cloud_job}`);
+          if (item.cloud_execution) cloudBits.push(`execution: ${item.cloud_execution}`);
+          const cloudLine = el('span', 'mono sched-harm-counts sched-cloud-meta', cloudBits.join(' · '));
+          cloudLine.setAttribute('data-cloud-details', spec.id || '');
+          detMeta.append(cloudLine);
+        }
 
         const harmLine = el('div', 'sched-details-harm');
         harmLine.append(el('span', 'mono sched-harm-counts', `${winDays}d Harm: H0:${h0} H1:${h1} H2:${h2} H3:${h3} · streak ${streak}`));

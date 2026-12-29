@@ -507,6 +507,15 @@
   border-color: var(--you);
   color: var(--youInk);
 }
+.sched-pill.is-cloud {
+  background: var(--sealConfinedBg);
+  border-color: var(--sealConfinedBd);
+  color: var(--sealConfinedFg);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 1px 7px;
+  letter-spacing: 0.02em;
+}
 .sched-ep-link:hover {
   text-decoration: underline;
 }
