@@ -208,6 +208,20 @@ func presetAgent(override string, raw []byte, sha string) string {
 	return doc.Agent
 }
 
+func presetModel(raw []byte, sha string) string {
+	sum := sha256.Sum256(raw)
+	if raw == nil || hex.EncodeToString(sum[:]) != sha {
+		return ""
+	}
+	var doc struct {
+		Model string `json:"model"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return ""
+	}
+	return strings.TrimSpace(doc.Model)
+}
+
 func presetProfile(raw []byte) string {
 	var doc struct {
 		Profile string `json:"profile"`
@@ -916,7 +930,8 @@ func (d *Daemon) orderedSchedulePresetCandidates(ctx context.Context, spec appro
 		allowed := true
 		if byBucket != nil {
 			candAgent := presetAgent(spec.Agent, raw, sha)
-			if bucket := assistantail.AgentProviderBucket(candAgent); bucket != "" {
+			candModel := presetModel(raw, sha)
+			if bucket := assistantail.AgentModelProviderBucket(candAgent, candModel); bucket != "" {
 				if item, ok := byBucket[bucket]; ok {
 					allowed = assistantail.ProviderQuotaAllows(item.State, item.Enforced)
 					headroomBps = providerQuotaHeadroomBps(item)
@@ -1126,7 +1141,8 @@ func (d *Daemon) tryMidRunQuotaFailover(ctx context.Context, rec schedule.Schedu
 			continue
 		}
 		candAgent := presetAgent(rec.Spec.Agent, raw, candSHA)
-		if bucket := assistantail.AgentProviderBucket(candAgent); bucket != "" {
+		candModel := presetModel(raw, candSHA)
+		if bucket := assistantail.AgentModelProviderBucket(candAgent, candModel); bucket != "" {
 			if okQuota, _ := d.providerQuotaAllowsBucket(ctx, bucket); !okQuota {
 				continue
 			}
@@ -1450,7 +1466,8 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				continue
 			}
 			candAgent := presetAgent(rec.Spec.Agent, raw, candSHA)
-			if bucket := assistantail.AgentProviderBucket(candAgent); bucket != "" {
+			candModel := presetModel(raw, candSHA)
+			if bucket := assistantail.AgentModelProviderBucket(candAgent, candModel); bucket != "" {
 				if okQuota, quotaReason := d.providerQuotaAllowsBucket(ctx, bucket); !okQuota {
 					if singleBlockKind == "" {
 						singleBlockKind, singleBlockDetail = "provider_quota", quotaReason

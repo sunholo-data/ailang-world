@@ -29,7 +29,7 @@ var (
 	gitRef           = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,255}$`)
 	gitOID           = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 	gitRemote        = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-	agentModel       = regexp.MustCompile(`^[A-Za-z0-9._:-]{0,128}$`)
+	agentModel       = regexp.MustCompile(`^[A-Za-z0-9._:/-]{0,128}$`)
 )
 
 func cleanAbs(p string) bool { return path.IsAbs(p) && path.Clean(p) == p }
@@ -299,7 +299,7 @@ func (p OnboardingPresetIntent) check(j onboardingJudgement, target, checkout st
 		j.fail("intent", "preset.name %q does not name target %q", p.Name, target)
 	case !gitRef.MatchString(p.Base) || !gitOID.MatchString(p.BaseOID) || !gitRemote.MatchString(p.Remote) || !sha256Tag.MatchString(p.RemoteURL):
 		j.fail("intent", "preset base, base_oid, remote or remote_url is malformed")
-	case p.Agent != "codex" && p.Agent != "agy" && p.Agent != "claude", !agentModel.MatchString(p.Model),
+	case p.Agent != "codex" && p.Agent != "agy" && p.Agent != "claude" && p.Agent != "oma" && p.Agent != "motoko", !agentModel.MatchString(p.Model),
 		p.Mode != "headless" && p.Mode != "interactive":
 		j.fail("intent", "preset agent %q, model %q or mode %q", p.Agent, p.Model, p.Mode)
 	case pinned && (!episodePattern.MatchString(p.Profile) || !p.SeTools || !sha256Tag.MatchString(p.ProfileSHA) ||

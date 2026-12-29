@@ -111,7 +111,7 @@ func (e surfaceUsageEntry) usage() (turns *int, costUSD *float64, tokens *surfac
 // launch records. Only metrics common to all launches are returned.
 func (d *Daemon) surfaceRunUsage(start *store.EpisodeStart) (*int, *float64, *surfacepage.NodeTokens) {
 	if start == nil || !surface.EpisodeGrammar.MatchString(start.Episode) || d.cfg.DBPath == "" ||
-		(start.Agent != "claude" && start.Agent != "codex" && start.Agent != "agy") ||
+		(start.Agent != "claude" && start.Agent != "codex" && start.Agent != "agy" && start.Agent != "oma" && start.Agent != "motoko") ||
 		len(start.Launches) == 0 || len(start.Launches) > maxSurfaceUsageLaunches {
 		return nil, nil, nil
 	}
@@ -361,6 +361,8 @@ func decodeRunTokens(agent string, raw json.RawMessage) tokenTotals {
 		if cacheRead.reported {
 			return tokenTotals{input.plus(cacheRead), output, cacheRead, {}, {}}
 		}
+		return tokenTotals{input, output, {}, {}, {}}
+	case "oma", "motoko":
 		return tokenTotals{input, output, {}, {}, {}}
 	default:
 		return tokenTotals{}

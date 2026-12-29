@@ -56,6 +56,10 @@ func DefaultAgentCommand(agent string) ([]string, error) {
 		return []string{"claude", "acp"}, nil
 	case "codex":
 		return []string{"codex", "acp"}, nil
+	case "oma":
+		return []string{"oma", "--acp", "--mcp-only"}, nil
+	case "motoko":
+		return nil, fmt.Errorf("swarm: agent %q does not yet support ACP; pass explicit worker command or use headless launch", agent)
 	default:
 		return nil, fmt.Errorf("swarm: unknown agent %q requires explicit command", agent)
 	}

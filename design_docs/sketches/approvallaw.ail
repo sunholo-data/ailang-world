@@ -351,13 +351,15 @@ export func mintRequestRefusal(schemaOk: bool, stringsOk: bool, episodeOk: bool,
 ensures { ((result == "") == (schemaOk && stringsOk && episodeOk && pathsOk && optionalPathsOk
                               && gitSet != reuse && grantCount >= 1 && grantsComplete
                               && minBudget >= 0 && ttl >= 0 && !profileHalf
-                              && (agent == "claude" || agent == "codex" || agent == "agy")
+                              && (agent == "claude" || agent == "codex" || agent == "agy" || agent == "oma" || agent == "motoko")
                               && (agent == "claude") == mcpSet))
           && (schemaOk || result == "schema") }
 tests [
   ((true, true, true, true, true, true, false, 1, true, 0, 0, false, "claude", true), ""),
   ((true, true, true, true, true, false, true, 2, true, 5, 600, false, "codex", false), ""),
   ((true, true, true, true, true, false, true, 1, true, 5, 600, false, "agy", false), ""),
+  ((true, true, true, true, true, false, true, 1, true, 5, 600, false, "oma", false), ""),
+  ((true, true, true, true, true, false, true, 1, true, 5, 600, false, "motoko", false), ""),
   ((false, false, false, false, false, false, false, 0, false, -1, -1, true, "x", true), "schema"),
   ((true, false, false, false, false, false, false, 0, false, -1, -1, true, "x", true), "string"),
   ((true, true, false, false, false, false, false, 0, false, -1, -1, true, "x", true), "episode"),
@@ -384,7 +386,7 @@ tests [
   else if !grantsComplete then "grant-empty"
   else if minBudget < 0 || ttl < 0 then "negative"
   else if profileHalf then "half-profile"
-  else if agent != "claude" && agent != "codex" && agent != "agy" then "agent"
+  else if agent != "claude" && agent != "codex" && agent != "agy" && agent != "oma" && agent != "motoko" then "agent"
   else if (agent == "claude") != mcpSet then "mcp-config"
   else ""
 }

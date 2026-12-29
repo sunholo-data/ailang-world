@@ -19,5 +19,5 @@ func BlockChanged(prevKind, prevDetail, nextKind, nextDetail string) bool {
 
 // AgentLaunchAdmitted mirrors sketches/scheduleblock.agentLaunchAdmitted.
 func AgentLaunchAdmitted(agent, tokenState string) bool {
-	return agent == "codex" || agent == "agy" || tokenState == "env" || tokenState == "file"
+	return agent == "codex" || agent == "agy" || agent == "oma" || agent == "motoko" || tokenState == "env" || tokenState == "file"
 }

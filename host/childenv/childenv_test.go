@@ -159,6 +159,17 @@ func TestAllowedForAgentStripsProviderKeysAndScopesAgentVars(t *testing.T) {
 		"CLAUDE_CODE_OAUTH_TOKEN=oauth-claude-only",
 		"CLAUDE_CONFIG_DIR=/tmp/claude-cfg",
 		"CODEX_HOME=/tmp/codex-home",
+		"OMA_MODEL=haiku",
+		"OMA_AILANG=/usr/local/bin/ailang",
+		"OMA_HOME=/tmp/oma-home",
+		"MODEL=openrouter/anthropic/claude-haiku-4.5",
+		"WORKDIR=/tmp/motoko-worktree",
+		"MOTOKO_CONFIG=/tmp/motoko.toml",
+		"MOTOKO_PROFILE=default",
+		"MOTOKO_REPO=/tmp/motoko-repo",
+		"MOTOKO_HEADLESS=1",
+		"AILANG_BIN=/usr/local/bin/ailang",
+		"OLLAMA_HOST=http://127.0.0.1:11434",
 	}
 	environ := append(append(append([]string(nil), core...), forbidden...), agentSpecific...)
 
@@ -170,20 +181,30 @@ func TestAllowedForAgentStripsProviderKeysAndScopesAgentVars(t *testing.T) {
 		{
 			agent:     "claude",
 			wantExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"},
-			denyExtra: []string{"CODEX_HOME"},
+			denyExtra: []string{"CODEX_HOME", "OMA_MODEL", "OMA_AILANG", "OMA_HOME", "MODEL", "WORKDIR", "MOTOKO_CONFIG", "MOTOKO_PROFILE", "MOTOKO_REPO", "MOTOKO_HEADLESS", "AILANG_BIN", "OLLAMA_HOST"},
 		},
 		{
 			agent:     "codex",
 			wantExtra: []string{"CODEX_HOME"},
-			denyExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"},
+			denyExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "OMA_MODEL", "OMA_AILANG", "OMA_HOME", "MODEL", "WORKDIR", "MOTOKO_CONFIG"},
 		},
 		{
 			agent:     "agy",
-			denyExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CODEX_HOME"},
+			denyExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "OMA_MODEL", "OMA_AILANG", "OMA_HOME", "MODEL", "WORKDIR", "MOTOKO_CONFIG"},
+		},
+		{
+			agent:     "oma",
+			wantExtra: []string{"OMA_MODEL", "OMA_AILANG", "OMA_HOME"},
+			denyExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "MODEL", "WORKDIR", "MOTOKO_CONFIG", "MOTOKO_PROFILE", "MOTOKO_REPO", "MOTOKO_HEADLESS", "AILANG_BIN", "OLLAMA_HOST"},
+		},
+		{
+			agent:     "motoko",
+			wantExtra: []string{"MODEL", "WORKDIR", "MOTOKO_CONFIG", "MOTOKO_PROFILE", "MOTOKO_REPO", "MOTOKO_HEADLESS", "AILANG_BIN", "OLLAMA_HOST"},
+			denyExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "OMA_MODEL", "OMA_AILANG", "OMA_HOME"},
 		},
 		{
 			agent:     "unknown",
-			denyExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CODEX_HOME"},
+			denyExtra: []string{"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "OMA_MODEL", "OMA_AILANG", "OMA_HOME", "MODEL", "WORKDIR", "MOTOKO_CONFIG"},
 		},
 	}
 
@@ -218,7 +239,7 @@ func TestAllowedForAgentStripsProviderKeysAndScopesAgentVars(t *testing.T) {
 }
 
 func TestAllowedForAgentNeverReturnsNilAndSkipsEmpty(t *testing.T) {
-	for _, agent := range []string{"claude", "codex", "agy", ""} {
+	for _, agent := range []string{"claude", "codex", "agy", "oma", "motoko", ""} {
 		for _, input := range [][]string{
 			nil,
 			{},

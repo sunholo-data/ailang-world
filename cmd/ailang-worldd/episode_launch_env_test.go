@@ -61,6 +61,10 @@ func TestLaunchChildEnvAllowlist(t *testing.T) {
 		{agent: "codex", mode: "interactive", wantSession: true, wantOAuth: false},
 		{agent: "agy", mode: "headless", wantSession: true, wantOAuth: false, wantAgyReady: true},
 		{agent: "agy", mode: "interactive", wantSession: true, wantOAuth: false},
+		{agent: "oma", mode: "headless", wantSession: true, wantOAuth: false},
+		{agent: "oma", mode: "interactive", wantSession: true, wantOAuth: false},
+		{agent: "motoko", mode: "headless", wantSession: true, wantOAuth: false},
+		{agent: "motoko", mode: "interactive", wantSession: true, wantOAuth: false},
 	} {
 		t.Run(tc.agent+"-"+tc.mode, func(t *testing.T) {
 			env := launchChildEnv(parent, tc.agent, tc.mode, token, launchDir)
@@ -109,6 +113,19 @@ func TestLaunchChildEnvAllowlist(t *testing.T) {
 	got := launchChildEnv(tainted, "claude", "headless", token, launchDir)
 	if _, ok := childenv.Lookup(got, "TERM"); ok {
 		t.Fatalf("allowlisted var containing token survived: %v", got)
+	}
+
+	// Verify episode-pinned harness env overrides (WORKDIR/MODEL for motoko, OMA_MODEL for oma).
+	motokoEnv := applyAgentLaunchEnv([]string{"PATH=/usr/bin", "WORKDIR=/stale", "MODEL=stale-model"}, "motoko", "/worktrees/ep-1", "openrouter/anthropic/claude-haiku-4.5")
+	if v, ok := childenv.Lookup(motokoEnv, "WORKDIR"); !ok || v != "/worktrees/ep-1" {
+		t.Fatalf("motoko WORKDIR = (%q, %v), want /worktrees/ep-1", v, ok)
+	}
+	if v, ok := childenv.Lookup(motokoEnv, "MODEL"); !ok || v != "openrouter/anthropic/claude-haiku-4.5" {
+		t.Fatalf("motoko MODEL = (%q, %v), want openrouter/anthropic/claude-haiku-4.5", v, ok)
+	}
+	omaEnv := applyAgentLaunchEnv([]string{"PATH=/usr/bin", "OMA_MODEL=stale"}, "oma", "/worktrees/ep-1", "claude-haiku-5-5")
+	if v, ok := childenv.Lookup(omaEnv, "OMA_MODEL"); !ok || v != "claude-haiku-5-5" {
+		t.Fatalf("oma OMA_MODEL = (%q, %v), want claude-haiku-5-5", v, ok)
 	}
 }
 

@@ -164,7 +164,7 @@ func (d *Daemon) readTrajectoryHarness(ctx context.Context, start *store.Episode
 	if len(data) == 0 || ctx.Err() != nil || hashref.SumSHA256(data) != finalDigest {
 		return empty
 	}
-	if !utf8.Valid(data) || (start.Agent != "claude" && start.Agent != "codex" && start.Agent != "agy") {
+	if !utf8.Valid(data) || (start.Agent != "claude" && start.Agent != "codex" && start.Agent != "agy" && start.Agent != "oma" && start.Agent != "motoko") {
 		return empty
 	}
 	digests := make([]hashref.HashRef, 0, len(start.Launches))
@@ -182,7 +182,7 @@ func (d *Daemon) readTrajectoryHarness(ctx context.Context, start *store.Episode
 // as with a sealed one, only event kinds and times leave the daemon. The newest events are kept.
 func readInflightHarness(ctx context.Context, worldDir string, start *store.EpisodeStart, through time.Time) trajectoryHarness {
 	out := trajectoryHarness{Events: []trajectoryEvent{}}
-	if start.Agent != "claude" && start.Agent != "codex" && start.Agent != "agy" {
+	if start.Agent != "claude" && start.Agent != "codex" && start.Agent != "agy" && start.Agent != "oma" && start.Agent != "motoko" {
 		return out
 	}
 	for _, line := range bytes.Split(readInflightStdout(worldDir, start.Episode), []byte{'\n'}) {

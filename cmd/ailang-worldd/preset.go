@@ -416,8 +416,8 @@ func loadLaunchPreset(ctx context.Context, name, dir, profilesDir, workspaceRoot
 	if _, _, err := worktree.ParseCommitter(p.Committer); err != nil {
 		return nil, err
 	}
-	if p.Agent != "claude" && p.Agent != "codex" && p.Agent != "agy" {
-		return nil, errors.New("preset agent must be claude, codex or agy")
+	if p.Agent != "claude" && p.Agent != "codex" && p.Agent != "agy" && p.Agent != "oma" && p.Agent != "motoko" {
+		return nil, errors.New("preset agent must be claude, codex, agy, oma or motoko")
 	}
 	if p.TTLS <= 0 || len(p.Grants) == 0 {
 		return nil, errors.New("preset needs positive ttl_s and a non-empty grants list")
@@ -616,8 +616,8 @@ func runPreset(args []string, out, errOut io.Writer) int {
 		}
 		p := launchPreset{Schema: "world/preset/v1", Name: name, Repo: *repo, Base: *base, Remote: *remote, Agent: *agent, Model: *model, Profile: *profile, Launch: launch, TTLS: 43200,
 			Grants: grants, Daemon: json.RawMessage("\"service\"")}
-		if *agent != "codex" && *agent != "claude" && *agent != "agy" {
-			return fail(errors.New("agent must be codex, claude or agy"))
+		if *agent != "codex" && *agent != "claude" && *agent != "agy" && *agent != "oma" && *agent != "motoko" {
+			return fail(errors.New("agent must be codex, claude, agy, oma or motoko"))
 		}
 		resolvedRepo, err := expandPresetPath(*repo)
 		if err != nil {

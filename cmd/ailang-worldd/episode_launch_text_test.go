@@ -132,3 +132,23 @@ func TestLaunchArgvFloorGoldens(t *testing.T) {
 		}
 	}
 }
+
+func TestLaunchArgvOmaAndMotoko(t *testing.T) {
+	omaWithModel := launchArgv("oma", "claude-haiku-5-5", "fix bug", "/void", "/tmp/world.mcp.json", "127.0.0.1:7644", "", "", nil)
+	wantOma := []string{"oma", "--mcp-only", "--json", "--mcp", "/tmp/world.mcp.json", "-m", "claude-haiku-5-5", "--", "fix bug"}
+	if !reflect.DeepEqual(omaWithModel, wantOma) {
+		t.Fatalf("oma argv = %q, want %q", omaWithModel, wantOma)
+	}
+
+	omaNoModel := launchArgv("oma", "", "fix bug", "/void", "", "127.0.0.1:7644", "", "", nil)
+	wantOmaNoModel := []string{"oma", "--mcp-only", "--json", "--", "fix bug"}
+	if !reflect.DeepEqual(omaNoModel, wantOmaNoModel) {
+		t.Fatalf("oma no-model argv = %q, want %q", omaNoModel, wantOmaNoModel)
+	}
+
+	motokoArgv := launchArgv("motoko", "openrouter/anthropic/claude-haiku-4.5", "fix bug", "/void", "", "127.0.0.1:7644", "", "", nil)
+	wantMotoko := []string{"motoko", "--headless", "fix bug"}
+	if !reflect.DeepEqual(motokoArgv, wantMotoko) {
+		t.Fatalf("motoko argv = %q, want %q", motokoArgv, wantMotoko)
+	}
+}

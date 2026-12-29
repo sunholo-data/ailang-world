@@ -100,7 +100,7 @@ func decodeOnboardingDraft(raw []byte) (onboardingDraft, error) {
 			return onboardingDraft{}, badOnboardingInput("base")
 		case p.Remote == "":
 			return onboardingDraft{}, badOnboardingInput("remote")
-		case p.Agent != "codex" && p.Agent != "agy" && p.Agent != "claude":
+		case p.Agent != "codex" && p.Agent != "agy" && p.Agent != "claude" && p.Agent != "oma" && p.Agent != "motoko":
 			return onboardingDraft{}, badOnboardingInput("agent")
 		case p.Mode != "headless" && p.Mode != "interactive":
 			return onboardingDraft{}, badOnboardingInput("mode")

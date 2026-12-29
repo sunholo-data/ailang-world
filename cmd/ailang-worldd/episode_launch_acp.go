@@ -34,7 +34,14 @@ func (o acpLaunchOptions) active(p launchPreset) bool {
 //   - agy    -> <agy> acp --stdio
 //   - claude -> <claude> acp
 //   - codex  -> <codex> acp
+//   - oma    -> <oma> --acp --mcp-only
 func resolveACPCommand(agent, explicitCmd string) (string, []string, error) {
+	return resolveACPCommandWithModel(agent, explicitCmd, "")
+}
+
+// resolveACPCommandWithModel resolves the ACP harness command and appends
+// agent-specific model flags when explicitCmd is empty and model is set.
+func resolveACPCommandWithModel(agent, explicitCmd, model string) (string, []string, error) {
 	if trimmed := strings.TrimSpace(explicitCmd); trimmed != "" {
 		parts, err := verbs.Split(trimmed)
 		if err != nil {
@@ -56,6 +63,10 @@ func resolveACPCommand(agent, explicitCmd string) (string, []string, error) {
 		return path, parts[1:], nil
 	}
 
+	if agent == "motoko" {
+		return "", nil, presetRefusal("motoko does not yet support ACP launch", "motoko currently runs in headless mode (motoko --headless) without a native --acp server", "drop --acp (and launch.protocol: \"acp\") to run motoko headless, or pass --acp-cmd")
+	}
+
 	bin, err := launchBinary(agent)
 	if err != nil {
 		return "", nil, err
@@ -67,8 +78,14 @@ func resolveACPCommand(agent, explicitCmd string) (string, []string, error) {
 		return bin, []string{"acp"}, nil
 	case "codex":
 		return bin, []string{"acp"}, nil
+	case "oma":
+		args := []string{"--acp", "--mcp-only"}
+		if m := strings.TrimSpace(model); m != "" {
+			args = append(args, "-m", m)
+		}
+		return bin, args, nil
 	default:
-		return "", nil, presetRefusal("unknown agent "+agent, "ACP launch supports claude, codex and agy", "choose claude, codex or agy, or pass --acp-cmd")
+		return "", nil, presetRefusal("unknown agent "+agent, "ACP launch supports claude, codex, agy and oma", "choose claude, codex, agy or oma, or pass --acp-cmd")
 	}
 }
 

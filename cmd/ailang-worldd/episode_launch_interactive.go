@@ -109,6 +109,17 @@ func interactiveLaunchArgv(host, agent, model, sessionID, context, prompt, dir s
 		if prompt != "" {
 			a = append(a, "-i", prompt)
 		}
+	case "oma":
+		if model != "" {
+			a = append(a, "-m", model)
+		}
+		if prompt != "" {
+			a = append(a, "--", prompt)
+		}
+	case "motoko":
+		if prompt != "" {
+			a = append(a, "--oneshot", prompt)
+		}
 	default:
 		if model != "" {
 			a = append(a, "-m", model)

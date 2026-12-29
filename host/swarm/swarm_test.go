@@ -44,8 +44,17 @@ func TestSwarmSpecValidate(t *testing.T) {
 			spec: baseSpec(
 				WorkerSpec{Name: "codex-worker", Agent: "codex", PackageDir: "a/b", Task: "implement alpha"},
 				WorkerSpec{Name: "agy-worker", Agent: "agy", PackageDir: "a/b2", Task: "implement beta"},
+				WorkerSpec{Name: "oma-worker", Agent: "oma", PackageDir: "packages/oma-pkg", Task: "implement oma"},
+				WorkerSpec{Name: "motoko-explicit", Agent: "motoko", Command: []string{"motoko-acp", "--stdio"}, PackageDir: "packages/motoko-pkg", Task: "implement motoko"},
 				WorkerSpec{Name: "custom_1", Agent: "pi", Command: []string{"pi", "acp"}, PackageDir: "packages/gamma", Task: "verify"},
 			),
+		},
+		{
+			name: "rejects motoko without explicit ACP command",
+			spec: baseSpec(
+				WorkerSpec{Name: "m1", Agent: "motoko", PackageDir: "packages/m", Task: "t1"},
+			),
+			wantErr: "does not yet support ACP",
 		},
 		{
 			name: "rejects identical package dirs",
@@ -151,6 +160,20 @@ func TestSwarmSpecValidate(t *testing.T) {
 				t.Fatalf("Validate() err = %v, want substring %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestDefaultAgentCommandOmaAndMotoko(t *testing.T) {
+	got, err := DefaultAgentCommand("oma")
+	if err != nil {
+		t.Fatalf("DefaultAgentCommand(oma): %v", err)
+	}
+	want := []string{"oma", "--acp", "--mcp-only"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("DefaultAgentCommand(oma) = %q, want %q", got, want)
+	}
+	if _, err := DefaultAgentCommand("motoko"); err == nil || !strings.Contains(err.Error(), "does not yet support ACP") {
+		t.Fatalf("DefaultAgentCommand(motoko) err = %v, want ACP unsupported error", err)
 	}
 }
 

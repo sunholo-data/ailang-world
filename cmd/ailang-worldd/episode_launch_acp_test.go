@@ -31,7 +31,7 @@ type mockACPRPCMessage struct {
 
 func TestResolveACPCommand(t *testing.T) {
 	binDir := t.TempDir()
-	for _, name := range []string{"agy", "claude", "codex", "custom-acp"} {
+	for _, name := range []string{"agy", "claude", "codex", "oma", "motoko", "custom-acp"} {
 		p := filepath.Join(binDir, name)
 		if err := os.WriteFile(p, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 			t.Fatal(err)
@@ -43,19 +43,33 @@ func TestResolveACPCommand(t *testing.T) {
 		name     string
 		agent    string
 		explicit string
+		model    string
 		wantBin  string
 		wantArgs []string
 	}{
-		{"agy default", "agy", "", "agy", []string{"acp", "--stdio"}},
-		{"claude default", "claude", "", "claude", []string{"acp"}},
-		{"codex default", "codex", "", "codex", []string{"acp"}},
-		{"explicit cmd", "agy", "custom-acp --stdio --flag 'hello world'", "custom-acp", []string{"--stdio", "--flag", "hello world"}},
+		{"agy default", "agy", "", "", "agy", []string{"acp", "--stdio"}},
+		{"claude default", "claude", "", "", "claude", []string{"acp"}},
+		{"codex default", "codex", "", "", "codex", []string{"acp"}},
+		{"oma default", "oma", "", "", "oma", []string{"--acp", "--mcp-only"}},
+		{"oma with model", "oma", "", "claude-haiku-5-5", "oma", []string{"--acp", "--mcp-only", "-m", "claude-haiku-5-5"}},
+		{"oma explicit cmd ignores model", "oma", "custom-acp --stdio", "claude-haiku-5-5", "custom-acp", []string{"--stdio"}},
+		{"motoko explicit cmd", "motoko", "custom-acp --stdio", "", "custom-acp", []string{"--stdio"}},
+		{"explicit cmd", "agy", "custom-acp --stdio --flag 'hello world'", "", "custom-acp", []string{"--stdio", "--flag", "hello world"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			bin, args, err := resolveACPCommand(tc.agent, tc.explicit)
+			var (
+				bin  string
+				args []string
+				err  error
+			)
+			if tc.model == "" {
+				bin, args, err = resolveACPCommand(tc.agent, tc.explicit)
+			} else {
+				bin, args, err = resolveACPCommandWithModel(tc.agent, tc.explicit, tc.model)
+			}
 			if err != nil {
-				t.Fatalf("resolveACPCommand(%q, %q): %v", tc.agent, tc.explicit, err)
+				t.Fatalf("resolveACPCommand(%q, %q, %q): %v", tc.agent, tc.explicit, tc.model, err)
 			}
 			if filepath.Base(bin) != tc.wantBin {
 				t.Fatalf("bin base = %q, want %q (full %q)", filepath.Base(bin), tc.wantBin, bin)
@@ -68,6 +82,9 @@ func TestResolveACPCommand(t *testing.T) {
 
 	if _, _, err := resolveACPCommand("agy", "nonexistent-acp-binary-xyz"); err == nil {
 		t.Fatal("expected error for missing explicit --acp-cmd binary")
+	}
+	if _, _, err := resolveACPCommand("motoko", ""); err == nil || !strings.Contains(err.Error(), "motoko --headless") {
+		t.Fatalf("resolveACPCommand(motoko) err = %v, want refusal mentioning motoko --headless", err)
 	}
 }
 
@@ -581,7 +598,7 @@ func TestRunACPEpisodeChildSeesToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, agent := range []string{"claude", "codex", "agy"} {
+	for _, agent := range []string{"claude", "codex", "agy", "oma"} {
 		t.Run(agent, func(t *testing.T) {
 			t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "fake-acp-token")
 			t.Setenv("AILANG_REGISTRY_API_KEY", "fake-registry")

@@ -242,7 +242,7 @@ func runEpisodeStart(args []string, stdout, stderr io.Writer, env sessionEnv) in
 	profile := fs.String("profile", "", "bind the session to this exec profile's project")
 	profilesDir := fs.String("exec-profiles-dir", defaultExecProfilesDir(), "where --profile looks")
 	task := fs.String("task", "", "the task file to hand the agent")
-	agent := fs.String("agent", "claude", "claude, codex or agy")
+	agent := fs.String("agent", "claude", "claude, codex, agy, oma or motoko")
 	model := fs.String("model", "", "the agent's model")
 	ttl := fs.Int64("ttl", 3600, "session lifetime in seconds")
 	preset := fs.String("preset", "", "launch preset, or se-tools grant set")
@@ -374,8 +374,8 @@ func runEpisodeStart(args []string, stdout, stderr io.Writer, env sessionEnv) in
 	if !workspaceEpisodePattern.MatchString(episode) {
 		return fail("episode %q does not match %s", episode, workspaceEpisodePattern)
 	}
-	if *agent != "claude" && *agent != "codex" && *agent != "agy" {
-		return fail("--agent %q: want claude, codex or agy", *agent)
+	if *agent != "claude" && *agent != "codex" && *agent != "agy" && *agent != "oma" && *agent != "motoko" {
+		return fail("--agent %q: want claude, codex, agy, oma or motoko", *agent)
 	}
 	hostPort, err := loopbackAddr(*addr)
 	if err != nil {
@@ -727,6 +727,19 @@ func printLaunch(w io.Writer, l launchInfo) {
 		if l.model != "" {
 			argv = append(argv, "--model", shellQuote(l.model))
 		}
+	case "oma":
+		argv = []string{"WORLD_SESSION=\"$(cat " + shellQuote(l.sessionFile) + ")\"",
+			shellQuote(filepath.Join(defaultHostsDir(), "bin", "oma-world"))}
+		if l.model != "" {
+			argv = append(argv, "-m", shellQuote(l.model))
+		}
+	case "motoko":
+		argv = []string{"WORLD_SESSION=\"$(cat " + shellQuote(l.sessionFile) + ")\"",
+			"WORKDIR=" + shellQuote(l.worktree)}
+		if l.model != "" {
+			argv = append(argv, "MODEL="+shellQuote(l.model))
+		}
+		argv = append(argv, "motoko", "--headless")
 	case "codex":
 		url := "http://" + l.addr + "/mcp/"
 		argv = []string{"WORLD_SESSION=\"$(cat " + shellQuote(l.sessionFile) + ")\"", "codex", "exec", "--ignore-user-config",
