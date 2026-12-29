@@ -39,6 +39,7 @@ Every copy, cut, or drag-stash writes an immutable `world/clip/v1` object into `
   "mime": "application/json",
   "bytes": 4120,
   "provenance": {
+    "context_app": "docparse | agentq | assistant | ailang-world | <app-id>",
     "source_surface": "heads | apps | schedules | external_os",
     "source_app": "docparse | agentq | assistant | ailang-world",
     "source_repo": "sunholo-data/ailang",
@@ -72,13 +73,15 @@ On the priority-packed Rama cylinder (#1259), drag-and-drop becomes the fastest 
 
 ---
 
-## 4. The Shelf — Built-In Clipboard History World App (`apps/shelf`)
+## 4. The Shelf — App-Scoped Clipboard History World App (`apps/shelf`)
 
-A first-class A2UI World App that records every copy, cut, and drag action and demonstrates Semantic LOD (#1259) natively:
+A first-class A2UI World App that records every copy, cut, and drag action, **automatically scoped to the main app you are currently in**, and demonstrates Semantic LOD (#1259) natively:
 
-- **`full` LOD (center floor):** Searchable, filterable history of all `world/clip/v1` clips (filter by kind, repo, app, pinned), rich previews (syntax-highlighted diff/code, rendered markdown/table, image thumbnail), provenance link, **Pin / Redact / Delete / Send-to-Episode** actions.
-- **`compact` LOD (curved side wall):** Always-reachable strip of the **3 most recent / pinned clips** as draggable chips right alongside whatever app or episode you're actively working in.
-- **`glyph` LOD (upper rim):** Quiet clip counter badge that doubles as a quick **drop-to-stash** pocket.
+- **Per-App Context Binding (`context_app`):** Every clip binds to the active main app/workspace you were in when you copied, cut, or pasted it. Switching your center app automatically switches the Shelf's active working set — e.g. in **DocParse**, the side Shelf surfaces your recent tables, schemas, and document blocks; switch to **Heads (`ailang`)**, and it surfaces your recent diff hunks, PR refs, and test traces with zero cross-app clutter.
+- **Cross-App Bridge (`This app · All apps`):** One toggle (or searching across all apps in `Cmd+Shift+V`) lets you grab a clip from another app. Dropping an App A clip into App B records an explicit cross-app transfer edge in `world.db` (and feeds `w-intent-ledger` when you repeatedly bridge the same pair of apps).
+- **`full` LOD (center floor):** Searchable, filterable history of `world/clip/v1` clips (defaulting to current `context_app`, toggleable to `All apps`, filter by kind/repo/pinned), rich previews (syntax-highlighted diff/code, rendered markdown/table, image thumbnail), provenance link, **Pin / Redact / Delete / Send-to-Episode** actions.
+- **`compact` LOD (curved side wall):** Always-reachable strip of the **3 most recent / pinned clips for the active main app** as draggable chips right alongside your center app or episode.
+- **`glyph` LOD (upper rim):** Quiet clip counter badge (for the active app) that doubles as a quick **drop-to-stash** pocket.
 
 ---
 
