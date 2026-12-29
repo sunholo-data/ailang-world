@@ -16,8 +16,8 @@
       <span class="hc-travel-label" role="status"></span>
       <button type="button" class="hc-lane-right" aria-label="Move one lane right" aria-keyshortcuts="ArrowRight">→</button>
       <button type="button" class="hc-travel-reset" aria-label="Return to present">Present</button>
-      <button type="button" class="hc-travel-in" aria-label="Move into history" aria-keyshortcuts="ArrowUp +" title="Move into history (↑ or +)">↑</button>
-      <button type="button" class="hc-travel-out" aria-label="Move toward present" aria-keyshortcuts="ArrowDown -" title="Move toward present (↓ or −)">↓</button>`;
+      <button type="button" class="hc-travel-in" aria-label="Move into history" aria-keyshortcuts="ArrowUp k +" title="Move into history (↑, k or +)">↑</button>
+      <button type="button" class="hc-travel-out" aria-label="Move toward present" aria-keyshortcuts="ArrowDown j -" title="Move toward present (↓, j or −)">↓</button>`;
     controls.hidden = true;
     scene.append(controls);
 
@@ -27,7 +27,7 @@
     const reset = controls.querySelector('.hc-travel-reset');
     const left = controls.querySelector('.hc-lane-left'), right = controls.querySelector('.hc-lane-right');
     const keys = new Map([['ArrowLeft', left], ['ArrowRight', right], ['ArrowUp', older], ['ArrowDown', newer],
-      ['+', older], ['=', older], ['-', newer]]);
+      ['k', older], ['j', newer], ['+', older], ['=', older], ['-', newer]]);
     let lastKeyStep = -Infinity, hold, heldClick = false;
     let state = {active:false, canIn:false, canOut:false};
     let wheelAt = 0, wheelDirection = 0, wheelAmount = 0, lastWheelStep = -Infinity;
