@@ -72,9 +72,17 @@ func callGHRead(ctx context.Context, cfg *Config, runner GHRunner, toolName stri
 	var ghArgs []string
 	switch toolName {
 	case "list_issues":
-		limit := intArg(args, "limit", 25, 1, 100)
+		limit := intArg(args, "limit", 100, 1, 200)
 		state := enumArg(args, "state", "open", "open", "closed", "all")
-		ghArgs = []string{"issue", "list", "-R", fullRepo, "--state", state, "--limit", strconv.Itoa(limit), "--json", "number,title,state,labels,url,updatedAt"}
+		labels, err := labelListArg(args)
+		if err != nil {
+			return "", fmt.Errorf("connector %s/%s: %w", cfg.Name, toolName, err)
+		}
+		ghArgs = []string{"issue", "list", "-R", fullRepo, "--state", state, "--limit", strconv.Itoa(limit)}
+		for _, lbl := range labels {
+			ghArgs = append(ghArgs, "--label", lbl)
+		}
+		ghArgs = append(ghArgs, "--json", "number,title,state,labels,url,updatedAt")
 	case "get_issue":
 		num, err := requiredPositiveInt(args, "number")
 		if err != nil {
@@ -82,7 +90,7 @@ func callGHRead(ctx context.Context, cfg *Config, runner GHRunner, toolName stri
 		}
 		ghArgs = []string{"issue", "view", strconv.Itoa(num), "-R", fullRepo, "--json", "number,title,state,body,labels,comments,url,updatedAt"}
 	case "list_pull_requests":
-		limit := intArg(args, "limit", 25, 1, 100)
+		limit := intArg(args, "limit", 100, 1, 200)
 		state := enumArg(args, "state", "open", "open", "closed", "merged", "all")
 		ghArgs = []string{"pr", "list", "-R", fullRepo, "--state", state, "--limit", strconv.Itoa(limit), "--json", "number,title,state,headRefName,baseRefName,url,updatedAt"}
 	case "get_pull_request":
@@ -157,4 +165,71 @@ func enumArg(args map[string]any, key, def string, allowed ...string) string {
 		}
 	}
 	return def
+}
+
+// labelListArg extracts optional label filters from "label" (string or []any/[]string)
+// or "labels" (string or []any/[]string). Rejects leading '-' flag-like tokens or
+// control characters so callers cannot smuggle extra gh flags.
+func labelListArg(args map[string]any) ([]string, error) {
+	var rawItems []string
+	collect := func(v any) error {
+		if v == nil {
+			return nil
+		}
+		switch x := v.(type) {
+		case string:
+			for _, part := range strings.Split(x, ",") {
+				p := strings.TrimSpace(part)
+				if p != "" {
+					rawItems = append(rawItems, p)
+				}
+			}
+		case []string:
+			for _, s := range x {
+				p := strings.TrimSpace(s)
+				if p != "" {
+					rawItems = append(rawItems, p)
+				}
+			}
+		case []any:
+			for _, item := range x {
+				p := strings.TrimSpace(fmt.Sprint(item))
+				if p != "" && p != "<nil>" {
+					rawItems = append(rawItems, p)
+				}
+			}
+		default:
+			return fmt.Errorf("label filter must be a string or list of strings")
+		}
+		return nil
+	}
+	if err := collect(args["label"]); err != nil {
+		return nil, err
+	}
+	if err := collect(args["labels"]); err != nil {
+		return nil, err
+	}
+	if len(rawItems) > 8 {
+		return nil, fmt.Errorf("at most 8 label filters allowed")
+	}
+	out := make([]string, 0, len(rawItems))
+	seen := make(map[string]bool, len(rawItems))
+	for _, lbl := range rawItems {
+		if len(lbl) > 64 {
+			return nil, fmt.Errorf("label %q exceeds 64 characters", lbl)
+		}
+		if strings.HasPrefix(lbl, "-") {
+			return nil, fmt.Errorf("invalid label %q: must not start with '-'", lbl)
+		}
+		for _, r := range lbl {
+			if r < 0x20 || r == 0x7f {
+				return nil, fmt.Errorf("invalid label %q: control character not allowed", lbl)
+			}
+		}
+		if !seen[lbl] {
+			seen[lbl] = true
+			out = append(out, lbl)
+		}
+	}
+	return out, nil
 }

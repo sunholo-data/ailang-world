@@ -339,6 +339,28 @@ func TestGatewayGHReadFallback(t *testing.T) {
 	if rec.Truth != TruthClaimed || !strings.Contains(rec.Response, "Drive importer") {
 		t.Fatalf("unexpected record: %+v", rec)
 	}
+
+	// Default limit is 100 and optional label/labels filter passes --label flags.
+	if _, err := gw.Call(context.Background(), epCtx, "github-read", "list_issues", map[string]any{
+		"label":  "priority:P1",
+		"labels": []any{"bug", "priority:P1"},
+	}); err != nil {
+		t.Fatalf("gh-read list_issues with labels: %v", err)
+	}
+	joined = strings.Join(gotArgs, " ")
+	if !strings.Contains(joined, "--limit 100") {
+		t.Fatalf("expected default --limit 100, got: %v", gotArgs)
+	}
+	if !strings.Contains(joined, "--label priority:P1 --label bug") {
+		t.Fatalf("expected deduplicated --label flags, got: %v", gotArgs)
+	}
+
+	// Leading '-' flag injection in label is rejected before invoking gh.
+	if _, err := gw.Call(context.Background(), epCtx, "github-read", "list_issues", map[string]any{
+		"label": "--repo=evil/repo",
+	}); err == nil || !strings.Contains(err.Error(), "must not start with '-'") {
+		t.Fatalf("expected flag-injection label refusal, got: %v", err)
+	}
 }
 
 func TestFile0600PathSecretAndStdioEnv(t *testing.T) {
