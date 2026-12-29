@@ -416,6 +416,7 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 		targetBranch    string
 		summaryMD       string
 		unbundled       cloudrunner.UnbundleInfo
+		verifiedResult  *cloudrunner.EpisodeResult
 	)
 
 	resultURI := strings.TrimSpace(rec.ActiveCloudResultURI)
@@ -436,6 +437,7 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 				reason = fmt.Sprintf("cloud result episode_id %q does not match %q", res.EpisodeID, ep)
 			} else {
 				summaryMD = strings.TrimSpace(res.SummaryMD)
+				verifiedResult = res
 				if res.ExitCode != 0 || (res.Outcome != "" && res.Outcome != schedule.OutcomeOK && res.Outcome != cloudrunner.StateSucceeded) {
 					succeeded = false
 					if fl := strings.TrimSpace(res.FailureLine); fl != "" {
@@ -562,7 +564,9 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 		}
 	}
 
-	if err := d.schedules.RecordFinish(id, ep, succeeded, 0, reason, nowUTC); err != nil {
+	durSec := cloudRunDurationSeconds(verifiedResult, d.schedules.Runs(id), ep, rec.LastRunAtUnix, nowUTC)
+	costUSD := float64(assistantail.EstimateCloudRunCostMicroUSD(durSec, runnerSpec.EffectiveVCPU(), runnerSpec.EffectiveMemoryGiB())) / 1e6
+	if err := d.schedules.RecordFinish(id, ep, succeeded, costUSD, reason, nowUTC); err != nil {
 		fmt.Fprintf(d.errLog, "ailang-worldd: scheduler cloud record finish %s failed: %v\n", id, err)
 		return rec, false, false
 	}
@@ -733,6 +737,38 @@ func (d *Daemon) defaultCloudDeliver(
 			Note:      fmt.Sprintf("auto-merge armed on PR #%d (will squash-merge on green CI)", prNum),
 		}, nil
 	}
+}
+
+func scheduleRunStartedAtUnix(runs []schedule.RunRecord, episodeID string, fallbackStartUnix int64) int64 {
+	for i := len(runs) - 1; i >= 0; i-- {
+		if runs[i].EpisodeID == episodeID && runs[i].StartedAtUnix > 0 {
+			return runs[i].StartedAtUnix
+		}
+	}
+	return fallbackStartUnix
+}
+
+func cloudRunDurationSeconds(res *cloudrunner.EpisodeResult, runs []schedule.RunRecord, episodeID string, fallbackStartUnix int64, nowUTC time.Time) int {
+	if res != nil {
+		if start, err1 := time.Parse(time.RFC3339Nano, strings.TrimSpace(res.StartedAt)); err1 == nil {
+			if end, err2 := time.Parse(time.RFC3339Nano, strings.TrimSpace(res.FinishedAt)); err2 == nil {
+				dur := int(end.Sub(start) / time.Second)
+				if dur < 0 {
+					return 0
+				}
+				return dur
+			}
+		}
+	}
+	startUnix := scheduleRunStartedAtUnix(runs, episodeID, fallbackStartUnix)
+	if startUnix <= 0 {
+		return 0
+	}
+	dur := int(nowUTC.Unix() - startUnix)
+	if dur < 0 {
+		return 0
+	}
+	return dur
 }
 
 func clipCloudSummary(s string) string {

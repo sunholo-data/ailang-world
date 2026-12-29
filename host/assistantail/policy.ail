@@ -701,6 +701,103 @@ tests [
   else ""
 }
 
+export func normalizeRoutingMode(mode: string) -> string ! {}
+ensures {
+  result == (
+    if mode == "cloud_first_headroom" then "cloud_first_headroom"
+    else if mode == "most_headroom" then "most_headroom"
+    else "ordered"
+  )
+}
+tests [
+  ("cloud_first_headroom", "cloud_first_headroom"),
+  ("most_headroom", "most_headroom"),
+  ("ordered", "ordered"),
+  ("", "ordered"),
+  ("CLOUD_FIRST_HEADROOM", "ordered"),
+  ("round_robin", "ordered")
+]
+{
+  if mode == "cloud_first_headroom" then "cloud_first_headroom"
+  else if mode == "most_headroom" then "most_headroom"
+  else "ordered"
+}
+
+export func headroomCandidateBeats(
+  candCloud: bool,
+  candHeadroomBps: int,
+  candAllowed: bool,
+  bestCloud: bool,
+  bestHeadroomBps: int,
+  bestAllowed: bool,
+  mode: string
+) -> bool ! {}
+ensures {
+  result == (
+    if mode == "cloud_first_headroom" then (
+      if !(candAllowed) then false
+      else if !(bestAllowed) then true
+      else if candCloud && !(bestCloud) then true
+      else if !(candCloud) && bestCloud then false
+      else candHeadroomBps > bestHeadroomBps
+    ) else if mode == "most_headroom" then (
+      if !(candAllowed) then false
+      else if !(bestAllowed) then true
+      else candHeadroomBps > bestHeadroomBps
+    ) else false
+  )
+}
+tests [
+  ((true, 9000, true, false, 100, false, "ordered"), false),
+  ((true, 9000, true, true, 100, true, ""), false),
+  ((false, 0, true, true, 9000, false, "cloud_first_headroom"), true),
+  ((true, 9000, false, false, 0, true, "cloud_first_headroom"), false),
+  ((true, 9000, false, false, 0, false, "cloud_first_headroom"), false),
+  ((false, 0, true, true, 9000, false, "most_headroom"), true),
+  ((true, 9000, false, false, 0, true, "most_headroom"), false),
+  ((true, 1000, true, false, 9000, true, "cloud_first_headroom"), true),
+  ((false, 9000, true, true, 1000, true, "cloud_first_headroom"), false),
+  ((true, 5000, true, true, 3000, true, "cloud_first_headroom"), true),
+  ((true, 5000, true, true, 5000, true, "cloud_first_headroom"), false),
+  ((false, 6000, true, false, 2000, true, "cloud_first_headroom"), true),
+  ((false, 2000, true, false, 2000, true, "cloud_first_headroom"), false),
+  ((false, 8000, true, true, 2000, true, "most_headroom"), true),
+  ((true, 2000, true, false, 8000, true, "most_headroom"), false),
+  ((true, 5000, true, false, 5000, true, "most_headroom"), false)
+]
+{
+  if mode == "cloud_first_headroom" then (
+    if !(candAllowed) then false
+    else if !(bestAllowed) then true
+    else if candCloud && !(bestCloud) then true
+    else if !(candCloud) && bestCloud then false
+    else candHeadroomBps > bestHeadroomBps
+  ) else if mode == "most_headroom" then (
+    if !(candAllowed) then false
+    else if !(bestAllowed) then true
+    else candHeadroomBps > bestHeadroomBps
+  ) else false
+}
+
+export func estimateCloudRunCostMicroUSD(durationSec: int, vcpu: int, memGiB: int) -> int ! {}
+ensures { result >= 0 }
+tests [
+  ((0, 2, 8), 0),
+  ((-10, 2, 8), 0),
+  ((600, 0, 8), 0),
+  ((600, -1, 8), 0),
+  ((600, 2, 0), 0),
+  ((600, 2, -4), 0),
+  ((600, 2, 8), 40800),
+  ((1, 1, 1), 26),
+  ((3600, 4, 16), 489600),
+  ((300, 2, 8), 20400)
+]
+{
+  if durationSec <= 0 || vcpu <= 0 || memGiB <= 0 then 0
+  else (durationSec * (vcpu * 240 + memGiB * 25)) / 10
+}
+
 func truncStr(s: string, maxLen: int) -> string ! {} {
   if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
 }

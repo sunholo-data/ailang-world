@@ -436,6 +436,8 @@ func TestScheduleSpecValidate(t *testing.T) {
 			s.EverySeconds = 10
 		}, ErrScheduleInvalid},
 		{"bad-overlap", func(s *ScheduleSpec) { s.OverlapPolicy = "parallel" }, ErrScheduleInvalid},
+		{"bad-routing-mode", func(s *ScheduleSpec) { s.RoutingMode = "round_robin" }, ErrScheduleInvalid},
+		{"bad-routing-mode-case", func(s *ScheduleSpec) { s.RoutingMode = "CLOUD_FIRST_HEADROOM" }, ErrScheduleInvalid},
 		{"bad-branch-mode", func(s *ScheduleSpec) { s.BranchMode = "rebase" }, ErrScheduleInvalid},
 		{"bad-mission-branch-spaces", func(s *ScheduleSpec) { s.MissionBranch = "world/my branch" }, ErrScheduleInvalid},
 		{"bad-mission-branch-dotdot", func(s *ScheduleSpec) { s.MissionBranch = "world/a..b" }, ErrScheduleInvalid},
@@ -497,6 +499,15 @@ func TestScheduleSpecValidate(t *testing.T) {
 		{"outbox-inboxes-and-feedback-inbox", func(s *ScheduleSpec) {
 			s.OutboxInboxes = []string{"user", "ohmyailang", "ailang-ops", "team_1.ops"}
 			s.FeedbackInbox = "user"
+		}},
+		{"routing-mode-ordered", func(s *ScheduleSpec) {
+			s.RoutingMode = RoutingModeOrdered
+		}},
+		{"routing-mode-cloud-first-headroom", func(s *ScheduleSpec) {
+			s.RoutingMode = RoutingModeCloudFirstHeadroom
+		}},
+		{"routing-mode-most-headroom", func(s *ScheduleSpec) {
+			s.RoutingMode = RoutingModeMostHeadroom
 		}},
 	} {
 		t.Run("valid/"+tc.name, func(t *testing.T) {

@@ -208,3 +208,46 @@ func TestPolicySettlementOutboxDrift(t *testing.T) {
 		t.Fatalf("replayed %d rows, want %d", count, wantRows)
 	}
 }
+
+func TestPolicyHeadroomRoutingAndCloudCostDrift(t *testing.T) {
+	allLaws := sketchtest.Load(t, "policy.ail", "assistantail/policy")
+	subset := map[string][]sketchtest.Row{}
+	for _, name := range []string{
+		"normalizeRoutingMode",
+		"headroomCandidateBeats",
+		"estimateCloudRunCostMicroUSD",
+	} {
+		rows, ok := allLaws[name]
+		if !ok {
+			t.Fatalf("missing law %q in policy.ail", name)
+		}
+		subset[name] = rows
+	}
+	const wantRows = 6 + 16 + 10 // 32 inline test rows
+	count := sketchtest.Replay(t, subset, map[string]sketchtest.Mirror{
+		"normalizeRoutingMode": func(t testing.TB, a []any) any {
+			return NormalizeRoutingMode(sketchtest.Str(t, a, 0))
+		},
+		"headroomCandidateBeats": func(t testing.TB, a []any) any {
+			return HeadroomCandidateBeats(
+				sketchtest.Bool(t, a, 0),
+				int(sketchtest.Int(t, a, 1)),
+				sketchtest.Bool(t, a, 2),
+				sketchtest.Bool(t, a, 3),
+				int(sketchtest.Int(t, a, 4)),
+				sketchtest.Bool(t, a, 5),
+				sketchtest.Str(t, a, 6),
+			)
+		},
+		"estimateCloudRunCostMicroUSD": func(t testing.TB, a []any) any {
+			return EstimateCloudRunCostMicroUSD(
+				int(sketchtest.Int(t, a, 0)),
+				int(sketchtest.Int(t, a, 1)),
+				int(sketchtest.Int(t, a, 2)),
+			)
+		},
+	}, wantRows)
+	if count != wantRows {
+		t.Fatalf("replayed %d rows, want %d", count, wantRows)
+	}
+}

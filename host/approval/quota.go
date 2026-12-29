@@ -38,6 +38,11 @@ const (
 	DeliveryModeAutoDraftPR      = "auto_draft_pr"
 	DeliveryModeAutoMergeOnGreen = "auto_merge_on_green_ci"
 
+	// Routing modes for ScheduleSpec.
+	RoutingModeOrdered            = "ordered"
+	RoutingModeCloudFirstHeadroom = "cloud_first_headroom"
+	RoutingModeMostHeadroom       = "most_headroom"
+
 	// maxCronSearchDays bounds CronExpr.NextAfter so it never loops indefinitely.
 	maxCronSearchDays = 366
 
@@ -659,6 +664,7 @@ type ScheduleSpec struct {
 	Preset                    string               `json:"preset"`
 	PresetSHA256              string               `json:"preset_sha256,omitempty"`
 	FallbackPresets           []string             `json:"fallback_presets,omitempty"`
+	RoutingMode               string               `json:"routing_mode,omitempty"` // "" | "ordered" | "cloud_first_headroom" | "most_headroom"
 	MinFreeMemoryMB           int64                `json:"min_free_memory_mb,omitempty"`
 	Task                      string               `json:"task"`
 	TriggerKind               string               `json:"trigger_kind"` // "cron" | "interval" | "event"
@@ -771,6 +777,11 @@ func (s ScheduleSpec) Validate() error {
 
 	if s.OverlapPolicy != "" && s.OverlapPolicy != OverlapSkip {
 		return fmt.Errorf("%w: unsupported overlap_policy %q", ErrScheduleInvalid, s.OverlapPolicy)
+	}
+	switch s.RoutingMode {
+	case "", RoutingModeOrdered, RoutingModeCloudFirstHeadroom, RoutingModeMostHeadroom:
+	default:
+		return fmt.Errorf("%w: unsupported routing_mode %q", ErrScheduleInvalid, s.RoutingMode)
 	}
 	switch s.BranchMode {
 	case "", BranchModeFresh, BranchModeContinue:

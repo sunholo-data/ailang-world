@@ -434,6 +434,55 @@ func ClassifySummarySignal(line string) string {
 	}
 }
 
+// NormalizeRoutingMode mirrors assistantail/policy.normalizeRoutingMode (bound by policy_drift_test.go).
+func NormalizeRoutingMode(mode string) string {
+	switch mode {
+	case "cloud_first_headroom":
+		return "cloud_first_headroom"
+	case "most_headroom":
+		return "most_headroom"
+	default:
+		return "ordered"
+	}
+}
+
+// HeadroomCandidateBeats mirrors assistantail/policy.headroomCandidateBeats (bound by policy_drift_test.go).
+func HeadroomCandidateBeats(candCloud bool, candHeadroomBps int, candAllowed, bestCloud bool, bestHeadroomBps int, bestAllowed bool, mode string) bool {
+	switch mode {
+	case "cloud_first_headroom":
+		if !candAllowed {
+			return false
+		}
+		if !bestAllowed {
+			return true
+		}
+		if candCloud && !bestCloud {
+			return true
+		}
+		if !candCloud && bestCloud {
+			return false
+		}
+		return candHeadroomBps > bestHeadroomBps
+	case "most_headroom":
+		if !candAllowed {
+			return false
+		}
+		if !bestAllowed {
+			return true
+		}
+		return candHeadroomBps > bestHeadroomBps
+	default:
+		return false
+	}
+}
+
+// EstimateCloudRunCostMicroUSD mirrors assistantail/policy.estimateCloudRunCostMicroUSD (bound by policy_drift_test.go).
+func EstimateCloudRunCostMicroUSD(durationSec, vcpu, memGiB int) int64 {
+	if durationSec <= 0 || vcpu <= 0 || memGiB <= 0 {
+		return 0
+	}
+	return (int64(durationSec) * (int64(vcpu)*240 + int64(memGiB)*25)) / 10
+}
 // EvaluateEpisodeStatuses classifies a batch of episodes via live AILANG
 // assistantail/policy.ail. Fails closed (returns an error) if AILANG is
 // unavailable or returns an error; there is no Go fallback.

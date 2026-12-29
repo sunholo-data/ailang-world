@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -71,9 +73,11 @@ type surfaceScheduleItem struct {
 }
 
 type surfaceSchedulesResponse struct {
-	Schema    string                `json:"schema"`
-	Now       int64                 `json:"now"`
-	Schedules []surfaceScheduleItem `json:"schedules"`
+	Schema            string                `json:"schema"`
+	Now               int64                 `json:"now"`
+	CloudCostTodayUSD float64               `json:"cloud_cost_today_usd,omitempty"`
+	CloudCostWeekUSD  float64               `json:"cloud_cost_week_usd,omitempty"`
+	Schedules         []surfaceScheduleItem `json:"schedules"`
 }
 
 type surfaceSchedulesPostBody struct {
@@ -885,6 +889,61 @@ func schedulePresetCandidates(spec approval.ScheduleSpec) []string {
 	return cands
 }
 
+type routedPresetCandidate struct {
+	preset      string
+	isCloud     bool
+	headroomBps int
+	allowed     bool
+}
+
+// orderedSchedulePresetCandidates orders [spec.Preset, ...spec.FallbackPresets]
+// according to spec.RoutingMode using live cached provider quota headroom and
+// cloud_run runner tier. It strictly reorders within the schedule's declared
+// candidate set and never introduces external presets.
+func (d *Daemon) orderedSchedulePresetCandidates(ctx context.Context, spec approval.ScheduleSpec) []string {
+	base := schedulePresetCandidates(spec)
+	mode := assistantail.NormalizeRoutingMode(spec.RoutingMode)
+	if mode == approval.RoutingModeOrdered || len(base) <= 1 {
+		return base
+	}
+	byBucket := d.providerQuotaSnapshotForRouting(ctx)
+	scored := make([]routedPresetCandidate, len(base))
+	for i, cand := range base {
+		raw, sha := d.readSchedulePreset(cand)
+		runnerSpec, runnerErr := presetRunnerSpec(raw)
+		isCloud := runnerErr == nil && runnerSpec != nil && runnerSpec.IsCloudRun()
+		headroomBps := 0
+		allowed := true
+		if byBucket != nil {
+			candAgent := presetAgent(spec.Agent, raw, sha)
+			if bucket := assistantail.AgentProviderBucket(candAgent); bucket != "" {
+				if item, ok := byBucket[bucket]; ok {
+					allowed = assistantail.ProviderQuotaAllows(item.State, item.Enforced)
+					headroomBps = providerQuotaHeadroomBps(item)
+				}
+			}
+		}
+		scored[i] = routedPresetCandidate{
+			preset:      cand,
+			isCloud:     isCloud,
+			headroomBps: headroomBps,
+			allowed:     allowed,
+		}
+	}
+	sort.SliceStable(scored, func(i, j int) bool {
+		return assistantail.HeadroomCandidateBeats(
+			scored[i].isCloud, scored[i].headroomBps, scored[i].allowed,
+			scored[j].isCloud, scored[j].headroomBps, scored[j].allowed,
+			mode,
+		)
+	})
+	out := make([]string, len(scored))
+	for i, s := range scored {
+		out[i] = s.preset
+	}
+	return out
+}
+
 const providerQuotaLogTailBytes int64 = 8 * 1024 // 8 KiB
 
 var providerQuotaSignals = []string{
@@ -1360,7 +1419,9 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			}
 		}
 
-		candidates := schedulePresetCandidates(rec.Spec)
+		declaredCandidates := schedulePresetCandidates(rec.Spec)
+		candidates := d.orderedSchedulePresetCandidates(ctx, rec.Spec)
+		routingMode := assistantail.NormalizeRoutingMode(rec.Spec.RoutingMode)
 		var (
 			launched          bool
 			singleBlockKind   string
@@ -1370,7 +1431,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		)
 		for i, cand := range candidates {
 			raw, candSHA := primaryRaw, currentSHA
-			if i > 0 {
+			if cand != rec.Spec.Preset {
 				raw, candSHA = d.readSchedulePreset(cand)
 			}
 			if _, class, _, ok := d.checkStandingAllowanceForPreset(ctx, cand, candSHA, nowUnix); !ok {
@@ -1387,6 +1448,16 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				}
 				skipReasons = append(skipReasons, fmt.Sprintf("%s: invalid runner (%v)", cand, runnerErr))
 				continue
+			}
+			candAgent := presetAgent(rec.Spec.Agent, raw, candSHA)
+			if bucket := assistantail.AgentProviderBucket(candAgent); bucket != "" {
+				if okQuota, quotaReason := d.providerQuotaAllowsBucket(ctx, bucket); !okQuota {
+					if singleBlockKind == "" {
+						singleBlockKind, singleBlockDetail = "provider_quota", quotaReason
+					}
+					skipReasons = append(skipReasons, fmt.Sprintf("%s (%s): %s", cand, bucket, quotaReason))
+					continue
+				}
 			}
 			if runnerSpec != nil && runnerSpec.IsCloudRun() {
 				if blocked, detail, skipReason := d.checkCloudConcurrency(cand, *runnerSpec); blocked {
@@ -1405,7 +1476,9 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					skipReasons = append(skipReasons, fmt.Sprintf("%s: cloud_dispatch (%v)", cand, dispatchErr))
 					continue
 				}
-				if i > 0 {
+				if routingMode != approval.RoutingModeOrdered && cand != declaredCandidates[i] {
+					fmt.Fprintf(d.errLog, "ailang-worldd: scheduler %s headroom-routed to %s (mode=%s, primary=%s, runner=cloud_run)\n", rec.Spec.ID, cand, routingMode, rec.Spec.Preset)
+				} else if i > 0 && cand != rec.Spec.Preset {
 					fmt.Fprintf(d.errLog, "ailang-worldd: scheduler %s falling back from %s to cloud preset %s\n", rec.Spec.ID, rec.Spec.Preset, cand)
 				}
 				if err := d.schedules.RecordStartCloud(rec.Spec.ID, episodeID, cand, execRef.Name, execRef.ResultURI, nowUTC); err != nil {
@@ -1420,16 +1493,6 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				}
 				skipReasons = append(skipReasons, fmt.Sprintf("%s: exec_profile(%s)", cand, project))
 				continue
-			}
-			candAgent := presetAgent(rec.Spec.Agent, raw, candSHA)
-			if bucket := assistantail.AgentProviderBucket(candAgent); bucket != "" {
-				if okQuota, quotaReason := d.providerQuotaAllowsBucket(ctx, bucket); !okQuota {
-					if singleBlockKind == "" {
-						singleBlockKind, singleBlockDetail = "provider_quota", quotaReason
-					}
-					skipReasons = append(skipReasons, fmt.Sprintf("%s (%s): %s", cand, bucket, quotaReason))
-					continue
-				}
 			}
 			env, tokenErr := d.launchEnv(candAgent)
 			if tokenErr != nil {
@@ -1454,7 +1517,9 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				skipReasons = append(skipReasons, fmt.Sprintf("%s: launch_failed", cand))
 				continue
 			}
-			if i > 0 {
+			if routingMode != approval.RoutingModeOrdered && cand != declaredCandidates[i] {
+				fmt.Fprintf(d.errLog, "ailang-worldd: scheduler %s headroom-routed to %s (mode=%s, primary=%s, runner=local)\n", rec.Spec.ID, cand, routingMode, rec.Spec.Preset)
+			} else if i > 0 && cand != rec.Spec.Preset {
 				fmt.Fprintf(d.errLog, "ailang-worldd: scheduler %s falling back from %s to preset %s\n", rec.Spec.ID, rec.Spec.Preset, cand)
 			}
 			if err := d.schedules.RecordStartWithPreset(rec.Spec.ID, episodeID, cand, nowUTC); err != nil {
@@ -1553,6 +1618,22 @@ func (d *Daemon) handleSurfaceSchedules(w http.ResponseWriter, r *http.Request, 
 	for _, rec := range st.List() {
 		resp.Schedules = append(resp.Schedules, d.buildSurfaceScheduleItem(st, rec, now))
 	}
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Unix()
+	weekStart := now.Add(-7 * 24 * time.Hour).Unix()
+	var cloudToday, cloudWeek float64
+	for _, run := range st.Runs("") {
+		if run.Outcome == schedule.OutcomeSkipped || run.Runner != cloudrunner.RunnerKindCloudRun || run.CostUSD <= 0 {
+			continue
+		}
+		if run.StartedAtUnix >= weekStart {
+			cloudWeek += run.CostUSD
+		}
+		if run.StartedAtUnix >= dayStart {
+			cloudToday += run.CostUSD
+		}
+	}
+	resp.CloudCostTodayUSD = math.Round(cloudToday*1e6) / 1e6
+	resp.CloudCostWeekUSD = math.Round(cloudWeek*1e6) / 1e6
 	writeApprovalJSON(w, http.StatusOK, resp)
 }
 
@@ -1739,7 +1820,7 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 			return
 		}
 
-		candidates := schedulePresetCandidates(rec.Spec)
+		candidates := d.orderedSchedulePresetCandidates(ctx, rec.Spec)
 		var (
 			selectedPreset string
 			selectedEnv    []string
