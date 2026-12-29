@@ -23,7 +23,7 @@ func TestHistoricalHeadSliceRetainsTheScene(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, node, "-e", headTravelHarness, script("app.js"), script("head-camera.js"), script("head-lineage.js")).CombinedOutput()
+	out, err := exec.CommandContext(ctx, node, "-e", headTravelHarness, script("app.js"), script("head-camera.js"), script("head-lineage.js"), script("head-travel-input.js")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("historical head slice: %v\n%s", err, out)
 	}
@@ -84,5 +84,44 @@ for (const width of [320, 1280]) {
   assert(edges.some(([from,to])=>from==='s0' && to==='s1'), 'shared chronology survives travel');
   assert(edges.every(([from,to])=>slice.points.has(from) && slice.points.has(to)));
   assert(base.points.has('d0') && base.points.has('s2'),'the present scene remains available for return');
+}
+
+// Exercise the document (Timeline) and window (Heads) handlers in bubbling order.
+{
+  const vm = require('node:vm'), fs = require('node:fs');
+  const handlers = {}, moves = [];
+  const stub = () => ({addEventListener(){}, setAttribute(){}, closest(){}, append(){},
+    querySelector:stub, classList:{toggle(){}}});
+  const env = {
+    window:{addEventListener(type, fn){ handlers.window = type === 'keydown' ? fn : handlers.window; }},
+    document:{createElement:stub, querySelector(){}, addEventListener(type, fn){
+      if (type === 'keydown') handlers.document = fn;
+    }},
+    AbortController, performance, Element:class {}, appModeCtrl:null, appModeHost:null,
+    camera:{active:false}, st:{d:0, focus:'a'}, T:{homeRow:r=>r}, REP:{},
+    DISP:{a:{row:'A',x:0}, b:{row:'B',x:0}}, ROWS:['A','B'],
+    appsViewActive:()=>false, reviewViewActive:()=>false, setupViewActive:()=>false, schedulesViewActive:()=>false,
+    chooseTimelineNode(id){ env.st.focus = id; moves.push(id); }, ensureVisible(){},
+  };
+  const src = fs.readFileSync(process.argv[1], 'utf8');
+  const start = src.indexOf('const onRow = row =>');
+  vm.runInNewContext(src.slice(start, src.indexOf("window.addEventListener('resize'", start)), env);
+  vm.runInNewContext(fs.readFileSync(process.argv[4], 'utf8'), env);
+  const travel = env.window.WorldHeadTravelInput.create(stub(), {step:dir=>moves.push(dir)});
+  for (const active of [false,true]) {
+    env.camera.active = active;
+    travel.update({active,canIn:true,canOut:true});
+    function press(key, extra={}) {
+      const event = {key,target:stub(),preventDefault(){ this.defaultPrevented = true; },...extra};
+      handlers.document(event);
+      handlers.window(event);
+      return !!event.defaultPrevented;
+    }
+    for (const extra of [{ctrlKey:true},{metaKey:true},{isComposing:true},
+      {target:{tagName:'INPUT',closest:()=>true}}]) assert(!press('j',extra));
+    assert(press('j'));
+    assert(press('k'));
+    assert.deepEqual(moves.splice(0), active ? [-1,1] : ['b','a']);
+  }
 }
 `

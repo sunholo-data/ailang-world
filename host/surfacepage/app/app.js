@@ -8976,11 +8976,11 @@
   function goAddress(raw, current) { return addressGo(raw, current, { parse: SEAMS.parseAddress, loadIndex, out, openState, say }); }
 
   // ---------- Popovers ----------
-  const KEYROWS = [['← →', 'back · forward a page', '—'], ['⇧← ⇧→', 'previous · next state', '—'], ['↑ ↓', 'lane above · below', 'back in time · toward now'], ['+ −', 'zoom in · out', '—'], ['End', 'back to now', 'most recent'], ['Home', 'the oldest state', 'earliest'], ['Enter', 'open brane', '—'], ['Esc', '—', 'close the file view or return to the timeline'], ['N', 'what needs you', 'what needs you'], ['/', 'address bar', 'address bar'], ['Enter', 'in the bar: a place, episode report E, why T, approve ID', 'the same'], [',', 'appearance', 'appearance'], ['?', 'these keys', 'these keys']];
+  const KEYROWS = [['← →', 'back · forward a page', '—'], ['⇧← ⇧→', 'previous · next state', '—'], ['↑ ↓ / k j', 'lane above · below', 'back in time · toward now'], ['+ −', 'zoom in · out', '—'], ['End', 'back to now', 'most recent'], ['Home', 'the oldest state', 'earliest'], ['Enter', 'open brane', '—'], ['Esc', '—', 'close the file view or return to the timeline'], ['N', 'what needs you', 'what needs you'], ['/', 'address bar', 'address bar'], ['Enter', 'in the bar: a place, episode report E, why T, approve ID', 'the same'], [',', 'appearance', 'appearance'], ['?', 'these keys', 'these keys']];
   function renderKeys() {
     if (camera.heads && camera.active && st.d === 0) {
-      const rows = [['← →', 'Bring the neighboring lane’s latest entry forward'], ['↑ / +', 'Move into history'],
-        ['↓ / −', 'Move toward the present'],
+      const rows = [['← →', 'Bring the neighboring lane’s latest entry forward'], ['↑ / k / +', 'Move into history'],
+        ['↓ / j / −', 'Move toward the present'],
         ['Enter', 'Open the focused state'], ['Esc', 'Return to Timeline'], ['/', 'Address bar'],
         ['N', 'What needs you'], [',', 'Settings'], ['?', 'These keys']];
       $('keys').innerHTML = '<div class="kgrid heads-keys"><strong>Heads</strong>' +
@@ -9996,7 +9996,14 @@
   document.addEventListener('keydown', e => {
     if (appModeCtrl || appModeHost) return;
     if (e.target && (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable || e.target.closest?.('dialog, [contenteditable="true"], [data-ui-feedback-ui="1"], #compose-btn, .state-branch, #verb:has(#operator-task)'))) return;
-    const k = e.key; let done = true;
+    let k = e.key, done = true;
+    // Heads handles its own travel keys on window. Leave typing and browser shortcuts alone.
+    if (k === 'j' || k === 'k') {
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
+          (camera.active && st.d === 0) || document.querySelector('#keys:not([hidden]), #look:not([hidden]), dialog[open]') ||
+          e.target.closest?.('[role="dialog"], [role="textbox"]')) return;
+      k = k === 'j' ? 'ArrowDown' : 'ArrowUp';
+    }
     if (e.target.closest?.('.camera-angles, #setup-banner, #look') && k === 'Enter') return;
     if (e.target.closest?.('#project-filter-bar') && (k === 'Enter' || k === ' ')) return;
     if (e.target.closest?.('.stack-disclosure summary, .file-path, .file-evidence button') && k === 'Enter') return;
