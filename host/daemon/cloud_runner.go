@@ -25,7 +25,10 @@ import (
 	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
-const cloudHMACKeyEnvName = "WORLD_CLOUD_HMAC_KEY"
+const (
+	cloudHMACKeyEnvName  = "WORLD_CLOUD_HMAC_KEY"
+	cloudHMACKeyFileName = "cloud-hmac.key"
+)
 
 // SetCloudRunner injects a custom cloudrunner.Dispatcher (used by tests and
 // custom control-plane configurations). Passing nil restores the default GCPClient.
@@ -65,6 +68,19 @@ func (d *Daemon) getCloudHMACKey() []byte {
 	if envKey := strings.TrimSpace(os.Getenv(cloudHMACKeyEnvName)); envKey != "" {
 		d.cloudHMACKey = []byte(envKey)
 		return append([]byte(nil), d.cloudHMACKey...)
+	}
+	// Fall back to a private 0600 key file beside world.db so launchd plists
+	// never need to embed the shared HMAC secret in 0644 XML.
+	if dbPath := strings.TrimSpace(d.cfg.DBPath); dbPath != "" {
+		keyPath := filepath.Join(filepath.Dir(dbPath), cloudHMACKeyFileName)
+		if info, err := os.Lstat(keyPath); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o077 == 0 {
+			if raw, readErr := os.ReadFile(keyPath); readErr == nil {
+				if trimmed := strings.TrimSpace(string(raw)); trimmed != "" {
+					d.cloudHMACKey = []byte(trimmed)
+					return append([]byte(nil), d.cloudHMACKey...)
+				}
+			}
+		}
 	}
 	var generated [32]byte
 	_, _ = rand.Read(generated[:])
