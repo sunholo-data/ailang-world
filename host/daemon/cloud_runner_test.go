@@ -1019,3 +1019,31 @@ func TestCloudRunnerBundleSettlementAndDelivery(t *testing.T) {
 		}
 	})
 }
+
+func TestCloudHMACKeyReads0600FileBesideDB(t *testing.T) {
+	t.Setenv(cloudHMACKeyEnvName, "")
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "world.db")
+	keyPath := filepath.Join(dir, cloudHMACKeyFileName)
+
+	// World-readable file (0644) must be ignored.
+	if err := os.WriteFile(keyPath, []byte("ignored-weak-perms\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d1 := &Daemon{cfg: Config{DBPath: dbPath}}
+	if got := string(d1.getCloudHMACKey()); got == "ignored-weak-perms" {
+		t.Fatal("0644 cloud-hmac.key must not be trusted")
+	}
+
+	// Private 0600 file beside world.db is loaded cleanly.
+	if err := os.WriteFile(keyPath, []byte("shared-cloud-hmac-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(keyPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d2 := &Daemon{cfg: Config{DBPath: dbPath}}
+	if got := string(d2.getCloudHMACKey()); got != "shared-cloud-hmac-secret" {
+		t.Fatalf("getCloudHMACKey() = %q, want %q", got, "shared-cloud-hmac-secret")
+	}
+}
