@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/surfacefollow"
 	"github.com/sunholo-data/ailang-world/host/surfacepage"
 )
@@ -118,7 +119,13 @@ func (d *Daemon) startSurfaceFollow(ctx context.Context) {
 	ctx, f.cancel = context.WithCancel(ctx)
 	f.followerDone, f.publisherDone = make(chan struct{}), make(chan struct{})
 	if f.episodes == nil {
-		f.episodes = newFollowEpisodes(d.credentialsPath, d.store)
+		f.episodes = newFollowEpisodesWithSchedules(d.credentialsPath, d.store, func() *schedule.Store {
+			st, err := d.scheduleStore()
+			if err != nil {
+				return nil
+			}
+			return st
+		}, d.presetsDir)
 	}
 	follower := &surfacefollow.Follower{Config: f.config, Collector: f.collector, Sink: f.publisher.Sink, Seed: f.publisher.Seed(),
 		Episodes: f.episodes, EpisodeSink: f.publisher.SinkEpisodes}

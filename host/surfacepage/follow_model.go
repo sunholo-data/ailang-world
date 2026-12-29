@@ -108,6 +108,13 @@ type ModelOpenState struct {
 	BaseOutsideWindow bool   `json:"baseOutsideWindow"`
 	Branch            string `json:"branch,omitempty"`
 	Ended             string `json:"ended,omitempty"` // RelativeTime
+	FinishedAt        string `json:"finishedAt,omitempty"`
+	Runner            string `json:"runner,omitempty"`
+	CloudExecution    string `json:"cloudExecution,omitempty"`
+	PRNumber          int    `json:"prNumber,omitempty"`
+	PRURL             string `json:"prUrl,omitempty"`
+	Summary           string `json:"summary,omitempty"`
+	DeliveryNote      string `json:"deliveryNote,omitempty"`
 
 	LastRun       *surface.LaunchResult `json:"lastRun,omitempty"`
 	AgentState    surface.AgentState    `json:"agentState,omitempty"`
@@ -373,7 +380,7 @@ func resolveEpisodeAgentState(e surface.OpenEpisode, now Now) (surface.AgentStat
 		BlockedReason: blocked,
 		Finished:      surface.IsFinishedOpenState(e.State),
 		SessionLive:   e.SessionLive,
-		InFlight:      now.InFlight[e.Episode],
+		InFlight:      now.InFlight[e.Episode] || (e.Runner == "cloud_run" && e.SessionLive),
 		LastActivity:  now.LastActivity[e.Episode],
 		ActivityUntil: now.ActivityUntil[e.Episode],
 		Now:           now.At.UTC(),
@@ -456,9 +463,9 @@ func (m *FollowModel) addOpen(o *surface.FollowOpen, sources []FollowSource, now
 		switch e.State {
 		case surface.OpenPR:
 			summary.PROpen++
-		case surface.OpenEnded:
+		case surface.OpenEnded, surface.OpenOK:
 			summary.Ended++
-		case surface.OpenPushFailed, surface.OpenPRFailed, surface.OpenAmbiguous:
+		case surface.OpenPushFailed, surface.OpenPRFailed, surface.OpenAmbiguous, surface.OpenFailed:
 			summary.Failed++
 		}
 		if e.SessionLive {
@@ -491,10 +498,19 @@ func (m *FollowModel) addOpen(o *surface.FollowOpen, sources []FollowSource, now
 
 func openModelState(e surface.OpenEpisode, now time.Time) ModelState {
 	started, _ := time.Parse(time.RFC3339, e.StartedAt) // ValidateFollowOpen has checked it
+	pr := e.PR
+	if pr == 0 && e.PRNumber > 0 {
+		pr = e.PRNumber
+	}
+	summary := e.Summary
+	if summary == "" {
+		summary = e.DeliveryNote
+	}
 	ms := ModelState{ID: e.ID, Kind: KindOpen, Label: e.Episode, Title: e.Task, At: started.UTC().Format(time.RFC3339),
-		Rel: RelativeTime(started, now), Episode: e.Episode, Agent: e.Agent, Model: e.Model, PR: e.PR, Cost: e.Cost,
+		Rel: RelativeTime(started, now), Episode: e.Episode, Summary: summary, Agent: e.Agent, Model: e.Model, PR: pr, Cost: e.Cost,
 		Open: &ModelOpenState{AppName: e.AppName, AppVersion: e.AppVersion, State: e.State, Label: e.Label, SessionLive: e.SessionLive, Base: short(e.Base),
-			BaseOutsideWindow: e.BaseOutsideWindow, Branch: e.Branch, LastRun: e.LastRun}}
+			BaseOutsideWindow: e.BaseOutsideWindow, Branch: e.Branch, FinishedAt: e.FinishedAt, Runner: e.Runner,
+			CloudExecution: e.CloudExecution, PRNumber: e.PRNumber, PRURL: e.PRURL, Summary: e.Summary, DeliveryNote: e.DeliveryNote, LastRun: e.LastRun}}
 	if e.EndedAt != "" {
 		if ended, err := time.Parse(time.RFC3339, e.EndedAt); err == nil {
 			ms.Open.Ended = RelativeTime(ended, now)

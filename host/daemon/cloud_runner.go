@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -10,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -92,33 +90,7 @@ func (d *Daemon) getCloudHMACKey() []byte {
 // When raw is empty/unparseable or "runner" is omitted or null, it returns (nil, nil),
 // letting malformed presets fall through to the normal local preset validation path.
 func presetRunnerSpec(raw []byte) (*cloudrunner.RunnerSpec, error) {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return nil, nil
-	}
-	var env struct {
-		Runner json.RawMessage `json:"runner"`
-	}
-	if err := json.Unmarshal(raw, &env); err != nil {
-		return nil, nil
-	}
-	trimmed := bytes.TrimSpace(env.Runner)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil, nil
-	}
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
-	dec.DisallowUnknownFields()
-	var spec cloudrunner.RunnerSpec
-	if err := dec.Decode(&spec); err != nil {
-		return nil, fmt.Errorf("parse preset runner: %w", err)
-	}
-	var trailing any
-	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return nil, errors.New("parse preset runner: unexpected trailing data")
-	}
-	if err := spec.Validate(); err != nil {
-		return nil, err
-	}
-	return &spec, nil
+	return cloudrunner.ParsePresetRunner(raw)
 }
 
 type cloudPresetFields struct {

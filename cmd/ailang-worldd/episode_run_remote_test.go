@@ -435,3 +435,102 @@ func TestBuildRemoteAgentArgvContainerFlags(t *testing.T) {
 		t.Fatalf("claude argv = %q, want %q", strings.Join(claudeArgs, " "), wantClaude)
 	}
 }
+
+func TestExtractRemoteFailureLineSkipsWarnings(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "skips_leading_codex_warning_for_actual_error",
+			in:   "warning: Untrusted project-local configuration ignored\nError: invalid_api_key: check OPENAI_API_KEY\n",
+			want: "Error: invalid_api_key: check OPENAI_API_KEY",
+		},
+		{
+			name: "prefers_last_non_warning_line",
+			in:   "Warning: deprecated flag\nstarting run\nwarning: another benign notice\nFATAL: sandbox initialization failed\n",
+			want: "FATAL: sandbox initialization failed",
+		},
+		{
+			name: "falls_back_to_first_warning_when_all_warnings",
+			in:   "\n  warning: first warning line\nWARNING: second warning line\n",
+			want: "warning: first warning line",
+		},
+		{
+			name: "empty_input",
+			in:   "   \n\t\n",
+			want: "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := extractRemoteFailureLine(tc.in); got != tc.want {
+				t.Fatalf("extractRemoteFailureLine() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSanitizeRemoteStderrTailBoundsAndRedactsSecrets(t *testing.T) {
+	hmacKey := []byte("super-secret-hmac-key-9999")
+	prefix := strings.Repeat("a", 5000) + "\n"
+	tail := "auth failed with Bearer eyJhbGciOiJIUzI1NiJ9.secret and key " + string(hmacKey) + " and sk-proj-1234567890abcdef\n"
+	got := sanitizeRemoteStderrTail(prefix+tail, hmacKey, maxRemoteStderrLogBytes)
+	if len(got) > maxRemoteStderrLogBytes {
+		t.Fatalf("tail length %d exceeds max %d", len(got), maxRemoteStderrLogBytes)
+	}
+	for _, secret := range []string{string(hmacKey), "eyJhbGciOiJIUzI1NiJ9", "sk-proj-1234567890abcdef"} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("sanitized stderr tail leaked %q: %q", secret, got)
+		}
+	}
+	if !strings.Contains(got, "[REDACTED]") || !strings.Contains(got, "auth failed with") {
+		t.Fatalf("expected redacted error text in tail, got %q", got)
+	}
+}
+
+func TestCLIRemoteAgentExecPrintsSanitizedStderrTailAndSkipsWarnings(t *testing.T) {
+	hmacKey := "hmac-secret-test-value-123456"
+	t.Setenv(defaultCloudHMACKeyEnv, hmacKey)
+
+	fakeBinDir := t.TempDir()
+	fakeCodex := filepath.Join(fakeBinDir, "codex")
+	script := `#!/bin/sh
+echo "warning: Untrusted project-local configuration ignored" >&2
+echo "debug: Bearer eyJhbGciOiJIUzI1NiJ9.leakme and ` + hmacKey + `" >&2
+echo "Error: model quota exceeded for gpt-5.4" >&2
+exit 1
+`
+	if err := os.WriteFile(fakeCodex, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", fakeBinDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	var stderrBuf bytes.Buffer
+	execImpl := cliRemoteAgentExec{stderr: &stderrBuf}
+	outcome, _ := execImpl.Run(context.Background(), RemoteAgentRequest{
+		Agent:      "codex",
+		Model:      "gpt-5.4",
+		WorkDir:    t.TempDir(),
+		TaskMD:     "do something",
+		Deadline:   time.Now().Add(time.Minute),
+		HMACKeyEnv: defaultCloudHMACKeyEnv,
+	})
+	if outcome.ExitCode != 1 {
+		t.Fatalf("ExitCode = %d, want 1", outcome.ExitCode)
+	}
+	if outcome.FailureLine != "Error: model quota exceeded for gpt-5.4" {
+		t.Fatalf("FailureLine = %q, want actual error line skipping warning", outcome.FailureLine)
+	}
+	logged := stderrBuf.String()
+	if !strings.Contains(logged, "Error: model quota exceeded for gpt-5.4") {
+		t.Fatalf("expected stderr tail logged to stderr, got %q", logged)
+	}
+	if strings.Contains(logged, hmacKey) || strings.Contains(logged, "eyJhbGciOiJIUzI1NiJ9") {
+		t.Fatalf("logged stderr tail leaked secret: %q", logged)
+	}
+	if !strings.Contains(logged, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] in logged stderr tail, got %q", logged)
+	}
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,16 +10,22 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/cloudrunner"
 	"github.com/sunholo-data/ailang-world/host/episodeguard"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
+
+const defaultScheduleDaemonAddr = "127.0.0.1:7644"
+
+var scheduleRunNowHTTPClient = &http.Client{Timeout: 60 * time.Second}
 
 const scheduleHelp = `usage: ailang-worldd schedule <list|add|pause|resume|remove|run-now> [flags]
 
@@ -34,7 +41,7 @@ Manage standing schedules and multi-window quotas (<worldDir>/schedules.json):
   ailang-worldd schedule pause <id> [--reason TEXT] [--schedules-file P] [--json]
   ailang-worldd schedule resume <id> [--schedules-file P] [--json]
   ailang-worldd schedule remove <id> [--schedules-file P] [--json]
-  ailang-worldd schedule run-now <id> [--schedules-file P] [--presets-dir D]
+  ailang-worldd schedule run-now <id> [--schedules-file P] [--presets-dir D] [--addr HOST:PORT]
 
 blocked: the schedule was due and was not launched; kind and detail say why (awaiting_review, overlap, cooldown, quota, breaker_limit, allowance, exec_profile, claude_token)
 claude_token means the daemon needs CLAUDE_CODE_OAUTH_TOKEN. Run claude setup-token and save the export in ~/.config/ailang/secrets.env with mode 600.
@@ -447,11 +454,13 @@ func runScheduleRunNow(args []string, stdout, stderr io.Writer, env sessionEnv) 
 	fs.Usage = func() {}
 	schedFile := fs.String("schedules-file", defaultSchedulesFile(), "path to schedules.json")
 	presetsDir := fs.String("presets-dir", defaultPresetsDir(), "launch presets directory")
+	addr := fs.String("addr", defaultScheduleDaemonAddr, "running daemon address for cloud_run delegation (default 127.0.0.1:7644)")
 	confirmDuplicate := fs.Bool("confirm-duplicate", false, "allow running even when an identical preset+task episode is already running")
 
 	target, flagArgs := splitScheduleTargetAndFlags(args, map[string]bool{
 		"--schedules-file": true, "-schedules-file": true,
 		"--presets-dir": true, "-presets-dir": true,
+		"--addr": true, "-addr": true,
 	})
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -478,6 +487,22 @@ func runScheduleRunNow(args []string, stdout, stderr io.Writer, env sessionEnv) 
 	if !ok {
 		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: schedule not found: %s\n", target)
 		return exitUsage
+	}
+
+	// If the schedule's primary preset targets Cloud Run, delegate to the running
+	// daemon's POST /surface/schedules action="run-now" instead of minting a
+	// local worktree/session.
+	if *presetsDir != "" && rec.Spec.Preset != "" {
+		if rawPreset, readErr := os.ReadFile(filepath.Join(*presetsDir, rec.Spec.Preset+".json")); readErr == nil {
+			runnerSpec, runnerErr := cloudrunner.ParsePresetRunner(rawPreset)
+			if runnerErr != nil {
+				fmt.Fprintf(stderr, "ailang-worldd schedule run-now: invalid preset runner for %s: %v\n", rec.Spec.Preset, runnerErr)
+				return exitUsage
+			}
+			if runnerSpec != nil && runnerSpec.IsCloudRun() {
+				return delegateCloudScheduleRunNow(target, *addr, *confirmDuplicate, stdout, stderr)
+			}
+		}
 	}
 
 	now := time.Unix(env.now(), 0).UTC()
@@ -566,6 +591,84 @@ func runScheduleRunNow(args []string, stdout, stderr io.Writer, env sessionEnv) 
 		_ = st.RecordFinish(target, episodeID, false, 0, fmt.Sprintf("exit %d", code), finishNow)
 	}
 	return code
+}
+
+func delegateCloudScheduleRunNow(target, addr string, confirmDuplicate bool, stdout, stderr io.Writer) int {
+	addrVal := strings.TrimSpace(addr)
+	if addrVal == "" {
+		addrVal = defaultScheduleDaemonAddr
+	}
+	base := strings.TrimSuffix(clientBaseURL(addrVal), "/")
+
+	payload := map[string]any{
+		"v":      1,
+		"action": "run-now",
+		"id":     target,
+	}
+	if confirmDuplicate {
+		payload["confirm_duplicate"] = true
+	}
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: marshal request: %v\n", err)
+		return exitFatal
+	}
+
+	ctx, cancel := budgetContext(60 * time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/surface/schedules", bytes.NewReader(bodyBytes))
+	if err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: build request: %v\n", err)
+		return exitUsage
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", base)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+
+	httpClient := scheduleRunNowHTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 60 * time.Second}
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: POST %s/surface/schedules failed: %v\n", base, err)
+		return exitFatal
+	}
+	defer func() { _ = resp.Body.Close() }()
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxClientResponseBytes+1))
+	if err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: read daemon response: %v\n", err)
+		return exitFatal
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var refusal struct {
+			Class  string `json:"class"`
+			Reason string `json:"reason"`
+		}
+		if json.Unmarshal(respBytes, &refusal) == nil && (refusal.Reason != "" || refusal.Class != "") {
+			fmt.Fprintf(stderr, "ailang-worldd schedule run-now: daemon refused (HTTP %d %s): %s\n", resp.StatusCode, refusal.Class, refusal.Reason)
+		} else {
+			fmt.Fprintf(stderr, "ailang-worldd schedule run-now: daemon returned HTTP %d: %s\n", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+		}
+		return exitUsage
+	}
+
+	var result struct {
+		EpisodeID      string `json:"episode_id"`
+		CloudExecution string `json:"cloud_execution"`
+		PresetUsed     string `json:"preset_used"`
+	}
+	if err := json.Unmarshal(respBytes, &result); err != nil {
+		fmt.Fprintf(stderr, "ailang-worldd schedule run-now: parse daemon response: %v\n", err)
+		return exitFatal
+	}
+	fmt.Fprintf(stdout, "launched cloud schedule %s\n", target)
+	fmt.Fprintf(stdout, "  episode_id:      %s\n", result.EpisodeID)
+	if result.CloudExecution != "" {
+		fmt.Fprintf(stdout, "  cloud_execution: %s\n", result.CloudExecution)
+	}
+	return exitOK
 }
 
 func formatUnixOrNone(ts int64) string {

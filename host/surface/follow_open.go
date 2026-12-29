@@ -27,16 +27,19 @@ const (
 // Open state kinds. Finish outcomes other than done keep their own state and
 // never become OpenPR.
 const (
-	OpenRunning     = "running"
-	OpenEnded       = "ended"
-	OpenPR          = "pr-open"
-	OpenPushFailed  = "push-failed"
-	OpenPRFailed    = "pr-failed"
-	OpenAmbiguous   = "ambiguous"
+	OpenRunning        = "running"
+	OpenEnded          = "ended"
+	OpenPR             = "pr-open"
+	OpenPushFailed     = "push-failed"
+	OpenPRFailed       = "pr-failed"
+	OpenAmbiguous      = "ambiguous"
+	OpenOK             = "ok"
+	OpenFailed         = "failed"
 	ReasonNoStart      = "start record unavailable"
 	ReasonNoRepo       = "repo not configured"
 	UnconfiguredRepoID = "unconfigured"
 	openTextBound      = 120
+	openSummaryBound   = 240
 	openReasonBound    = 200
 )
 
@@ -47,6 +50,8 @@ var openLabels = map[string]string{
 	OpenPushFailed: "finish: push failed; no PR is implied",
 	OpenPRFailed:   "finish: PR creation failed; no PR is implied",
 	OpenAmbiguous:  "finish: outcome ambiguous; no PR is implied",
+	OpenOK:         "cloud run completed",
+	OpenFailed:     "cloud run failed",
 }
 
 // OpenLabel is the fixed browser label of a state kind.
@@ -135,6 +140,7 @@ type OpenEpisode struct {
 	SessionLive bool   `json:"session_live"`
 	StartedAt   string `json:"started_at"`
 	EndedAt     string `json:"ended_at,omitempty"`
+	FinishedAt  string `json:"finished_at,omitempty"`
 	Base        string `json:"base"`
 	// Anchor is the qualified commit id of Base when Base is a state in the
 	// repo's retained window; otherwise BaseOutsideWindow is true.
@@ -145,6 +151,12 @@ type OpenEpisode struct {
 	Agent             string `json:"agent"`
 	Model             string `json:"model"`
 	PR                int    `json:"pr,omitempty"`
+	PRNumber          int    `json:"pr_number,omitempty"`
+	PRURL             string `json:"pr_url,omitempty"`
+	Summary           string `json:"summary,omitempty"`
+	DeliveryNote      string `json:"delivery_note,omitempty"`
+	Runner            string `json:"runner,omitempty"`
+	CloudExecution    string `json:"cloud_execution,omitempty"`
 
 	LastRun       *LaunchResult `json:"last_run,omitempty"`
 	AgentState    AgentState    `json:"agent_state,omitempty"`
@@ -168,11 +180,32 @@ type RunningEntry struct {
 }
 
 var (
-	openEmail = regexp.MustCompile(`[^\s@]+@[^\s@]+\.[^\s@]+`)
-	openURL   = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S*`)
-	openPath  = regexp.MustCompile(`(^|[\s"'(=])(~|\.{1,2})?/\S+`)
-	openToken = regexp.MustCompile(`\b[0-9a-fA-F]{32,}\b|\b(?:ghp|gho|ghs|github_pat|sk|xox[a-z])[-_][A-Za-z0-9_-]{8,}`)
+	openEmail         = regexp.MustCompile(`[^\s@]+@[^\s@]+\.[^\s@]+`)
+	openURL           = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S*`)
+	openPath          = regexp.MustCompile(`(^|[\s"'(=])(~|\.{1,2})?/\S+`)
+	openToken         = regexp.MustCompile(`\b[0-9a-fA-F]{32,}\b|\b(?:ghp|gho|ghs|github_pat|sk|xox[a-z])[-_][A-Za-z0-9_-]{8,}`)
+	openGitHubPRURL   = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pull/[0-9]+$`)
+	openCloudExecName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,239}$`)
 )
+
+// SanitizeGitHubPRURL returns a clean GitHub PR URL or "" if raw is not a strict
+// https://github.com/<owner>/<repo>/pull/<number> URL.
+func SanitizeGitHubPRURL(raw string) string {
+	s := strings.TrimSpace(raw)
+	if !openGitHubPRURL.MatchString(s) {
+		return ""
+	}
+	return s
+}
+
+// SanitizeCloudExecution returns a validated Cloud Run execution identifier or "".
+func SanitizeCloudExecution(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.Contains(s, "..") || !openCloudExecName.MatchString(s) {
+		return ""
+	}
+	return s
+}
 
 // SanitizeOpenText reduces untrusted start text to one short line with
 // e-mail addresses, URLs, paths and token-shaped strings redacted.
@@ -281,11 +314,31 @@ func ValidateFollowOpen(o FollowOpen, parts []FollowPartition) error {
 		if (e.State == OpenRunning && !e.SessionLive) || (e.State == OpenEnded && e.SessionLive) {
 			return fail("episodes[%d] %s: running needs a live session and ended needs none", i, e.ID)
 		}
+		if (e.State == OpenOK || e.State == OpenFailed) && e.SessionLive {
+			return fail("episodes[%d] %s: %s must not have a live session", i, e.ID, e.State)
+		}
 		if (e.PR > 0) != (e.State == OpenPR) || e.PR < 0 {
 			return fail("episodes[%d] %s: only pr-open carries a PR number", i, e.ID)
 		}
+		if e.PRNumber < 0 {
+			return fail("episodes[%d] %s: pr_number must be non-negative", i, e.ID)
+		}
+		if e.PRURL != "" && SanitizeGitHubPRURL(e.PRURL) != e.PRURL {
+			return fail("episodes[%d] %s: pr_url must be a GitHub pull request URL", i, e.ID)
+		}
+		if e.Runner != "" && e.Runner != "local" && e.Runner != "cloud_run" {
+			return fail("episodes[%d] %s: invalid runner %q", i, e.ID, e.Runner)
+		}
+		if e.CloudExecution != "" && SanitizeCloudExecution(e.CloudExecution) != e.CloudExecution {
+			return fail("episodes[%d] %s: invalid cloud_execution", i, e.ID)
+		}
 		if _, err := time.Parse(time.RFC3339, e.StartedAt); err != nil {
 			return fail("episodes[%d] %s: started_at must be RFC 3339", i, e.ID)
+		}
+		if e.FinishedAt != "" {
+			if _, err := time.Parse(time.RFC3339, e.FinishedAt); err != nil || e.SessionLive {
+				return fail("episodes[%d] %s: finished_at must be RFC 3339 and only without a live session", i, e.ID)
+			}
 		}
 		if !e.LastRun.valid() {
 			return fail("episodes[%d] %s: last run needs a UTC end time", i, e.ID)
@@ -325,7 +378,8 @@ func ValidateFollowOpen(o FollowOpen, parts []FollowPartition) error {
 			}
 		}
 		if !safeOpenText(e.Task, openTextBound, true) || !safeOpenText(e.Agent, 64, true) ||
-			!safeOpenText(e.Model, 64, true) || !safeOpenText(e.Branch, openTextBound, true) {
+			!safeOpenText(e.Model, 64, true) || !safeOpenText(e.Branch, openTextBound, true) ||
+			!safeOpenText(e.Summary, openSummaryBound, true) || !safeOpenText(e.DeliveryNote, openSummaryBound, true) {
 			return fail("episodes[%d] %s: text fields must be sanitized", i, e.ID)
 		}
 		if e.AppName != "" && (!safeOpenText(e.AppName, 51, true) || e.AppVersion <= 0) {

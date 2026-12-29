@@ -44,6 +44,7 @@ const (
 	maxRemoteFailureLineLen     = 240
 	maxRemoteSummaryBytes       = 16 << 10
 	maxRemoteAgentOutputBytes   = 64 << 10
+	maxRemoteStderrLogBytes     = 4 << 10
 )
 
 const episodeRunRemoteHelp = `usage: ailang-worldd episode run-remote --request <gs://... | /path/to/request.json> [--work-dir <dir>] [--hmac-key-env WORLD_CLOUD_HMAC_KEY] [--out-dir <dir>]
@@ -116,9 +117,11 @@ func defaultRemoteRunnerDeps() remoteRunnerDeps {
 	}
 }
 
-type cliRemoteAgentExec struct{}
+type cliRemoteAgentExec struct {
+	stderr io.Writer
+}
 
-func (cliRemoteAgentExec) Run(ctx context.Context, req RemoteAgentRequest) (RemoteAgentOutcome, error) {
+func (e cliRemoteAgentExec) Run(ctx context.Context, req RemoteAgentRequest) (RemoteAgentOutcome, error) {
 	argv, err := buildRemoteAgentArgv(req.Agent, req.Model, req.TaskFile, req.TaskMD)
 	if err != nil {
 		return RemoteAgentOutcome{ExitCode: 1, FailureLine: err.Error()}, err
@@ -163,7 +166,28 @@ func (cliRemoteAgentExec) Run(ctx context.Context, req RemoteAgentRequest) (Remo
 		if code == 0 {
 			code = 1
 		}
-		failMsg := firstNonEmptyLine(stderrText)
+		var hmacKey []byte
+		keyEnv := strings.TrimSpace(req.HMACKeyEnv)
+		if keyEnv == "" {
+			keyEnv = defaultCloudHMACKeyEnv
+		}
+		if envVal := strings.TrimSpace(os.Getenv(keyEnv)); envVal != "" {
+			hmacKey = []byte(envVal)
+		}
+		if tail := sanitizeRemoteStderrTail(stderrText, hmacKey, maxRemoteStderrLogBytes); tail != "" {
+			errOut := e.stderr
+			if errOut == nil {
+				errOut = os.Stderr
+			}
+			fmt.Fprintf(errOut, "ailang-worldd episode run-remote: agent %s exited %d; stderr tail:\n%s\n", req.Agent, code, tail)
+		}
+		failMsg := extractNonWarningLine(stderrText)
+		if failMsg == "" {
+			failMsg = extractNonWarningLine(stdoutText)
+		}
+		if failMsg == "" {
+			failMsg = firstNonEmptyLine(stderrText)
+		}
 		if failMsg == "" {
 			failMsg = firstNonEmptyLine(stdoutText)
 		}
@@ -663,13 +687,62 @@ func commitDirtyRemoteRepo(ctx context.Context, repoDir string, req *cloudrunner
 	return nil
 }
 
-func sanitizeRemoteFailureLine(raw string, hmacKey []byte) string {
-	s := strings.TrimSpace(raw)
+func redactRemoteSecrets(raw string, hmacKey []byte) string {
+	s := raw
 	if len(hmacKey) >= 6 {
 		s = strings.ReplaceAll(s, string(hmacKey), "[REDACTED]")
 	}
-	s = secretRedRe.ReplaceAllString(s, "[REDACTED]")
-	s = firstNonEmptyLine(s)
+	return secretRedRe.ReplaceAllString(s, "[REDACTED]")
+}
+
+func sanitizeRemoteStderrTail(raw string, hmacKey []byte, maxBytes int) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || maxBytes <= 0 {
+		return ""
+	}
+	s = redactRemoteSecrets(s, hmacKey)
+	if len(s) > maxBytes {
+		s = s[len(s)-maxBytes:]
+		// Avoid starting on a UTF-8 continuation byte.
+		for len(s) > 0 && !utf8.RuneStart(s[0]) {
+			s = s[1:]
+		}
+	}
+	return strings.TrimSpace(s)
+}
+
+func isBenignWarningLine(trimmed string) bool {
+	return strings.HasPrefix(strings.ToLower(trimmed), "warning:")
+}
+
+// extractNonWarningLine returns the last non-empty line in s that is not a
+// benign "warning:" line, or "" when none exists.
+func extractNonWarningLine(s string) string {
+	lines := strings.Split(s, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		trimmed := strings.TrimSpace(lines[i])
+		if trimmed == "" || isBenignWarningLine(trimmed) {
+			continue
+		}
+		return trimmed
+	}
+	return ""
+}
+
+// extractRemoteFailureLine selects the most informative error line from agent
+// output, skipping benign leading "warning:" lines in favor of the last
+// non-empty non-warning line, and falling back to firstNonEmptyLine when all
+// lines are warnings.
+func extractRemoteFailureLine(s string) string {
+	if line := extractNonWarningLine(s); line != "" {
+		return line
+	}
+	return firstNonEmptyLine(s)
+}
+
+func sanitizeRemoteFailureLine(raw string, hmacKey []byte) string {
+	s := redactRemoteSecrets(strings.TrimSpace(raw), hmacKey)
+	s = extractRemoteFailureLine(s)
 	if len(s) > maxRemoteFailureLineLen {
 		s = s[:maxRemoteFailureLineLen]
 	}

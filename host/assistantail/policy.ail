@@ -578,6 +578,84 @@ tests [
   else "ok"
 }
 
+export func cloudEpisodeOverlayState(outcome: string, isActive: bool) -> string ! {}
+ensures {
+  result == (
+    if isActive then "running"
+    else if outcome == "ok" then "ok"
+    else if outcome == "failed" then "failed"
+    else ""
+  )
+}
+tests [
+  (("running", true), "running"),
+  (("ok", true), "running"),
+  (("", true), "running"),
+  (("ok", false), "ok"),
+  (("failed", false), "failed"),
+  (("skipped", false), ""),
+  (("running", false), ""),
+  (("", false), "")
+]
+{
+  if isActive then "running"
+  else if outcome == "ok" then "ok"
+  else if outcome == "failed" then "failed"
+  else ""
+}
+
+export func cloudEpisodeRetained(isActive: bool, ageSeconds: int, windowSeconds: int) -> bool ! {}
+requires { windowSeconds >= 0 }
+ensures {
+  result == (isActive || (ageSeconds >= 0 && ageSeconds <= windowSeconds))
+}
+tests [
+  ((true, 999999, 86400), true),
+  ((true, -10, 86400), true),
+  ((false, 0, 86400), true),
+  ((false, 3600, 86400), true),
+  ((false, 86400, 86400), true),
+  ((false, 86401, 86400), false),
+  ((false, -1, 86400), false)
+]
+{
+  isActive || (ageSeconds >= 0 && ageSeconds <= windowSeconds)
+}
+
+export func clearOrphanAllowed(
+  hasActiveEpisode: bool,
+  isCloudEpisode: bool,
+  earlyEndReason: string,
+  blockedKind: string,
+  runnerLive: bool
+) -> bool ! {}
+ensures {
+  result == (
+    hasActiveEpisode
+    && !(isCloudEpisode)
+    && !(runnerLive)
+    && (earlyEndReason == "count_absent" || blockedKind == "overlap")
+  )
+}
+tests [
+  ((true, false, "count_absent", "", false), true),
+  ((true, false, "", "overlap", false), true),
+  ((true, false, "count_absent", "overlap", false), true),
+  ((false, false, "count_absent", "overlap", false), false),
+  ((true, true, "count_absent", "overlap", false), false),
+  ((true, false, "count_absent", "overlap", true), false),
+  ((true, false, "lock_held", "overlap", true), false),
+  ((true, false, "", "", false), false),
+  ((true, false, "count_ahead", "", false), false),
+  ((true, false, "", "quota", false), false)
+]
+{
+  hasActiveEpisode
+    && !(isCloudEpisode)
+    && !(runnerLive)
+    && (earlyEndReason == "count_absent" || blockedKind == "overlap")
+}
+
 func truncStr(s: string, maxLen: int) -> string ! {} {
   if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
 }
