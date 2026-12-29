@@ -471,6 +471,9 @@ type Daemon struct {
 	episodeGuardCheck       func(context.Context, episodeguard.Request) (episodeguard.Reservation, error)
 	claudeTokenLookup       func() (string, string)
 	freeMemoryMB            func(context.Context) (int64, error)
+	providerQuotaEnabled    bool
+	providerQuotaProbe      func(context.Context) ([]byte, error)
+	providerQuotas          providerQuotaCache
 	schedulerDeliveryRunner func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
 	schedules               *schedule.Store
 	schedulerLogReasons     map[string]string
@@ -1346,6 +1349,7 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("POST /surface/allowances", d.approvalRoute(d.handleSurfaceAllowancesPost))
 	mux.HandleFunc("GET /surface/schedules.json", d.approvalRoute(d.handleSurfaceSchedules))
 	mux.HandleFunc("POST /surface/schedules", d.approvalRoute(d.handleSurfaceSchedulesPost))
+	mux.HandleFunc("GET /surface/provider-quotas.json", d.approvalRoute(d.handleSurfaceProviderQuotas))
 	mux.HandleFunc("POST /surface/episode-launch", d.approvalRoute(d.handleSurfaceEpisodeLaunch))
 	mux.HandleFunc("GET /surface/episode-launches.json", d.approvalRoute(d.handleSurfaceEpisodeLaunches))
 	mux.HandleFunc("GET /surface/resources.json", d.approvalRoute(d.handleSurfaceResources))
@@ -1669,6 +1673,7 @@ func Run(ctx context.Context, cfg Config, announce io.Writer) error {
 
 	// Row 153 M3b: rebuild missing templates only now that the listener is bound
 	// and announced; the goroutine is cancelled and joined by Close.
+	d.providerQuotaEnabled = true
 	d.startTemplateMaintenance(ctx)
 	d.startSurfaceFollow(ctx)
 	d.startScheduler(ctx)

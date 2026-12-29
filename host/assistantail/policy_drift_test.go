@@ -86,3 +86,27 @@ func TestPolicyQuotaTierDrift(t *testing.T) {
 		t.Fatalf("replayed %d rows, want %d", count, wantRows)
 	}
 }
+
+func TestPolicyProviderQuotaDrift(t *testing.T) {
+	allLaws := sketchtest.Load(t, "policy.ail", "assistantail/policy")
+	subset := map[string][]sketchtest.Row{}
+	for _, name := range []string{"agentProviderBucket", "providerQuotaAllows"} {
+		rows, ok := allLaws[name]
+		if !ok {
+			t.Fatalf("missing law %q in policy.ail", name)
+		}
+		subset[name] = rows
+	}
+	const wantRows = 7 + 8 // 15 inline test rows
+	count := sketchtest.Replay(t, subset, map[string]sketchtest.Mirror{
+		"agentProviderBucket": func(t testing.TB, a []any) any {
+			return AgentProviderBucket(sketchtest.Str(t, a, 0))
+		},
+		"providerQuotaAllows": func(t testing.TB, a []any) any {
+			return ProviderQuotaAllows(sketchtest.Str(t, a, 0), sketchtest.Bool(t, a, 1))
+		},
+	}, wantRows)
+	if count != wantRows {
+		t.Fatalf("replayed %d rows, want %d", count, wantRows)
+	}
+}

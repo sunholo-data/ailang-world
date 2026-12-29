@@ -128,6 +128,142 @@
   color: var(--sub);
 }
 
+/* AI Provider Quotas Panel */
+.sched-providers-panel {
+  background: var(--card);
+  border: 1px solid var(--cardLine);
+  border-radius: 10px;
+  padding: 14px 18px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sched-providers-panel.is-unavailable {
+  background: var(--panel);
+  border-style: dashed;
+  box-shadow: none;
+  gap: 6px;
+}
+.sched-provider-head-left {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sched-provider-meta {
+  font-size: 11.5px;
+}
+.sched-provider-unavail-note {
+  margin: 0;
+  font-size: 12.5px;
+}
+.sched-btn-sm {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.sched-provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.sched-provider-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+.sched-provider-card.is-state-over {
+  border-color: var(--you);
+}
+.sched-provider-card.is-state-unknown {
+  border-color: var(--sealWarnBd);
+}
+.sched-provider-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sched-provider-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sched-provider-name strong {
+  font-size: 13px;
+  color: var(--text);
+}
+.sched-provider-agents {
+  font-size: 11px;
+}
+.sched-provider-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sched-provider-track {
+  position: relative;
+  overflow: visible;
+}
+.sched-provider-track .sched-qbar-fill {
+  max-width: 100%;
+}
+.sched-pace-marker {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text);
+  opacity: 0.65;
+  pointer-events: none;
+}
+.sched-provider-reset {
+  font-size: 10.5px;
+  color: var(--faint);
+}
+.sched-provider-stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sched-provider-count {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.sched-provider-other {
+  font-size: 11px;
+  line-height: 1.35;
+}
+.sched-provider-reason {
+  font-size: 11.5px;
+  line-height: 1.35;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  overflow-wrap: anywhere;
+}
+.sched-provider-reason.is-err {
+  background: var(--youWash);
+  border: 1px solid var(--you);
+  color: var(--youInk);
+}
+.sched-provider-reason.is-warn {
+  background: var(--sealWarnBg);
+  border: 1px solid var(--sealWarnBd);
+  color: var(--sealWarnFg);
+}
+
 /* Toggleable Standing Allowance Quotas Panel */
 .sched-allowances-panel {
   background: var(--card);

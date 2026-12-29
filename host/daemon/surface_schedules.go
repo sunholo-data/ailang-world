@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
+	"github.com/sunholo-data/ailang-world/host/assistantail"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/episodeguard"
 	"github.com/sunholo-data/ailang-world/host/schedule"
@@ -1061,7 +1062,13 @@ func (d *Daemon) tryMidRunQuotaFailover(ctx context.Context, rec schedule.Schedu
 		if project := presetProfile(raw); project != "" && d.execProfileLeftOut(project) && d.execProfileRetryPending(project, nowUnix) {
 			continue
 		}
-		env, tokenErr := d.launchEnv(presetAgent(rec.Spec.Agent, raw, candSHA))
+		candAgent := presetAgent(rec.Spec.Agent, raw, candSHA)
+		if bucket := assistantail.AgentProviderBucket(candAgent); bucket != "" {
+			if okQuota, _ := d.providerQuotaAllowsBucket(ctx, bucket); !okQuota {
+				continue
+			}
+		}
+		env, tokenErr := d.launchEnv(candAgent)
 		if tokenErr != nil {
 			continue
 		}
@@ -1357,7 +1364,17 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				skipReasons = append(skipReasons, fmt.Sprintf("%s: exec_profile(%s)", cand, project))
 				continue
 			}
-			env, tokenErr := d.launchEnv(presetAgent(rec.Spec.Agent, raw, candSHA))
+			candAgent := presetAgent(rec.Spec.Agent, raw, candSHA)
+			if bucket := assistantail.AgentProviderBucket(candAgent); bucket != "" {
+				if okQuota, quotaReason := d.providerQuotaAllowsBucket(ctx, bucket); !okQuota {
+					if singleBlockKind == "" {
+						singleBlockKind, singleBlockDetail = "provider_quota", quotaReason
+					}
+					skipReasons = append(skipReasons, fmt.Sprintf("%s (%s): %s", cand, bucket, quotaReason))
+					continue
+				}
+			}
+			env, tokenErr := d.launchEnv(candAgent)
 			if tokenErr != nil {
 				if singleBlockKind == "" {
 					singleBlockKind, singleBlockDetail = "claude_token", tokenErr.Error()
@@ -1398,12 +1415,21 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					_ = d.schedules.RecordSkip(rec.Spec.ID, reason, nowUTC)
 				}
 			} else if len(rec.Spec.FallbackPresets) == 0 {
-				d.recordScheduleBlock(ctx, rec, singleBlockKind, singleBlockDetail, nowUTC)
+				if singleBlockKind == "provider_quota" {
+					if d.recordScheduleBlock(ctx, rec, "provider_quota", singleBlockDetail, nowUTC) {
+						_ = d.schedules.RecordSkip(rec.Spec.ID, "provider_quota: "+singleBlockDetail, nowUTC)
+					}
+				} else {
+					d.recordScheduleBlock(ctx, rec, singleBlockKind, singleBlockDetail, nowUTC)
+				}
 			} else {
 				combined := strings.Join(skipReasons, "; ")
 				kind := "allowance"
-				if singleBlockKind == "claude_token" {
+				switch singleBlockKind {
+				case "claude_token":
 					kind = "claude_token"
+				case "provider_quota":
+					kind = "provider_quota"
 				}
 				if d.recordScheduleBlock(ctx, rec, kind, combined, nowUTC) {
 					_ = d.schedules.RecordSkip(rec.Spec.ID, "all presets unavailable: "+combined, nowUTC)

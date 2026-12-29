@@ -319,6 +319,31 @@ func QuotaTier(used, limit int) string {
 	return "ok"
 }
 
+// AgentProviderBucket mirrors assistantail/policy.agentProviderBucket (bound by policy_drift_test.go).
+func AgentProviderBucket(agent string) string {
+	switch agent {
+	case "agy":
+		return "google"
+	case "codex":
+		return "codex"
+	case "claude":
+		return "anthropic"
+	default:
+		return ""
+	}
+}
+
+// ProviderQuotaAllows mirrors assistantail/policy.providerQuotaAllows (bound by policy_drift_test.go).
+func ProviderQuotaAllows(state string, enforced bool) bool {
+	if state == "over" {
+		return false
+	}
+	if state == "unknown" && enforced {
+		return false
+	}
+	return true
+}
+
 // EvaluateEpisodeStatuses classifies a batch of episodes via live AILANG
 // assistantail/policy.ail. Fails closed (returns an error) if AILANG is
 // unavailable or returns an error; there is no Go fallback.
