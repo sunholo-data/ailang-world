@@ -1910,20 +1910,21 @@ func (d *Daemon) handleSurfaceSchedulesPost(w http.ResponseWriter, r *http.Reque
 		revoked := 0
 		if d.credentialsPath != "" {
 			if _, statErr := os.Stat(d.credentialsPath); statErr == nil {
-				wr, credErr := store.OpenCredentials(d.credentialsPath)
-				if credErr != nil {
-					d.approvalInternal(w, r, credErr)
-					return
-				}
-				rows, listErr := wr.ListEpisodeSessions(ctx, ep)
-				if listErr == nil {
+				if credErr := d.withCredentialsWriter(func(wr *store.Credentials) error {
+					rows, listErr := wr.ListEpisodeSessions(ctx, ep)
+					if listErr != nil {
+						return listErr
+					}
 					for _, row := range rows {
 						if err := wr.RevokeSession(ctx, row.CredentialID); err == nil {
 							revoked++
 						}
 					}
+					return nil
+				}); credErr != nil {
+					d.approvalInternal(w, r, credErr)
+					return
 				}
-				_ = wr.Close()
 			}
 		}
 		d.noteEarlyEnd(id, "", "", nowUnix)
