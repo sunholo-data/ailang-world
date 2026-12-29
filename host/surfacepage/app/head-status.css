@@ -214,6 +214,7 @@ button.triage-pill:hover { filter: brightness(0.97); transform: translateY(-0.5p
 #head-status-toggle:hover { background: var(--sel); }
 #head-status-toggle:focus-visible { outline-offset: -3px; }
 #head-status-health { display: flex; align-items: center; gap: 6px; color: var(--sub); }
+#head-status-health.has-refusals { color: var(--you); white-space: nowrap; }
 #head-status-health:not(:empty)::before {
   content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
 }
@@ -253,7 +254,7 @@ button.triage-pill:hover { filter: brightness(0.97); transform: translateY(-0.5p
   #tl :is(.now-clock,.now-health) { order: -2; }
   #tl .now > :is([data-running],[data-needs]) { order: -1; }
   #head-status-toggle { gap: 7px; padding-inline: 10px; font-size: 12px; }
-  #head-status-toggle:has(#head-status-activity:not(:empty)) #head-status-health { display: none; }
+  #head-status-toggle:has(#head-status-activity:not(:empty)) #head-status-health:not(.has-refusals) { display: none; }
   #head-status-detail { max-height: 29dvh; }
   #head-status-detail :is(a,button) { display: inline-flex; align-items: center; min-height: 44px; }
 }
