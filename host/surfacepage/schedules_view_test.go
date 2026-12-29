@@ -28,6 +28,8 @@ func TestSchedulesViewMarkupAndCSP(t *testing.T) {
 		`#stage[data-view="schedules"] #L0`,
 		`.sched-qbar-fill`,
 		`.sched-drawer`,
+		`.sched-providers-panel`,
+		`.sched-pace-marker`,
 		`prefers-reduced-motion: reduce`,
 	} {
 		if !bytes.Contains(AppStyle, []byte(want)) {
@@ -108,6 +110,14 @@ assert.equal(sv.isSafeGitHubPRURL('https://github.com/sunholo-data/ailang-world/
 assert.equal(sv.isSafeGitHubPRURL('javascript:alert(1)'), false);
 assert.equal(sv.isSafeGitHubPRURL('http://github.com/sunholo-data/ailang-world/pull/1234'), false);
 assert.equal(sv.isSafeGitHubPRURL('https://evil.example/sunholo-data/ailang-world/pull/1234'), false);
+
+// 4b. Provider quota status & reset helpers
+assert.deepEqual(sv.providerQuotaStatusMeta({ state: 'ok', enforced: false }), { label: 'OK', tone: 'ok', blocking: false });
+assert.deepEqual(sv.providerQuotaStatusMeta({ state: 'over', enforced: false }), { label: 'OVER PACE', tone: 'err', blocking: true });
+assert.deepEqual(sv.providerQuotaStatusMeta({ state: 'unknown', enforced: true }), { label: 'UNKNOWN / AUTH', tone: 'warn', blocking: true });
+assert.deepEqual(sv.providerQuotaStatusMeta({ state: 'unknown', enforced: false }), { label: 'UNKNOWN / AUTH', tone: 'warn', blocking: false });
+assert.equal(sv.formatProviderResetCountdown('1970-01-01T00:00:00Z', Math.floor(monEvening / 1000)), '');
+assert.equal(sv.formatProviderResetCountdown('2026-12-28T21:15:00Z', Math.floor(monEvening / 1000)), 'resets in 1h');
 
 // 5. buildUpsertSpec preserves advanced fields on edit and handles trigger switching
 const existingSpec = {
@@ -245,6 +255,67 @@ const samplePresets = [
   { name: 'world-audit', repo: 'sunholo-data/ailang-world', agent: 'claude' },
 ];
 
+const sampleProviderQuotas = {
+  schema: 'world/provider-quotas/v1',
+  now: nowUnix,
+  at: '2026-12-28T20:14:00Z',
+  fetched_at: nowUnix,
+  cached: true,
+  available: true,
+  providers: [
+    {
+      id: 'google',
+      label: 'Google / Agy',
+      agents: ['agy'],
+      state: 'over',
+      allowed: false,
+      reason: 'Google AI subscription usage 45.0% exceeds 15%/day pace line 30.0%',
+      windows: [
+        { label: '7d', used_percent: 45, window_minutes: 10080, resets_at: '2026-12-29T07:20:47Z', allowance_percent: 30 },
+        { label: '5h', used_percent: 3, window_minutes: 300, resets_at: '2026-12-28T23:15:00Z', allowance_percent: 100 },
+      ],
+      other: [{ family: 'Claude and GPT models', window: 'Weekly Limit Remaining', remaining_percent: 100, resets_at: '1970-01-01T00:00:00Z' }],
+    },
+    {
+      id: 'codex',
+      label: 'Codex',
+      agents: ['codex'],
+      state: 'ok',
+      allowed: true,
+      windows: [{ label: '7d', used_percent: 0, window_minutes: 10080, resets_at: '2027-01-04T23:37:08Z', allowance_percent: 5.62 }],
+    },
+    {
+      id: 'anthropic',
+      label: 'Anthropic',
+      agents: ['claude'],
+      state: 'unknown',
+      allowed: false,
+      enforced: true,
+      reason: 'Anthropic usage endpoint returned HTTP 401',
+    },
+    {
+      id: 'openrouter',
+      label: 'OpenRouter',
+      state: 'ok',
+      allowed: true,
+      limit_usd: 150,
+      remaining_usd: 51.685,
+      used_day_usd: 0,
+      used_month_usd: 98.314,
+      allowance_usd: 3.5,
+      limit_reset: 'monthly',
+    },
+    {
+      id: 'ollama',
+      label: 'Ollama',
+      state: 'ok',
+      allowed: true,
+      gauge_status: 'UNMEASURED',
+      request_count: 7575,
+    },
+  ],
+};
+
 const sum = sv.computeFleetSummary(sampleSchedules, sampleAllowances, nowUnix);
 assert.equal(sum.schedules.total, 2);
 assert.equal(sum.schedules.active, 1);
@@ -344,6 +415,12 @@ const settle = () => new Promise(r => setImmediate(r));
       if (url === '/surface/presets.json') {
         return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-presets/v1', presets: samplePresets }) };
       }
+      if (url === '/surface/provider-quotas.json') {
+        return { ok: true, status: 200, text: async () => JSON.stringify(sampleProviderQuotas) };
+      }
+      if (url === '/surface/provider-quotas.json?refresh=1') {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ ...sampleProviderQuotas, cached: false }) };
+      }
       return { ok: false, status: 404, text: async () => '{}' };
     },
   };
@@ -354,11 +431,64 @@ const settle = () => new Promise(r => setImmediate(r));
   await settle();
 
   // Every fetch used Tailscale-safe credentials: 'omit' & cache: 'no-store'
-  assert.equal(fetches.length, 3);
+  assert.equal(fetches.length, 4);
   for (const f of fetches) {
     assert.equal(f.opts.credentials, 'omit', f.url + ' must omit credentials');
     assert.equal(f.opts.cache, 'no-store', f.url + ' must set cache: no-store');
   }
+
+  // AI Provider Quotas panel renders all 5 providers with status pills, bars, USD, and request count
+  const provPanel = stage.querySelector('#sched-providers-panel');
+  assert.ok(provPanel, 'AI Provider Quotas panel rendered');
+  const provCards = provPanel.querySelectorAll('.sched-provider-card');
+  assert.equal(provCards.length, 5, 'all 5 providers rendered');
+  assert.ok(provPanel.textContent.includes('Google / Agy'));
+  assert.ok(provPanel.textContent.includes('OVER PACE'));
+  assert.ok(provPanel.textContent.includes('Codex'));
+  assert.ok(provPanel.textContent.includes('Anthropic'));
+  assert.ok(provPanel.textContent.includes('UNKNOWN / AUTH'));
+  assert.ok(provPanel.textContent.includes('Anthropic usage endpoint returned HTTP 401'));
+  assert.ok(provPanel.textContent.includes('OpenRouter'));
+  assert.ok(provPanel.textContent.includes('$98.31 / $150.00'));
+  assert.ok(provPanel.textContent.includes('Ollama'));
+  assert.ok(provPanel.textContent.includes('7,575 requests (7d)'));
+  assert.ok(provPanel.textContent.includes('UNMEASURED'));
+  assert.ok(provPanel.querySelectorAll('.sched-pace-marker').length >= 1, 'pace marker rendered');
+
+  // Refresh providers button fetches ?refresh=1 with credentials: 'omit' & cache: 'no-store'
+  const provRefreshBtn = provPanel.querySelector('[data-provider-refresh="1"]');
+  assert.ok(provRefreshBtn, 'Refresh providers button rendered');
+  await provRefreshBtn.fire('click');
+  await settle();
+  const refreshCall = fetches.find(f => f.url === '/surface/provider-quotas.json?refresh=1');
+  assert.ok(refreshCall, 'Refresh providers calls ?refresh=1');
+  assert.equal(refreshCall.opts.credentials, 'omit');
+  assert.equal(refreshCall.opts.cache, 'no-store');
+
+  // Graceful unavailable state when available: false
+  const unavailWin = {
+    setInterval: () => 1,
+    clearInterval: () => {},
+    fetch: async (url) => {
+      if (url === '/surface/schedules.json') return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-schedules/v1', now: nowUnix, schedules: [] }) };
+      if (url === '/surface/allowances.json') return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-allowances/v1', now: nowUnix, allowances: [] }) };
+      if (url === '/surface/presets.json') return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/surface-presets/v1', presets: [] }) };
+      if (url === '/surface/provider-quotas.json') return { ok: true, status: 200, text: async () => JSON.stringify({ schema: 'world/provider-quotas/v1', available: false, reason: 'ailang-ops not installed', providers: [] }) };
+      return { ok: false, status: 404, text: async () => '{}' };
+    },
+  };
+  const unavailDoc = {
+    createElement: tag => new FakeNode(tag),
+    getElementById: () => null,
+  };
+  const unavailStage = new FakeNode('section');
+  const unavailView = sv.createSchedulesView(unavailDoc, unavailWin);
+  unavailView.open(unavailStage);
+  await settle();
+  await settle();
+  const unavailPanel = unavailStage.querySelector('#sched-providers-panel');
+  assert.ok(unavailPanel && unavailPanel.getAttribute('data-provider-quotas-unavailable') === '1', 'unavailable panel marked gracefully');
+  assert.ok(unavailPanel.textContent.includes('ailang-ops not installed'));
 
   // Badge updated with attention count
   assert.equal(badge.hidden, false);

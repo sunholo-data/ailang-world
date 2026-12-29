@@ -86,6 +86,7 @@ const READ_ONLY_GET_PATHS = new Set([
   '/surface/schedules.json',
   '/surface/allowances.json',
   '/surface/presets.json',
+  '/surface/provider-quotas.json',
   '/v1/health',
 ]);
 

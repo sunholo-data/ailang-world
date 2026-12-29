@@ -14,6 +14,7 @@
   const SCHEDULES_POST_URL = '/surface/schedules';
   const ALLOWANCES_JSON_URL = '/surface/allowances.json';
   const PRESETS_JSON_URL = '/surface/presets.json';
+  const PROVIDER_QUOTAS_JSON_URL = '/surface/provider-quotas.json';
   const SCHEDULE_SCHEMA = 'world/schedule/v1';
   const FETCH_OPTS = Object.freeze({ credentials: 'omit', cache: 'no-store' });
 
@@ -167,6 +168,51 @@
 
   function isSafeGitHubPRURL(url) {
     return typeof url === 'string' && GITHUB_PR_RE.test(url.trim());
+  }
+
+  function providerQuotaStatusMeta(provider) {
+    const st = String(provider?.state || 'unknown').trim().toLowerCase();
+    const enforced = Boolean(provider?.enforced);
+    if (st === 'over') {
+      return { label: 'OVER PACE', tone: 'err', blocking: true };
+    }
+    if (st === 'unknown') {
+      return { label: 'UNKNOWN / AUTH', tone: 'warn', blocking: enforced };
+    }
+    return { label: 'OK', tone: 'ok', blocking: false };
+  }
+
+  function formatProviderResetCountdown(isoStr, nowUnix) {
+    const raw = String(isoStr || '').trim();
+    if (!raw) return '';
+    const targetMs = Date.parse(raw);
+    if (!Number.isFinite(targetMs) || targetMs <= 86400000) return '';
+    const nowMs = (Number(nowUnix) || Math.floor(Date.now() / 1000)) * 1000;
+    const diffSec = Math.round((targetMs - nowMs) / 1000);
+    if (diffSec <= 0) return 'resets soon';
+    if (diffSec < 60) return 'resets in <1m';
+    const mins = Math.round(diffSec / 60);
+    if (mins < 60) return `resets in ${mins}m`;
+    const hours = Math.floor(mins / 60);
+    const remM = mins % 60;
+    if (hours < 48) return remM > 0 ? `resets in ${hours}h ${remM}m` : `resets in ${hours}h`;
+    const days = Math.floor(hours / 24);
+    const remH = hours % 24;
+    return remH > 0 ? `resets in ${days}d ${remH}h` : `resets in ${days}d`;
+  }
+
+  function formatProviderWindowLabel(winObj) {
+    if (winObj && winObj.label) return String(winObj.label);
+    const mins = Math.trunc(Number(winObj?.window_minutes) || 0);
+    if (mins <= 0) return 'window';
+    if (mins % 1440 === 0) return `${mins / 1440}d`;
+    if (mins % 60 === 0) return `${mins / 60}h`;
+    return `${mins}m`;
+  }
+
+  function formatPct(n) {
+    const v = Number(n) || 0;
+    return Number.isInteger(v) ? `${v}%` : `${v.toFixed(1)}%`;
   }
 
   function allowanceDrawsToday(al) {
@@ -600,6 +646,8 @@
       schedules: [],
       allowances: [],
       presets: [],
+      providerQuotas: null,
+      providerRefreshing: false,
       nowUnix: 0,
       loading: false,
       error: '',
@@ -687,10 +735,11 @@
         render();
       }
       try {
-        const [schedRes, alRes, presRes] = await Promise.allSettled([
+        const [schedRes, alRes, presRes, provRes] = await Promise.allSettled([
           fetchJSON(SCHEDULES_JSON_URL),
           fetchJSON(ALLOWANCES_JSON_URL),
           fetchJSON(PRESETS_JSON_URL),
+          fetchJSON(PROVIDER_QUOTAS_JSON_URL),
         ]);
         if (seq !== state.seq) return;
         if (schedRes.status === 'rejected') {
@@ -705,6 +754,17 @@
         state.presets = presRes.status === 'fulfilled' && Array.isArray(presRes.value?.presets)
           ? presRes.value.presets
           : [];
+        if (provRes.status === 'fulfilled' && provRes.value && typeof provRes.value === 'object') {
+          state.providerQuotas = provRes.value;
+        } else {
+          state.providerQuotas = {
+            available: false,
+            reason: provRes.status === 'rejected' && provRes.reason?.message
+              ? provRes.reason.message
+              : 'Provider quotas unavailable',
+            providers: [],
+          };
+        }
         if (!state.allowancesToggledByUser) {
           const sum = computeFleetSummary(state.schedules, state.allowances, state.nowUnix);
           state.showAllowances = sum.allowances.stale > 0 || sum.allowances.expired > 0 || sum.allowances.capped > 0;
@@ -947,6 +1007,186 @@
       grid.append(alCard);
 
       return grid;
+    }
+
+    async function refreshProviderQuotas() {
+      if (state.providerRefreshing) return;
+      state.providerRefreshing = true;
+      render();
+      try {
+        const data = await fetchJSON(`${PROVIDER_QUOTAS_JSON_URL}?refresh=1`);
+        state.providerQuotas = data;
+        if (data && data.now) state.nowUnix = Number(data.now) || state.nowUnix;
+      } catch (err) {
+        state.providerQuotas = {
+          available: false,
+          reason: err && err.message ? err.message : 'Failed to refresh provider quotas',
+          providers: [],
+        };
+      } finally {
+        state.providerRefreshing = false;
+        render();
+      }
+    }
+
+    function buildProviderBar(label, valueText, pct, tier, pacePct, resetText) {
+      const clampedPct = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+      const row = el('div', 'sched-qbar-row');
+
+      const meta = el('div', 'sched-qbar-meta');
+      meta.append(el('span', 'sched-qbar-label', label));
+      meta.append(el('span', `sched-qbar-val is-${tier}`, valueText));
+      row.append(meta);
+
+      const track = el('div', 'sched-qbar-track sched-provider-track');
+      track.setAttribute('role', 'progressbar');
+      track.setAttribute('aria-label', `${label}: ${valueText}`);
+      track.setAttribute('aria-valuemin', '0');
+      track.setAttribute('aria-valuemax', '100');
+      track.setAttribute('aria-valuenow', String(clampedPct));
+
+      const fill = el('div', `sched-qbar-fill is-${tier}`);
+      fill.style.width = `${clampedPct}%`;
+      track.append(fill);
+
+      const pace = Number(pacePct) || 0;
+      if (pace > 0 && pace < 100) {
+        const marker = el('span', 'sched-pace-marker');
+        marker.style.left = `${Math.max(0, Math.min(100, pace))}%`;
+        marker.title = `Pace line: ${formatPct(pace)}`;
+        track.append(marker);
+      }
+      row.append(track);
+
+      if (resetText) {
+        row.append(el('div', 'sched-provider-reset mono', resetText));
+      }
+      return row;
+    }
+
+    function buildProviderQuotasPanel(nowUnix) {
+      const data = state.providerQuotas;
+      if (!data) return null;
+
+      const available = Boolean(data.available);
+      const panel = el('section', available ? 'sched-providers-panel' : 'sched-providers-panel is-unavailable');
+      panel.id = 'sched-providers-panel';
+      panel.setAttribute('aria-label', 'AI provider quotas');
+      if (!available) panel.setAttribute('data-provider-quotas-unavailable', '1');
+
+      const head = el('div', 'sched-panel-head');
+      const titleGroup = el('div', 'sched-provider-head-left');
+      titleGroup.append(el('h2', '', 'AI Provider Quotas'));
+      if (available) {
+        const fetchedLabel = data.fetched_at ? formatUTCShort(data.fetched_at) : (data.at ? String(data.at).slice(11, 16) + 'Z' : '');
+        const cacheTag = data.cached ? 'cached' : 'live';
+        const metaText = fetchedLabel ? `Updated ${fetchedLabel} · ${cacheTag}` : cacheTag;
+        titleGroup.append(el('span', 'sched-muted mono sched-provider-meta', metaText));
+      } else {
+        titleGroup.append(el('span', 'sched-muted sched-provider-meta', 'Unavailable'));
+      }
+      head.append(titleGroup);
+
+      const refreshBtn = el('button', 'sched-btn sched-btn-sm', state.providerRefreshing ? 'Refreshing…' : 'Refresh providers');
+      refreshBtn.type = 'button';
+      refreshBtn.disabled = state.providerRefreshing;
+      refreshBtn.setAttribute('data-provider-refresh', '1');
+      refreshBtn.addEventListener('click', () => { void refreshProviderQuotas(); });
+      head.append(refreshBtn);
+      panel.append(head);
+
+      if (!available) {
+        panel.append(el('p', 'sched-muted sched-provider-unavail-note', data.reason || 'Provider quotas unavailable (ailang-ops not installed).'));
+        return panel;
+      }
+
+      const providers = Array.isArray(data.providers) ? data.providers : [];
+      if (!providers.length) {
+        panel.append(el('p', 'sched-muted sched-provider-unavail-note', 'No provider quota records reported.'));
+        return panel;
+      }
+
+      const grid = el('div', 'sched-provider-grid');
+      for (const p of providers) {
+        const status = providerQuotaStatusMeta(p);
+        const card = el('article', `sched-provider-card is-state-${p.state || 'unknown'}`);
+        card.setAttribute('data-provider-id', p.id || '');
+
+        const top = el('div', 'sched-provider-top');
+        const nameWrap = el('div', 'sched-provider-name');
+        nameWrap.append(el('strong', '', p.label || p.id || 'Provider'));
+        if (Array.isArray(p.agents) && p.agents.length > 0) {
+          nameWrap.append(el('span', 'sched-muted mono sched-provider-agents', p.agents.join(', ')));
+        }
+        top.append(nameWrap);
+
+        const pills = el('div', 'sched-pills');
+        pills.append(el('span', `sched-pill is-${status.tone}`, status.label));
+        if (p.state === 'unknown' && p.enforced) {
+          pills.append(el('span', 'sched-pill is-err', 'blocking'));
+        }
+        top.append(pills);
+        card.append(top);
+
+        const body = el('div', 'sched-provider-body');
+        const windows = Array.isArray(p.windows) ? p.windows : [];
+        if (windows.length > 0) {
+          for (const w of windows) {
+            const wLabel = formatProviderWindowLabel(w);
+            const used = Number(w.used_percent) || 0;
+            const pace = Number(w.allowance_percent) || 0;
+            const valText = pace > 0
+              ? `${formatPct(used)} / ${formatPct(pace)} pace`
+              : `${formatPct(used)} used`;
+            let tier = 'ok';
+            if (p.state === 'over' || (pace > 0 && used >= pace) || used >= 95) tier = 'capped';
+            else if ((pace > 0 && used >= pace * 0.75) || used >= 75) tier = 'warn';
+            const resetText = formatProviderResetCountdown(w.resets_at, nowUnix);
+            body.append(buildProviderBar(wLabel, valText, used, tier, pace, resetText));
+          }
+        } else if (Number(p.limit_usd) > 0 || Number(p.allowance_usd) > 0) {
+          const usedDay = Number(p.used_day_usd) || 0;
+          const allowDay = Number(p.allowance_usd) || 0;
+          const usedMonth = Number(p.used_month_usd) || 0;
+          const limitMonth = Number(p.limit_usd) || 0;
+          const remMonth = Number(p.remaining_usd) || 0;
+          if (allowDay > 0) {
+            const dayPct = (usedDay / allowDay) * 100;
+            const dayTier = p.state === 'over' || usedDay >= allowDay ? 'capped' : dayPct >= 75 ? 'warn' : 'ok';
+            body.append(buildProviderBar('Today', `$${usedDay.toFixed(2)} / $${allowDay.toFixed(2)}`, dayPct, dayTier, 0, ''));
+          }
+          if (limitMonth > 0) {
+            const mPct = (usedMonth / limitMonth) * 100;
+            const mTier = usedMonth >= limitMonth ? 'capped' : mPct >= 75 ? 'warn' : 'ok';
+            const resetNote = `$${remMonth.toFixed(2)} left${p.limit_reset ? ' · ' + p.limit_reset : ''}`;
+            body.append(buildProviderBar('Month', `$${usedMonth.toFixed(2)} / $${limitMonth.toFixed(2)}`, mPct, mTier, 0, resetNote));
+          }
+        } else if (Number(p.request_count) > 0 || p.gauge_status) {
+          const statRow = el('div', 'sched-provider-stat-row');
+          statRow.append(el('span', 'mono sched-provider-count', `${Number(p.request_count || 0).toLocaleString('en-US')} requests (7d)`));
+          if (p.gauge_status) {
+            statRow.append(el('span', 'sched-pill', p.gauge_status));
+          }
+          body.append(statRow);
+        }
+
+        if (Array.isArray(p.other) && p.other.length > 0) {
+          for (const o of p.other) {
+            if (!o || !o.family) continue;
+            body.append(el('div', 'sched-provider-other sched-muted', `${o.family}: ${formatPct(o.remaining_percent)} left`));
+          }
+        }
+
+        if (p.state !== 'ok' && p.reason) {
+          const reasonTone = p.state === 'over' ? 'is-err' : 'is-warn';
+          body.append(el('div', `sched-provider-reason ${reasonTone}`, p.reason));
+        }
+        card.append(body);
+        grid.append(card);
+      }
+
+      panel.append(grid);
+      return panel;
     }
 
     function buildAllowancesPanel(nowUnix) {
@@ -1610,6 +1850,8 @@
 
       // Fleet Quotas & Allowances Overview
       wrap.append(buildKPISection(summary, nowMs));
+      const provPanel = buildProviderQuotasPanel(nowUnix);
+      if (provPanel) wrap.append(provPanel);
       wrap.append(buildAllowancesPanel(nowUnix));
 
       // Filter & Search Toolbar
@@ -1711,6 +1953,7 @@
       open,
       load,
       refresh: load,
+      refreshProviderQuotas,
       refreshBadge,
       openDrawer,
       closeDrawer,
@@ -1727,6 +1970,9 @@
     FILTER_MODES,
     quotaTier,
     quotaPercent,
+    providerQuotaStatusMeta,
+    formatProviderResetCountdown,
+    formatProviderWindowLabel,
     formatInterval,
     formatTrigger,
     formatDelivery,

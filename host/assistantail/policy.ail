@@ -463,6 +463,55 @@ tests [
   else "ok"
 }
 
+export func agentProviderBucket(agent: string) -> string ! {}
+ensures {
+  result == (
+    if agent == "agy" then "google"
+    else if agent == "codex" then "codex"
+    else if agent == "claude" then "anthropic"
+    else ""
+  )
+}
+tests [
+  ("agy", "google"),
+  ("codex", "codex"),
+  ("claude", "anthropic"),
+  ("gemini", ""),
+  ("openrouter", ""),
+  ("ollama", ""),
+  ("", "")
+]
+{
+  if agent == "agy" then "google"
+  else if agent == "codex" then "codex"
+  else if agent == "claude" then "anthropic"
+  else ""
+}
+
+export func providerQuotaAllows(state: string, enforced: bool) -> bool ! {}
+ensures {
+  result == (
+    if state == "over" then false
+    else if state == "unknown" && enforced then false
+    else true
+  )
+}
+tests [
+  (("ok", false), true),
+  (("ok", true), true),
+  (("over", false), false),
+  (("over", true), false),
+  (("unknown", true), false),
+  (("unknown", false), true),
+  (("", false), true),
+  (("", true), true)
+]
+{
+  if state == "over" then false
+  else if state == "unknown" && enforced then false
+  else true
+}
+
 func truncStr(s: string, maxLen: int) -> string ! {} {
   if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
 }
