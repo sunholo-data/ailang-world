@@ -1377,3 +1377,128 @@ func TestCloudRunnerPerJobConcurrencySerialization(t *testing.T) {
 		}
 	})
 }
+
+func TestCloudRunnerFetchesMissingBaseBeforeUnbundle(t *testing.T) {
+	a, _, _ := setupEpisodeLaunchRig(t)
+	now := time.Unix(a.d.approveNow(), 0).UTC()
+	hmacKey := []byte("0123456789abcdef0123456789abcdef")
+	a.d.SetCloudHMACKey(hmacKey)
+
+	_, localRepoDir, remoteCloneDir, initialBaseSHA := setupLocalCloudGitRepos(t)
+
+	// Advance origin/dev via remoteCloneDir so localRepoDir lacks the new base commit
+	// (reproducing a Cloud Run clone seeing commits pushed after Studio's last fetch).
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	runRemoteGit := func(args ...string) string {
+		full := append([]string{"-C", remoteCloneDir, "-c", "user.name=Upstream", "-c", "user.email=upstream@invalid"}, args...)
+		out, err := worktree.Output(ctx, "git", full)
+		if err != nil {
+			t.Fatalf("remote git %v: %v", args, err)
+		}
+		return strings.TrimSpace(out)
+	}
+	writeFile(t, filepath.Join(remoteCloneDir, "docs", "upstream.md"), "# Upstream\nnew commit on origin/dev\n")
+	runRemoteGit("add", "-A")
+	runRemoteGit("commit", "-m", "upstream advance on dev")
+	runRemoteGit("push", "origin", "dev")
+	newerBaseSHA := runRemoteGit("rev-parse", "HEAD")
+	if newerBaseSHA == initialBaseSHA {
+		t.Fatal("expected newerBaseSHA to differ from initialBaseSHA")
+	}
+	if _, err := worktree.Output(ctx, "git", []string{"-C", localRepoDir, "cat-file", "-e", newerBaseSHA + "^{commit}"}); err == nil {
+		t.Fatalf("expected localRepoDir to lack %s before settlement", newerBaseSHA)
+	}
+
+	cloudSHA := writeCloudPresetFileWithRepo(t, a.d.presetsDir, "docs-cloud", localRepoDir, "ailang-agent-executor-codex-go", 4)
+	seedStandingAllowance(t, a, "docs-cloud", cloudSHA, 10, now.Unix()+86400)
+
+	fake := newFakeCloudDispatcher()
+	a.d.SetCloudRunner(fake)
+
+	var deliveredSHA string
+	a.d.cloudDeliverFunc = func(_ context.Context, _ schedule.ScheduleRecord, _, _, _, _, headSHA string, _ cloudrunner.UnbundleInfo, _ time.Time) (schedulerDeliveryResult, error) {
+		deliveredSHA = headSHA
+		return schedulerDeliveryResult{
+			CommitSHA: headSHA,
+			Status:    "auto_merge_armed",
+			PRNumber:  3128,
+			PRURL:     "https://github.com/sunholo-data/ailang/pull/3128",
+			Note:      "auto-merge armed on PR #3128",
+		}, nil
+	}
+
+	spec := approval.ScheduleSpec{
+		Schema:          approval.ScheduleSchema,
+		ID:              "docs-mission",
+		Name:            "Docs Mission",
+		Preset:          "docs-cloud",
+		PresetSHA256:    cloudSHA,
+		Task:            "Update docs/guide.md",
+		TriggerKind:     approval.TriggerInterval,
+		EverySeconds:    3600,
+		AllowAutonomous: true,
+		DeliveryMode:    approval.DeliveryModeAutoMergeOnGreen,
+		DeliveryGuardrails: approval.DeliveryGuardrails{
+			AllowedPaths:    []string{"docs/**"},
+			MaxFiles:        5,
+			MaxChangedLines: 100,
+		},
+	}
+	if _, err := a.d.schedules.Upsert(spec, now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Tick 1: dispatch cloud execution.
+	a.d.runSchedulerTick(context.Background(), now)
+	rec, _ := a.d.schedules.Get("docs-mission")
+	epID := rec.ActiveEpisode
+	execName := rec.ActiveCloudExecution
+	resURI := rec.ActiveCloudResultURI
+	targetBranch := "world/" + epID
+
+	// Build bundle rooted at newerBaseSHA (absent in localRepoDir until fetched).
+	info, bundleBytes := makeTestCloudBundle(t, remoteCloneDir, newerBaseSHA, targetBranch, map[string]string{
+		"docs/guide.md": "# Guide\ninitial\nupdated off newer base\n",
+	})
+	bundleURI := "gs://sunholo-world-episodes/world-episodes/" + epID + "/diff.bundle"
+	res := &cloudrunner.EpisodeResult{
+		Schema:        cloudrunner.ResultSchema,
+		EpisodeID:     epID,
+		ExecutionName: execName,
+		StartedAt:     "2026-12-29T10:00:00Z",
+		FinishedAt:    "2026-12-29T10:05:00Z",
+		ExitCode:      0,
+		Outcome:       "ok",
+		BaseSHA:       info.BaseSHA,
+		HeadSHA:       info.HeadSHA,
+		BundleURI:     bundleURI,
+		BundleSHA256:  info.BundleSHA256,
+		ChangedFiles:  info.ChangedFiles,
+		DiffLines:     info.DiffLines,
+		SummaryMD:     "Updated guide off newer base",
+	}
+	if _, err := cloudrunner.SignResult(res, hmacKey); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	fake.pollStates[execName] = cloudrunner.ExecutionStatus{Name: execName, State: cloudrunner.StateSucceeded}
+	fake.results[resURI] = res
+	fake.objects[bundleURI] = bundleBytes
+	fake.mu.Unlock()
+
+	// Tick 2: settlement must fetch newerBaseSHA from origin, unbundle cleanly, and deliver.
+	a.d.runSchedulerTick(context.Background(), now.Add(5*time.Minute))
+
+	if deliveredSHA != info.HeadSHA {
+		recAfter, _ := a.d.schedules.Get("docs-mission")
+		t.Fatalf("expected delivery of %s, got %q (rec=%+v)", info.HeadSHA, deliveredSHA, recAfter)
+	}
+	localHead, err := worktree.Output(ctx, "git", []string{"-C", localRepoDir, "rev-parse", "HEAD"})
+	if err != nil {
+		t.Fatalf("rev-parse local HEAD: %v", err)
+	}
+	if strings.TrimSpace(localHead) != initialBaseSHA {
+		t.Fatalf("local HEAD mutated during base fetch/unbundle: got %s, want %s", strings.TrimSpace(localHead), initialBaseSHA)
+	}
+}
