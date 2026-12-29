@@ -342,7 +342,8 @@
           : rawLaneLabel;
         const stamp = Date.parse(node.at);
         const important = Boolean(head.live || head.attention || node.kind === 'open');
-        const compact = head.height <= (important ? 34 : 46);
+        const detail = WorldHeadCamera.faceDetail(head);
+        const compact = detail !== 'card';
         const rel = node.rel || (Number.isFinite(stamp) ? exactTime.format(stamp) : '');
         const shownTime = head.height <= 56 ? shortAge(rel) : rel;
         const agentState = node.agentState || node.open?.agentState || '';
@@ -375,8 +376,8 @@
           ? `<time datetime="${escape(node.startedAt || node.at)}" title="${escape(exactTime.format(timingStamp) + ' UTC')}">${escape(shownTime)}</time>`
           : `<span>${escape(shownTime)}</span>`;
         const compactTitle = important ? `${status ? status + ' · ' : ''}${title}` : label;
-        const bar = compact
-          ? `<span class="hc-face-bar">${options.glyph(node, 10)}<span class="hc-lane-name">${escape(compactTitle)}</span><span class="hc-age">${timing}</span></span>`
+        const bar = detail === 'marker' ? '<span class="hc-marker" aria-hidden="true"></span>'
+          : compact ? `<span class="hc-face-bar">${options.glyph(node, 10)}<span class="hc-lane-name">${escape(compactTitle)}</span></span>`
           : `<span class="hc-face-bar">${options.glyph(node, 12)}<span class="hc-lane-name">${escape(label)}</span>${badge}<span class="hc-age">${timing}</span></span>`;
         const markup = compact ? bar : `${bar}<strong>${escape(title)}</strong>${head.height > 60 && identity ? `<span class="hc-identity">${escape(identity)}</span>` : ''}`;
         let entry = cards.get(head.id);
@@ -417,7 +418,6 @@
         el.classList.toggle('is-world-attested', worldMerge || (isEpisode && !node.draft));
         el.classList.toggle('is-draft', Boolean(node.draft));
         el.classList.toggle('is-compact', compact);
-        el.classList.toggle('is-distant', compact && head.height < 35);
         el.classList.toggle('is-middle', !compact && head.height <= 76);
         el.classList.toggle('is-short', !compact && head.height < 58);
         el.href = statePath(node);
