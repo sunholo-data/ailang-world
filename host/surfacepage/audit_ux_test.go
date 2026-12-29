@@ -191,6 +191,10 @@ const composer = require('./composer.js');
     { id: 'sunholo-platform', state: 'refused', cause: 'dirty worktree <unsafe>', warn: true },
   ], 'sunholo-platform refused, daneel refused');
   assert.match(html, /data-refusal-diagnostics/);
+  // Heads shares the deduplicated count with the expanded Now diagnostics.
+  assert.match(html, /data-head-refusals="2 refused"/);
+  assert.match(app.refusedReposHTML([{ id: 'one', state: 'refused' }]), /data-head-refusals="1 refused"/);
+  assert.equal(app.refusedReposHTML([], 'Healthy'), '');
   assert.match(html, /dirty worktree &lt;unsafe&gt;/);
   assert.match(html, /data-fix-refused-repo="sunholo-platform"/);
   assert.match(html, /data-fix-refused-repo="daneel"/);

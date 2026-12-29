@@ -3667,7 +3667,7 @@
     const list = refusedReposOf(repos, healthText);
     if (!list.length) return '';
     const items = list.map(r => `<div class="refusal-item" data-refused-repo="${esc(r.id)}"><div class="refusal-head"><b>${esc(r.id)}</b><span class="refusal-cause">${esc(r.cause)}</span></div><button type="button" class="refusal-fix-btn" data-fix-refused-repo="${esc(r.id)}" data-fix-refused-cause="${esc(r.cause)}">Fix with World Assistant</button></div>`).join('');
-    return `<details class="refusal-diag" data-refusal-diagnostics><summary class="refusal-summary">${list.length} refused repo${list.length === 1 ? '' : 's'} — inspect &amp; fix</summary><div class="refusal-list">${items}</div></details>`;
+    return `<details class="refusal-diag" data-refusal-diagnostics data-head-refusals="${list.length} refused"><summary class="refusal-summary">${list.length} refused repo${list.length === 1 ? '' : 's'} — inspect &amp; fix</summary><div class="refusal-list">${items}</div></details>`;
   }
   // Row 207 (w-world-agent-states): typed per-episode agent attention states derived
   // purely from World's own records (never terminal scraping).
@@ -8521,7 +8521,10 @@
       }
     }
     const card = slot.firstElementChild;
-    $('head-status-health').textContent = card.querySelector('[data-health]')?.textContent || '';
+    const health = $('head-status-health');
+    const refusals = card.querySelector('[data-head-refusals]')?.dataset.headRefusals;
+    health.textContent = refusals || card.querySelector('[data-health]')?.textContent || '';
+    health.classList.toggle('has-refusals', Boolean(refusals));
     const needs = card.querySelector('[data-needs] .nh')?.textContent;
     const running = card.querySelector('[data-running] .nh')?.textContent;
     const active = [needs, lastRunLabel(D.nowEdge?.open?.lastRun), running].filter(label => label && !/ · 0$/.test(label));
