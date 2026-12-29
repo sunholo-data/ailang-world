@@ -236,7 +236,7 @@
     const raw = String(provider?.reason || '').trim();
     if (!raw) return '';
     if (/expired/i.test(raw) && /(token|oauth|keychain)/i.test(raw)) {
-      return 'OAuth token expired — re-auth required';
+      return 'OAuth token expired — run "claude" to re-auth';
     }
     if (/missing/i.test(raw) && /api[_ ]?key/i.test(raw)) {
       return 'API key not configured';
@@ -249,6 +249,108 @@
     }
     if (raw.length > 90) return raw.slice(0, 87).trimEnd() + '…';
     return raw;
+  }
+
+  function buildScheduleNotices(item, info, primaryAl) {
+    const spec = item?.spec || {};
+    const preset = String(spec.preset || '').trim();
+    const alNeedsRenewal = Boolean(
+      primaryAl && (primaryAl.tier === 'missing' || primaryAl.tier === 'stale' || primaryAl.tier === 'expired')
+    );
+    const alActionLabel = primaryAl?.tier === 'missing' ? 'Grant allowance →' : 'Renew allowance →';
+    const notices = [];
+
+    if (info.breakerPaused && item?.breaker?.pause_reason) {
+      const actions = [];
+      if (preset && alNeedsRenewal) {
+        actions.push({ kind: 'allowance', label: alActionLabel, preset });
+      }
+      actions.push({ kind: 'resume', label: 'Resume' });
+      notices.push({
+        tone: 'err',
+        text: `Circuit breaker: ${item.breaker.pause_reason}`,
+        actions,
+      });
+    } else if (item?.paused && item?.pause_reason) {
+      const actions = [];
+      if (preset && alNeedsRenewal) {
+        actions.push({ kind: 'allowance', label: alActionLabel, preset });
+      }
+      actions.push({ kind: 'resume', label: 'Resume' });
+      notices.push({
+        tone: 'warn',
+        text: `Paused: ${item.pause_reason}`,
+        actions,
+      });
+    }
+
+    if (info.blocked && info.blockedKind) {
+      const kind = info.blockedKind;
+      const detail = info.blockedDetail || '';
+      if (kind === 'allowance') {
+        const actions = preset ? [{ kind: 'allowance', label: alActionLabel, preset }] : [];
+        const text = detail === 'AllowanceRequired' && preset
+          ? `Standing allowance required for ${preset}`
+          : `Blocked (allowance): ${detail || 'standing allowance required'}`;
+        notices.push({ tone: 'err', text, actions });
+      } else if (kind === 'overlap') {
+        const ep = detail.trim();
+        const actions = ep ? [{ kind: 'episode', label: 'Open blocking episode →', episode: ep }] : [];
+        notices.push({
+          tone: 'err',
+          text: ep ? `Waiting on earlier episode ${ep}` : 'Blocked by an overlapping episode',
+          actions,
+        });
+      } else if (kind === 'provider_quota') {
+        notices.push({
+          tone: 'warn',
+          text: `Provider quota cap reached${detail ? ': ' + detail : ''}`,
+          actions: [
+            { kind: 'refresh_providers', label: 'Refresh quotas' },
+            { kind: 'edit', label: 'Edit fallbacks' },
+          ],
+        });
+      } else if (kind === 'exec_profile') {
+        const actions = preset ? [{ kind: 'allowance', label: 'Check preset in Repos →', preset }] : [];
+        notices.push({
+          tone: 'err',
+          text: `Blocked (exec profile): ${detail || 'profile mismatch'}`,
+          actions,
+        });
+      } else if (kind === 'claude_token') {
+        notices.push({
+          tone: 'warn',
+          text: 'Anthropic OAuth expired — run "claude" on Studio to re-authenticate',
+          actions: [{ kind: 'edit', label: 'Edit fallbacks' }],
+        });
+      } else {
+        notices.push({
+          tone: 'err',
+          text: `Blocked (${kind}): ${detail}`,
+          actions: [],
+        });
+      }
+    }
+
+    if (item?.awaiting_review_episode) {
+      notices.push({
+        tone: 'warn',
+        text: `Awaiting review: ${item.awaiting_review_episode}`,
+        actions: [{ kind: 'episode', label: 'Review →', episode: item.awaiting_review_episode }],
+      });
+    }
+
+    if (item?.early_end_wait && item.early_end_wait.reason) {
+      const r = String(item.early_end_wait.reason);
+      const text = r === 'count_absent'
+        ? 'Waiting for previous episode session to close (no live agent process tracked)'
+        : `Finishing wait: ${r}`;
+      const ep = String(item.active_episode || '').trim();
+      const actions = ep ? [{ kind: 'episode', label: 'Inspect episode →', episode: ep }] : [];
+      notices.push({ tone: 'warn', text, actions });
+    }
+
+    return notices;
   }
 
   function isOptionalUnconfiguredProvider(provider) {
@@ -1479,30 +1581,54 @@
       mainRow.append(actionsCol);
       card.append(mainRow);
 
-      // 4. Concise inline alert strip (only when attention is needed)
-      const notices = [];
-      if (info.breakerPaused && item.breaker?.pause_reason) {
-        notices.push({ tone: 'err', text: `Circuit breaker: ${item.breaker.pause_reason}` });
-      } else if (item.paused && item.pause_reason) {
-        notices.push({ tone: 'warn', text: `Paused: ${item.pause_reason}` });
-      }
-      if (info.blocked && info.blockedDetail) {
-        notices.push({ tone: 'err', text: `Blocked (${info.blockedKind}): ${info.blockedDetail}` });
-      }
-      if (item.awaiting_review_episode) {
-        notices.push({ tone: 'warn', text: `Awaiting review: ${item.awaiting_review_episode}`, ep: item.awaiting_review_episode });
-      }
-      if (item.early_end_wait && item.early_end_wait.reason) {
-        notices.push({ tone: 'warn', text: `Finishing wait: ${item.early_end_wait.reason}` });
-      }
+      // 4. Concise inline alert strip with direct 1-click unblock actions
+      const notices = buildScheduleNotices(item, info, primaryAl);
       for (const n of notices) {
         const noteEl = el('div', `sched-notice is-${n.tone}`);
-        noteEl.append(el('span', '', n.text));
-        if (n.ep) {
-          const revLink = el('a', 'sched-inline-link', 'Review →');
-          revLink.href = `/surface#review/${encodeURIComponent(n.ep)}`;
-          revLink.setAttribute('data-review-episode', n.ep);
-          noteEl.append(revLink);
+        noteEl.append(el('span', 'sched-notice-text', n.text));
+        if (Array.isArray(n.actions) && n.actions.length > 0) {
+          const actWrap = el('div', 'sched-notice-actions');
+          for (const act of n.actions) {
+            if (act.kind === 'allowance' && act.preset) {
+              const link = el('a', 'sched-notice-link', act.label);
+              link.href = `/surface/repos?preset=${encodeURIComponent(act.preset)}`;
+              link.setAttribute('data-unblock-allowance', act.preset);
+              actWrap.append(link);
+            } else if (act.kind === 'episode' && act.episode) {
+              const link = el('a', 'sched-notice-link', act.label);
+              link.href = `/surface#review/${encodeURIComponent(act.episode)}`;
+              link.setAttribute('data-review-episode', act.episode);
+              if (typeof state.onNavigateEpisode === 'function') {
+                link.addEventListener('click', ev => {
+                  ev.preventDefault();
+                  state.onNavigateEpisode(act.episode);
+                });
+              }
+              actWrap.append(link);
+            } else if (act.kind === 'resume') {
+              const btn = el('button', 'sched-notice-btn', act.label);
+              btn.type = 'button';
+              btn.disabled = isBusy;
+              btn.setAttribute('data-unblock-resume', spec.id || '');
+              btn.addEventListener('click', () => {
+                void runCardAction(spec.id, { v: 1, action: 'resume', id: spec.id }, 'Resuming');
+              });
+              actWrap.append(btn);
+            } else if (act.kind === 'refresh_providers') {
+              const btn = el('button', 'sched-notice-btn', state.providerRefreshing ? 'Refreshing…' : act.label);
+              btn.type = 'button';
+              btn.disabled = state.providerRefreshing;
+              btn.addEventListener('click', () => { void refreshProviderQuotas(); });
+              actWrap.append(btn);
+            } else if (act.kind === 'edit') {
+              const btn = el('button', 'sched-notice-btn', act.label);
+              btn.type = 'button';
+              btn.disabled = isBusy;
+              btn.addEventListener('click', () => openDrawer(item));
+              actWrap.append(btn);
+            }
+          }
+          noteEl.append(actWrap);
         }
         card.append(noteEl);
       }
@@ -2113,6 +2239,7 @@
     quotaPercent,
     providerQuotaStatusMeta,
     summarizeProviderReason,
+    buildScheduleNotices,
     isOptionalUnconfiguredProvider,
     formatProviderResetCountdown,
     formatProviderWindowLabel,

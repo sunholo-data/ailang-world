@@ -684,11 +684,48 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
   border-radius: var(--r-sm);
   font-size: 12px;
   line-height: 1.4;
+}
+.sched-notice-text {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.sched-notice-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: none;
+}
+.sched-notice-link,
+.sched-notice-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sched-notice-link:hover,
+.sched-notice-btn:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+.sched-notice-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 .sched-notice.is-warn {
   background: var(--sealWarnBg);

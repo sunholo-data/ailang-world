@@ -120,7 +120,7 @@ assert.equal(sv.formatProviderResetCountdown('1970-01-01T00:00:00Z', Math.floor(
 assert.equal(sv.formatProviderResetCountdown('2026-12-28T21:15:00Z', Math.floor(monEvening / 1000)), 'resets in 1h');
 assert.equal(
   sv.summarizeProviderReason({ reason: 'Anthropic usage endpoint returned HTTP 401 — the keychain access token EXPIRED 2026-12-23' }),
-  'OAuth token expired — re-auth required'
+  'OAuth token expired — run "claude" to re-auth'
 );
 assert.equal(
   sv.summarizeProviderReason({ reason: 'OPENROUTER_API_KEY missing; cannot read OpenRouter quota' }),
@@ -129,6 +129,42 @@ assert.equal(
 assert.equal(sv.isOptionalUnconfiguredProvider({ state: 'unknown', enforced: false }), true);
 assert.equal(sv.isOptionalUnconfiguredProvider({ state: 'unknown', enforced: true }), false);
 assert.equal(sv.isOptionalUnconfiguredProvider({ state: 'ok', enforced: false }), false);
+
+// 4c. Inline unblock notice actions
+{
+  const alItem = {
+    spec: { id: 'daneel-roadmap', preset: 'daneel-roadmap-codex' },
+    blocked: { kind: 'allowance', detail: 'AllowanceRequired' },
+  };
+  const alNotices = sv.buildScheduleNotices(alItem, sv.scheduleStatusInfo(alItem), { tier: 'missing', label: 'missing' });
+  assert.equal(alNotices.length, 1);
+  assert.equal(alNotices[0].actions[0].kind, 'allowance');
+  assert.equal(alNotices[0].actions[0].label, 'Grant allowance →');
+  assert.equal(alNotices[0].actions[0].preset, 'daneel-roadmap-codex');
+
+  const ovItem = {
+    spec: { id: 'aipla-ux', preset: 'cphu-aipla-app-codex' },
+    active_episode: 'sched-ep-99',
+    blocked: { kind: 'overlap', detail: 'sched-ep-99' },
+    early_end_wait: { reason: 'count_absent' },
+  };
+  const ovNotices = sv.buildScheduleNotices(ovItem, sv.scheduleStatusInfo(ovItem), { tier: 'ok', label: 'ok' });
+  assert.equal(ovNotices.length, 2);
+  assert.equal(ovNotices[0].actions[0].kind, 'episode');
+  assert.equal(ovNotices[0].actions[0].episode, 'sched-ep-99');
+  assert.ok(ovNotices[1].text.includes('no live agent process tracked'));
+  assert.equal(ovNotices[1].actions[0].label, 'Inspect episode →');
+
+  const pqItem = {
+    spec: { id: 'twilight', preset: 'twilightgame' },
+    paused: true,
+    pause_reason: 'auto-paused',
+  };
+  const pqNotices = sv.buildScheduleNotices(pqItem, sv.scheduleStatusInfo(pqItem), { tier: 'stale', label: 'stale' });
+  assert.equal(pqNotices[0].actions[0].kind, 'allowance');
+  assert.equal(pqNotices[0].actions[0].label, 'Renew allowance →');
+  assert.equal(pqNotices[0].actions[1].kind, 'resume');
+}
 
 // 5. buildUpsertSpec preserves advanced fields on edit and handles trigger switching
 const existingSpec = {
@@ -562,6 +598,11 @@ const settle = () => new Promise(r => setImmediate(r));
   assert.ok(cards[0].textContent.includes('World UI Polish'));
   assert.ok(cards[0].textContent.includes('PR #1205'));
   assert.equal(cards[0].querySelector('[data-schedule-details]'), null, 'details collapsed by default');
+
+  // Paused card with stale allowance renders inline Renew allowance link + Resume button in the notice bar
+  const renewNoticeLink = cards[1].querySelector('[data-unblock-allowance="world-audit"]');
+  assert.ok(renewNoticeLink && renewNoticeLink.href.includes('/surface/repos?preset=world-audit'), 'inline Renew allowance link rendered');
+  assert.ok(cards[1].querySelector('[data-unblock-resume="nightly-audit"]'), 'inline Resume button rendered');
 
   // Expanding details shows 30d Harm / promote_ready and preset fallback chain
   const detBtn0 = cards[0].querySelector('[data-toggle-details="world-ui-polish"]');
