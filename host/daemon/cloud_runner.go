@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,6 +22,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/assistantail"
 	"github.com/sunholo-data/ailang-world/host/cloudrunner"
 	"github.com/sunholo-data/ailang-world/host/schedule"
+	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
 const cloudHMACKeyEnvName = "WORLD_CLOUD_HMAC_KEY"
@@ -319,6 +324,18 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 		}
 	}
 
+	var (
+		settleNoChanges bool
+		readyToDeliver  bool
+		refusalStatus   string
+		refusalNote     string
+		noChangesHead   string
+		localRepoDir    string
+		baseBranch      string
+		targetBranch    string
+		unbundled       cloudrunner.UnbundleInfo
+	)
+
 	resultURI := strings.TrimSpace(rec.ActiveCloudResultURI)
 	if resultURI == "" {
 		if objPath, err := cloudrunner.ResultObjectPath(ep); err == nil {
@@ -335,30 +352,119 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 			} else if res.EpisodeID != ep {
 				succeeded = false
 				reason = fmt.Sprintf("cloud result episode_id %q does not match %q", res.EpisodeID, ep)
-			} else {
-				bundleMatch := true
-				if strings.TrimSpace(res.BundleURI) != "" {
-					bundleMatch = cloudrunner.IsValidHex64(res.BundleSHA256)
+			} else if res.ExitCode != 0 || (res.Outcome != "" && res.Outcome != schedule.OutcomeOK && res.Outcome != cloudrunner.StateSucceeded) {
+				succeeded = false
+				if fl := strings.TrimSpace(res.FailureLine); fl != "" {
+					reason = fl
+				} else {
+					reason = fmt.Sprintf("cloud episode exit %d (%s)", res.ExitCode, res.Outcome)
 				}
-				verdict := assistantail.CloudResultBoundsVerdict(
-					len(res.ChangedFiles),
-					res.DiffLines,
-					rec.Spec.DeliveryGuardrails.MaxFiles,
-					rec.Spec.DeliveryGuardrails.MaxChangedLines,
-					bundleMatch,
-				)
-				if verdict != "ok" {
-					succeeded = false
-					reason = "cloud result bounds rejected: " + verdict
-				} else if res.ExitCode != 0 || (res.Outcome != "" && res.Outcome != schedule.OutcomeOK && res.Outcome != cloudrunner.StateSucceeded) {
-					succeeded = false
-					if fl := strings.TrimSpace(res.FailureLine); fl != "" {
-						reason = fl
+			} else if succeeded {
+				bundleURI := strings.TrimSpace(res.BundleURI)
+				if bundleURI == "" {
+					verdict := assistantail.CloudResultBoundsVerdict(
+						len(res.ChangedFiles),
+						res.DiffLines,
+						rec.Spec.DeliveryGuardrails.MaxFiles,
+						rec.Spec.DeliveryGuardrails.MaxChangedLines,
+						true,
+					)
+					if verdict != "ok" {
+						succeeded = false
+						reason = "cloud_result_bounds:" + verdict
+						refusalStatus = "delivery_refused"
+						refusalNote = reason
 					} else {
-						reason = fmt.Sprintf("cloud episode exit %d (%s)", res.ExitCode, res.Outcome)
+						settleNoChanges = true
+						noChangesHead = strings.TrimSpace(res.HeadSHA)
+						if summary := strings.TrimSpace(res.SummaryMD); summary != "" {
+							reason = clipCloudSummary(summary)
+						}
 					}
-				} else if summary := strings.TrimSpace(res.SummaryMD); summary != "" {
-					reason = clipCloudSummary(summary)
+				} else {
+					// 1. Download diff.bundle from GCS (bounded to 32 MiB, same-bucket confined).
+					bundleBytes, bErr := d.getCloudRunner().FetchObject(ctx, *runnerSpec, bundleURI, cloudrunner.MaxBundleBytes)
+					if bErr != nil {
+						succeeded = false
+						reason = fmt.Sprintf("cloud bundle fetch failed: %v", bErr)
+						refusalStatus = "delivery_refused"
+						refusalNote = reason
+					} else {
+						// 2. Verify actual SHA-256 digest in constant time.
+						actualSum := sha256.Sum256(bundleBytes)
+						actualHex := hex.EncodeToString(actualSum[:])
+						actualMatch := cloudrunner.IsValidHex64(res.BundleSHA256) &&
+							subtle.ConstantTimeCompare([]byte(actualHex), []byte(res.BundleSHA256)) == 1
+
+						// 3. Enforce Z3-verified bounds & bundle match law BEFORE unbundling.
+						verdict := assistantail.CloudResultBoundsVerdict(
+							len(res.ChangedFiles),
+							res.DiffLines,
+							rec.Spec.DeliveryGuardrails.MaxFiles,
+							rec.Spec.DeliveryGuardrails.MaxChangedLines,
+							actualMatch,
+						)
+						if verdict != "ok" {
+							succeeded = false
+							reason = "cloud_result_bounds:" + verdict
+							refusalStatus = "delivery_refused"
+							refusalNote = reason
+						} else {
+							// 4. Verify & unbundle into local repo on refs/heads/<targetBranch>.
+							localRepoDir, baseBranch = d.presetRepoAndBase(presetName)
+							targetBranch = "world/" + ep
+							if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue {
+								if mb := missionBranchForSpec(rec.Spec); mb != "" {
+									targetBranch = mb
+								}
+							}
+							info, statErr := os.Stat(localRepoDir)
+							if localRepoDir == "" || statErr != nil || !info.IsDir() {
+								succeeded = false
+								reason = fmt.Sprintf("cloud bundle settlement requires local preset repo directory (got %q)", localRepoDir)
+								refusalStatus = "delivery_refused"
+								refusalNote = reason
+							} else {
+								var unbundleErr error
+								unbundled, unbundleErr = cloudrunner.VerifyAndUnbundle(ctx, localRepoDir, bundleBytes, res.BundleSHA256, res.BaseSHA, targetBranch)
+								if unbundleErr != nil {
+									succeeded = false
+									reason = fmt.Sprintf("cloud bundle verify/unbundle failed: %v", unbundleErr)
+									refusalStatus = "delivery_refused"
+									refusalNote = reason
+								} else {
+									// 5. Enforce Z3 bounds & delivery_guardrails against authoritative unbundled diff.
+									authVerdict := assistantail.CloudResultBoundsVerdict(
+										len(unbundled.ChangedFiles),
+										unbundled.DiffLines,
+										rec.Spec.DeliveryGuardrails.MaxFiles,
+										rec.Spec.DeliveryGuardrails.MaxChangedLines,
+										true,
+									)
+									if authVerdict != "ok" {
+										succeeded = false
+										reason = "cloud_result_bounds:" + authVerdict
+										refusalStatus = "delivery_refused"
+										refusalNote = reason
+									} else {
+										staticGuardrails := rec.Spec.DeliveryGuardrails
+										staticGuardrails.RequireGreenCI = false
+										if allowed, guardReason := approval.EvaluateDeliveryGuardrails(staticGuardrails, unbundled.ChangedFiles, unbundled.DiffLines, true); !allowed {
+											succeeded = false
+											reason = "delivery_guardrail_refused: " + guardReason
+											refusalStatus = "delivery_refused"
+											refusalNote = guardReason
+										} else {
+											readyToDeliver = true
+											if summary := strings.TrimSpace(res.SummaryMD); summary != "" {
+												reason = clipCloudSummary(summary)
+											}
+										}
+									}
+								}
+							}
+						}
+					}
 				}
 			}
 		case errors.Is(fetchErr, cloudrunner.ErrResultNotFound):
@@ -380,7 +486,161 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 		d.forgetScheduleRefusals(id)
 		return rec, false, false
 	}
+
+	switch {
+	case refusalStatus != "":
+		_ = d.schedules.RecordDelivery(id, unbundled.HeadSHA, refusalStatus, 0, "", refusalNote, nowUTC)
+		grade, harmReason := schedule.ComputeHarmGrade(updated.LastOutcome, "failed", refusalNote, updated.Breaker.Paused)
+		_ = d.schedules.RecordHarmGrade(id, ep, grade, harmReason)
+	case settleNoChanges:
+		_ = d.schedules.RecordDelivery(id, noChangesHead, "no_changes", 0, "", "no changes produced", nowUTC)
+		_ = d.schedules.RecordHarmGrade(id, ep, schedule.HarmH0, "clean run (no changes)")
+	case readyToDeliver:
+		deliveryMode := effectiveDeliveryMode(updated.Spec)
+		if deliveryMode == approval.DeliveryModeAutoMergeOnGreen || deliveryMode == approval.DeliveryModeAutoDraftPR {
+			deliveryRes, deliveryErr := d.runCloudDelivery(ctx, updated, ep, localRepoDir, baseBranch, targetBranch, unbundled.HeadSHA, unbundled, nowUTC)
+			if deliveryErr != nil {
+				fmt.Fprintf(d.errLog, "ailang-worldd: scheduler cloud delivery %s (%s) failed: %v\n", id, ep, deliveryErr)
+				_ = d.schedules.RecordDelivery(id, deliveryRes.CommitSHA, "delivery_failed", deliveryRes.PRNumber, deliveryRes.PRURL, deliveryErr.Error(), nowUTC)
+				grade, harmReason := schedule.ComputeHarmGrade(updated.LastOutcome, "failed", deliveryErr.Error(), updated.Breaker.Paused)
+				_ = d.schedules.RecordHarmGrade(id, ep, grade, harmReason)
+			} else if deliveryRes.Status != "" {
+				_ = d.schedules.RecordDelivery(id, deliveryRes.CommitSHA, deliveryRes.Status, deliveryRes.PRNumber, deliveryRes.PRURL, deliveryRes.Note, nowUTC)
+				if err := d.recordUINotePR(ep, deliveryRes.PRNumber, deliveryRes.PRURL); err != nil {
+					fmt.Fprintf(d.errLog, "ailang-worldd: record UI note PR for %s failed: %v\n", ep, err)
+				}
+				grade, harmReason := schedule.ComputeHarmGrade(updated.LastOutcome, deliveryRes.Status, deliveryRes.Note, updated.Breaker.Paused)
+				_ = d.schedules.RecordHarmGrade(id, ep, grade, harmReason)
+			}
+			if updated.Spec.PauseUntilFinished && (deliveryRes.NeedsReview || deliveryErr != nil) {
+				_, _ = d.schedules.SetAwaitingReview(id, ep, nowUTC)
+			}
+		} else {
+			_ = d.schedules.RecordDelivery(id, unbundled.HeadSHA, "unbundled", 0, "", fmt.Sprintf("unbundled %s into %s", shortCommitSHA(unbundled.HeadSHA), targetBranch), nowUTC)
+			_ = d.schedules.RecordHarmGrade(id, ep, schedule.HarmH0, "clean run (unbundled)")
+		}
+	}
+
+	updated, exists = d.schedules.Get(id)
+	if !exists {
+		d.forgetScheduleRefusals(id)
+		return rec, false, false
+	}
 	return updated, false, true
+}
+
+func (d *Daemon) runCloudDelivery(
+	ctx context.Context,
+	rec schedule.ScheduleRecord,
+	episodeID, localRepoDir, baseBranch, targetBranch, headSHA string,
+	unbundled cloudrunner.UnbundleInfo,
+	now time.Time,
+) (schedulerDeliveryResult, error) {
+	if d.cloudDeliverFunc != nil {
+		return d.cloudDeliverFunc(ctx, rec, episodeID, localRepoDir, baseBranch, targetBranch, headSHA, unbundled, now)
+	}
+	return d.defaultCloudDeliver(ctx, rec, episodeID, localRepoDir, baseBranch, targetBranch, headSHA, unbundled, now)
+}
+
+func (d *Daemon) defaultCloudDeliver(
+	ctx context.Context,
+	rec schedule.ScheduleRecord,
+	episodeID, localRepoDir, baseBranch, targetBranch, headSHA string,
+	_ cloudrunner.UnbundleInfo,
+	_ time.Time,
+) (schedulerDeliveryResult, error) {
+	deliveryMode := effectiveDeliveryMode(rec.Spec)
+
+	// Push unbundled commit ref directly from the control plane (zero push creds in containers).
+	if _, err := worktree.Output(ctx, "git", []string{
+		"-C", localRepoDir,
+		"-c", "core.hooksPath=/dev/null",
+		"push", "-u", "origin", headSHA + ":refs/heads/" + targetBranch,
+	}); err != nil {
+		return schedulerDeliveryResult{CommitSHA: headSHA}, fmt.Errorf("git push %s: %w", targetBranch, err)
+	}
+
+	prNum, prURL, _ := lookupScheduledPR(ctx, localRepoDir, targetBranch, false)
+	if prNum == 0 {
+		var err error
+		prNum, prURL, err = createScheduledPR(ctx, localRepoDir, rec.Spec, episodeID, targetBranch, baseBranch, deliveryMode == approval.DeliveryModeAutoDraftPR)
+		if err != nil {
+			return schedulerDeliveryResult{CommitSHA: headSHA}, err
+		}
+	}
+
+	if deliveryMode == approval.DeliveryModeAutoDraftPR {
+		return schedulerDeliveryResult{
+			CommitSHA: headSHA,
+			Status:    "draft_pr",
+			PRNumber:  prNum,
+			PRURL:     prURL,
+			Note:      fmt.Sprintf("draft PR #%d updated on %s", prNum, targetBranch),
+		}, nil
+	}
+
+	// deliveryMode == approval.DeliveryModeAutoMergeOnGreen
+	if !rec.Spec.AllowAutonomous {
+		_, _ = runGH(ctx, localRepoDir, "pr", "ready", "--undo", strconv.Itoa(prNum))
+		return schedulerDeliveryResult{
+			CommitSHA:   headSHA,
+			Status:      "downgraded_to_draft",
+			PRNumber:    prNum,
+			PRURL:       prURL,
+			Note:        "auto_merge_on_green_ci requires allow_autonomous=true",
+			NeedsReview: true,
+		}, nil
+	}
+
+	switch classifyPRChecks(ctx, localRepoDir, prNum) {
+	case "failed":
+		_, _ = runGH(ctx, localRepoDir, "pr", "ready", "--undo", strconv.Itoa(prNum))
+		return schedulerDeliveryResult{
+			CommitSHA:   headSHA,
+			Status:      "downgraded_to_draft",
+			PRNumber:    prNum,
+			PRURL:       prURL,
+			Note:        "CI checks failed (require_green_ci)",
+			NeedsReview: true,
+		}, nil
+	case "green":
+		if _, err := runGH(ctx, localRepoDir, "pr", "merge", strconv.Itoa(prNum), "--squash", "--delete-branch"); err != nil {
+			_, _ = runGH(ctx, localRepoDir, "pr", "ready", "--undo", strconv.Itoa(prNum))
+			return schedulerDeliveryResult{
+				CommitSHA:   headSHA,
+				Status:      "downgraded_to_draft",
+				PRNumber:    prNum,
+				PRURL:       prURL,
+				Note:        fmt.Sprintf("gh pr merge failed: %v", err),
+				NeedsReview: true,
+			}, nil
+		}
+		return schedulerDeliveryResult{
+			CommitSHA: headSHA,
+			Status:    "merged",
+			PRNumber:  prNum,
+			PRURL:     prURL,
+			Note:      fmt.Sprintf("squash-merged PR #%d on green CI", prNum),
+		}, nil
+	default: // "pending"
+		if _, err := runGH(ctx, localRepoDir, "pr", "merge", strconv.Itoa(prNum), "--auto", "--squash", "--delete-branch"); err != nil {
+			return schedulerDeliveryResult{
+				CommitSHA:   headSHA,
+				Status:      "awaiting_ci",
+				PRNumber:    prNum,
+				PRURL:       prURL,
+				Note:        fmt.Sprintf("PR #%d open awaiting green CI (gh pr merge --auto unavailable: %v)", prNum, err),
+				NeedsReview: true,
+			}, nil
+		}
+		return schedulerDeliveryResult{
+			CommitSHA: headSHA,
+			Status:    "auto_merge_armed",
+			PRNumber:  prNum,
+			PRURL:     prURL,
+			Note:      fmt.Sprintf("auto-merge armed on PR #%d (will squash-merge on green CI)", prNum),
+		}, nil
+	}
 }
 
 func clipCloudSummary(s string) string {

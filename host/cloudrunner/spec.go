@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/sunholo-data/ailang-world/host/assistantail"
 )
@@ -36,6 +37,13 @@ const (
 	DefaultMaxConcurrent = 4
 	// MaxMaxConcurrent is the hard ceiling for per-preset Cloud Run concurrency.
 	MaxMaxConcurrent = 16
+	// MaxContainerArgs caps optional Cloud Run container argument overrides.
+	MaxContainerArgs = 16
+
+	// MaxBundleBytes caps git bundle downloads from GCS (32 MiB).
+	MaxBundleBytes = 32 << 20
+	// MaxReceiptBytes caps signed receipt JSONL downloads from GCS (8 MiB).
+	MaxReceiptBytes = 8 << 20
 
 	// RequestSchema identifies the GCS episode request wire contract.
 	RequestSchema = "world/cloud-episode-request/v1"
@@ -62,13 +70,14 @@ var (
 
 // RunnerSpec configures where episodes for a preset execute.
 type RunnerSpec struct {
-	Kind          string `json:"kind"`
-	Project       string `json:"project,omitempty"`
-	Region        string `json:"region,omitempty"`
-	Job           string `json:"job,omitempty"`
-	GCSBucket     string `json:"gcs_bucket,omitempty"`
-	TimeoutS      int    `json:"timeout_s,omitempty"`
-	MaxConcurrent int    `json:"max_concurrent,omitempty"`
+	Kind          string   `json:"kind"`
+	Project       string   `json:"project,omitempty"`
+	Region        string   `json:"region,omitempty"`
+	Job           string   `json:"job,omitempty"`
+	GCSBucket     string   `json:"gcs_bucket,omitempty"`
+	TimeoutS      int      `json:"timeout_s,omitempty"`
+	MaxConcurrent int      `json:"max_concurrent,omitempty"`
+	ContainerArgs []string `json:"container_args,omitempty"`
 }
 
 // IsCloudRun reports whether r selects the Cloud Run executor backend.
@@ -110,8 +119,8 @@ func (r *RunnerSpec) Validate() error {
 	}
 	switch r.Kind {
 	case "", RunnerKindLocal:
-		if r.Project != "" || r.Region != "" || r.Job != "" || r.GCSBucket != "" || r.TimeoutS != 0 || r.MaxConcurrent != 0 {
-			return errors.New("runner: local runner forbids cloud-only fields (project, region, job, gcs_bucket, timeout_s, max_concurrent)")
+		if r.Project != "" || r.Region != "" || r.Job != "" || r.GCSBucket != "" || r.TimeoutS != 0 || r.MaxConcurrent != 0 || len(r.ContainerArgs) > 0 {
+			return errors.New("runner: local runner forbids cloud-only fields (project, region, job, gcs_bucket, timeout_s, max_concurrent, container_args)")
 		}
 		return nil
 	case RunnerKindCloudRun:
@@ -132,6 +141,14 @@ func (r *RunnerSpec) Validate() error {
 		}
 		if r.MaxConcurrent < 0 || r.MaxConcurrent > MaxMaxConcurrent {
 			return fmt.Errorf("runner: max_concurrent %d out of range [0, %d]", r.MaxConcurrent, MaxMaxConcurrent)
+		}
+		if len(r.ContainerArgs) > MaxContainerArgs {
+			return fmt.Errorf("runner: container_args has %d entries, max %d", len(r.ContainerArgs), MaxContainerArgs)
+		}
+		for i, arg := range r.ContainerArgs {
+			if !utf8.ValidString(arg) || strings.ContainsAny(arg, "\x00\r\n") {
+				return fmt.Errorf("runner: container_args[%d] contains invalid UTF-8, NUL, or newline", i)
+			}
 		}
 		return nil
 	default:

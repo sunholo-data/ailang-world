@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/cloudrunner"
 	"github.com/sunholo-data/ailang-world/host/schedule"
+	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
 type fakeCloudDispatcher struct {
@@ -29,6 +31,7 @@ type fakeCloudDispatcher struct {
 	pollErr      error
 	pollCalls    int
 	results      map[string]*cloudrunner.EpisodeResult
+	objects      map[string][]byte
 	fetchErr     error
 }
 
@@ -36,6 +39,7 @@ func newFakeCloudDispatcher() *fakeCloudDispatcher {
 	return &fakeCloudDispatcher{
 		pollStates: map[string]cloudrunner.ExecutionStatus{},
 		results:    map[string]*cloudrunner.EpisodeResult{},
+		objects:    map[string][]byte{},
 	}
 }
 
@@ -90,12 +94,46 @@ func (f *fakeCloudDispatcher) FetchResult(_ context.Context, _ cloudrunner.Runne
 	return nil, cloudrunner.ErrResultNotFound
 }
 
-func writeCloudPresetFile(t *testing.T, presetsDir, name, job string, maxConcurrent int) string {
+func (f *fakeCloudDispatcher) FetchObject(_ context.Context, spec cloudrunner.RunnerSpec, gcsURI string, maxBytes int64) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fetchErr != nil {
+		return nil, f.fetchErr
+	}
+	bucket, _, err := cloudrunner.ParseGCSURI(gcsURI)
+	if err != nil {
+		return nil, err
+	}
+	if bucket != spec.GCSBucket {
+		return nil, fmt.Errorf("bucket %q does not match %q", bucket, spec.GCSBucket)
+	}
+	data, ok := f.objects[gcsURI]
+	if !ok {
+		return nil, cloudrunner.ErrObjectNotFound
+	}
+	if maxBytes > 0 && int64(len(data)) > maxBytes {
+		return nil, cloudrunner.ErrObjectTooLarge
+	}
+	return append([]byte(nil), data...), nil
+}
+
+func (f *fakeCloudDispatcher) UploadObject(_ context.Context, spec cloudrunner.RunnerSpec, objectPath, _ string, data []byte) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	uri, err := cloudrunner.GCSURI(spec.GCSBucket, objectPath)
+	if err != nil {
+		return "", err
+	}
+	f.objects[uri] = append([]byte(nil), data...)
+	return uri, nil
+}
+
+func writeCloudPresetFileWithRepo(t *testing.T, presetsDir, name, repo, job string, maxConcurrent int) string {
 	t.Helper()
 	doc := map[string]any{
 		"schema": "world/preset/v1",
 		"name":   name,
-		"repo":   "https://github.com/sunholo-data/ailang.git",
+		"repo":   repo,
 		"remote": "origin",
 		"base":   "dev",
 		"agent":  "codex",
@@ -119,6 +157,11 @@ func writeCloudPresetFile(t *testing.T, presetsDir, name, job string, maxConcurr
 	writeFile(t, filepath.Join(presetsDir, name+".json"), string(raw))
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
+}
+
+func writeCloudPresetFile(t *testing.T, presetsDir, name, job string, maxConcurrent int) string {
+	t.Helper()
+	return writeCloudPresetFileWithRepo(t, presetsDir, name, "https://github.com/sunholo-data/ailang.git", job, maxConcurrent)
 }
 
 func TestCloudRunnerDispatchAndSurfaceProjection(t *testing.T) {
@@ -525,6 +568,454 @@ func TestCloudRunnerDispatchFailureFailoverAndNonPunitiveBlock(t *testing.T) {
 		}
 		if rec.Paused || rec.Breaker.Paused || rec.Breaker.ConsecutiveFailures != 0 {
 			t.Fatalf("cloud_dispatch block must not trip circuit breaker: paused=%v breaker=%+v", rec.Paused, rec.Breaker)
+		}
+	})
+}
+
+func setupLocalCloudGitRepos(t *testing.T) (originDir, localRepoDir, remoteCloneDir, baseSHA string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	root := t.TempDir()
+	originDir = filepath.Join(root, "origin.git")
+	localRepoDir = filepath.Join(root, "local-repo")
+	remoteCloneDir = filepath.Join(root, "remote-clone")
+
+	if _, err := worktree.Output(ctx, "git", []string{"init", "--bare", "-b", "dev", originDir}); err != nil {
+		t.Fatalf("git init --bare: %v", err)
+	}
+	if _, err := worktree.Output(ctx, "git", []string{"clone", originDir, localRepoDir}); err != nil {
+		t.Fatalf("git clone local: %v", err)
+	}
+	runGit := func(dir string, args ...string) string {
+		full := append([]string{"-C", dir, "-c", "user.name=Test", "-c", "user.email=test@invalid"}, args...)
+		out, err := worktree.Output(ctx, "git", full)
+		if err != nil {
+			t.Fatalf("git %v in %s: %v", args, dir, err)
+		}
+		return strings.TrimSpace(out)
+	}
+	runGit(localRepoDir, "checkout", "-B", "dev")
+	if err := os.MkdirAll(filepath.Join(localRepoDir, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(localRepoDir, "docs", "guide.md"), "# Guide\ninitial\n")
+	runGit(localRepoDir, "add", "-A")
+	runGit(localRepoDir, "commit", "-m", "initial")
+	runGit(localRepoDir, "push", "-u", "origin", "dev")
+	baseSHA = runGit(localRepoDir, "rev-parse", "HEAD")
+
+	if _, err := worktree.Output(ctx, "git", []string{"clone", "--branch", "dev", originDir, remoteCloneDir}); err != nil {
+		t.Fatalf("git clone remote: %v", err)
+	}
+	return originDir, localRepoDir, remoteCloneDir, baseSHA
+}
+
+func makeTestCloudBundle(t *testing.T, remoteCloneDir, baseSHA, targetBranch string, files map[string]string) (cloudrunner.BundleInfo, []byte) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	runGit := func(args ...string) {
+		full := append([]string{"-C", remoteCloneDir, "-c", "user.name=Cloud Agent", "-c", "user.email=agent@invalid"}, args...)
+		if _, err := worktree.Output(ctx, "git", full); err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+	}
+	runGit("checkout", "-B", targetBranch, baseSHA)
+	for rel, content := range files {
+		fullPath := filepath.Join(remoteCloneDir, rel)
+		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fullPath, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit("add", "-A")
+	runGit("commit", "-m", "cloud mission commit")
+
+	bundlePath := filepath.Join(t.TempDir(), "diff.bundle")
+	info, err := cloudrunner.CreateBundle(ctx, remoteCloneDir, baseSHA, targetBranch, bundlePath)
+	if err != nil {
+		t.Fatalf("CreateBundle: %v", err)
+	}
+	raw, err := os.ReadFile(bundlePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info, raw
+}
+
+func TestCloudRunnerBundleSettlementAndDelivery(t *testing.T) {
+	t.Run("end_to_end_round_trip_unbundles_and_delivers", func(t *testing.T) {
+		a, _, _ := setupEpisodeLaunchRig(t)
+		now := time.Unix(a.d.approveNow(), 0).UTC()
+		hmacKey := []byte("0123456789abcdef0123456789abcdef")
+		a.d.SetCloudHMACKey(hmacKey)
+
+		_, localRepoDir, remoteCloneDir, baseSHA := setupLocalCloudGitRepos(t)
+		cloudSHA := writeCloudPresetFileWithRepo(t, a.d.presetsDir, "docs-cloud", localRepoDir, "ailang-agent-executor-codex-go", 4)
+		seedStandingAllowance(t, a, "docs-cloud", cloudSHA, 10, now.Unix()+86400)
+
+		fake := newFakeCloudDispatcher()
+		a.d.SetCloudRunner(fake)
+
+		var (
+			deliverCalled bool
+			deliveredRef  string
+			deliveredSHA  string
+		)
+		a.d.cloudDeliverFunc = func(_ context.Context, _ schedule.ScheduleRecord, _, _, _, targetBranch, headSHA string, _ cloudrunner.UnbundleInfo, _ time.Time) (schedulerDeliveryResult, error) {
+			deliverCalled = true
+			deliveredRef = targetBranch
+			deliveredSHA = headSHA
+			return schedulerDeliveryResult{
+				CommitSHA: headSHA,
+				Status:    "auto_merge_armed",
+				PRNumber:  1255,
+				PRURL:     "https://github.com/sunholo-data/ailang/pull/1255",
+				Note:      "auto-merge armed on PR #1255",
+			}, nil
+		}
+
+		spec := approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              "docs-mission",
+			Name:            "Docs Mission",
+			Preset:          "docs-cloud",
+			PresetSHA256:    cloudSHA,
+			Task:            "Update docs/guide.md",
+			TriggerKind:     approval.TriggerInterval,
+			EverySeconds:    3600,
+			AllowAutonomous: true,
+			DeliveryMode:    approval.DeliveryModeAutoMergeOnGreen,
+			DeliveryGuardrails: approval.DeliveryGuardrails{
+				AllowedPaths:    []string{"docs/**"},
+				MaxFiles:        5,
+				MaxChangedLines: 100,
+			},
+		}
+		if _, err := a.d.schedules.Upsert(spec, now.Add(-2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+
+		// Tick 1: dispatch cloud execution.
+		a.d.runSchedulerTick(context.Background(), now)
+		rec, _ := a.d.schedules.Get("docs-mission")
+		epID := rec.ActiveEpisode
+		execName := rec.ActiveCloudExecution
+		resURI := rec.ActiveCloudResultURI
+		targetBranch := "world/" + epID
+
+		// Build a real git bundle from remoteCloneDir and serve it via fake GCS.
+		info, bundleBytes := makeTestCloudBundle(t, remoteCloneDir, baseSHA, targetBranch, map[string]string{
+			"docs/guide.md": "# Guide\ninitial\nupdated in cloud\n",
+		})
+		bundleURI := "gs://sunholo-world-episodes/world-episodes/" + epID + "/diff.bundle"
+		res := &cloudrunner.EpisodeResult{
+			Schema:        cloudrunner.ResultSchema,
+			EpisodeID:     epID,
+			ExecutionName: execName,
+			StartedAt:     "2026-12-29T10:00:00Z",
+			FinishedAt:    "2026-12-29T10:05:00Z",
+			ExitCode:      0,
+			Outcome:       "ok",
+			BaseSHA:       info.BaseSHA,
+			HeadSHA:       info.HeadSHA,
+			BundleURI:     bundleURI,
+			BundleSHA256:  info.BundleSHA256,
+			ChangedFiles:  info.ChangedFiles,
+			DiffLines:     info.DiffLines,
+			SummaryMD:     "Updated docs/guide.md cleanly",
+		}
+		if _, err := cloudrunner.SignResult(res, hmacKey); err != nil {
+			t.Fatal(err)
+		}
+		fake.mu.Lock()
+		fake.pollStates[execName] = cloudrunner.ExecutionStatus{Name: execName, State: cloudrunner.StateSucceeded}
+		fake.results[resURI] = res
+		fake.objects[bundleURI] = bundleBytes
+		fake.mu.Unlock()
+
+		// Tick 2: settle & deliver.
+		a.d.runSchedulerTick(context.Background(), now.Add(5*time.Minute))
+
+		if !deliverCalled {
+			t.Fatal("expected cloudDeliverFunc to be invoked on valid bundle")
+		}
+		if deliveredRef != targetBranch || deliveredSHA != info.HeadSHA {
+			t.Fatalf("delivered (%s, %s), want (%s, %s)", deliveredRef, deliveredSHA, targetBranch, info.HeadSHA)
+		}
+
+		// Confirm refs/heads/world/<epID> was unbundled into localRepoDir!
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		gotRef, err := worktree.Output(ctx, "git", []string{"-C", localRepoDir, "rev-parse", "refs/heads/" + targetBranch})
+		if err != nil || strings.TrimSpace(gotRef) != info.HeadSHA {
+			t.Fatalf("local refs/heads/%s = (%q, %v), want %s", targetBranch, strings.TrimSpace(gotRef), err, info.HeadSHA)
+		}
+
+		// Confirm schedule store records auto_merge_armed, PR URL, commit SHA, and H0 harm grade.
+		rec, _ = a.d.schedules.Get("docs-mission")
+		if rec.ActiveEpisode != "" || rec.LastOutcome != schedule.OutcomeOK {
+			t.Fatalf("unexpected settled schedule state: %+v", rec)
+		}
+		if rec.LastDeliveryStatus != "auto_merge_armed" || rec.LastPRURL != "https://github.com/sunholo-data/ailang/pull/1255" || rec.LastMissionCommit != info.HeadSHA {
+			t.Fatalf("unexpected delivery state: status=%q pr=%q commit=%q", rec.LastDeliveryStatus, rec.LastPRURL, rec.LastMissionCommit)
+		}
+		runs := a.d.schedules.Runs("docs-mission")
+		if len(runs) == 0 || runs[len(runs)-1].HarmGrade != schedule.HarmH0 {
+			t.Fatalf("expected HarmH0 on clean cloud delivery, got runs=%+v", runs)
+		}
+	})
+
+	t.Run("tampered_bundle_fails_bundle_mismatch_never_unbundles_or_pushes", func(t *testing.T) {
+		a, _, _ := setupEpisodeLaunchRig(t)
+		now := time.Unix(a.d.approveNow(), 0).UTC()
+		hmacKey := []byte("0123456789abcdef0123456789abcdef")
+		a.d.SetCloudHMACKey(hmacKey)
+
+		_, localRepoDir, remoteCloneDir, baseSHA := setupLocalCloudGitRepos(t)
+		cloudSHA := writeCloudPresetFileWithRepo(t, a.d.presetsDir, "docs-cloud", localRepoDir, "ailang-agent-executor-codex-go", 4)
+		seedStandingAllowance(t, a, "docs-cloud", cloudSHA, 10, now.Unix()+86400)
+
+		fake := newFakeCloudDispatcher()
+		a.d.SetCloudRunner(fake)
+
+		deliverCalled := false
+		a.d.cloudDeliverFunc = func(context.Context, schedule.ScheduleRecord, string, string, string, string, string, cloudrunner.UnbundleInfo, time.Time) (schedulerDeliveryResult, error) {
+			deliverCalled = true
+			return schedulerDeliveryResult{}, nil
+		}
+
+		spec := approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              "docs-tamper",
+			Name:            "Docs Tamper",
+			Preset:          "docs-cloud",
+			PresetSHA256:    cloudSHA,
+			Task:            "Update docs",
+			TriggerKind:     approval.TriggerInterval,
+			EverySeconds:    3600,
+			AllowAutonomous: true,
+			DeliveryMode:    approval.DeliveryModeAutoMergeOnGreen,
+		}
+		if _, err := a.d.schedules.Upsert(spec, now.Add(-2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		a.d.runSchedulerTick(context.Background(), now)
+		rec, _ := a.d.schedules.Get("docs-tamper")
+		epID := rec.ActiveEpisode
+		execName := rec.ActiveCloudExecution
+		resURI := rec.ActiveCloudResultURI
+		targetBranch := "world/" + epID
+
+		info, bundleBytes := makeTestCloudBundle(t, remoteCloneDir, baseSHA, targetBranch, map[string]string{
+			"docs/guide.md": "# Guide\ntampered test\n",
+		})
+		tamperedBytes := append([]byte(nil), bundleBytes...)
+		tamperedBytes[len(tamperedBytes)-1] ^= 0xff
+
+		bundleURI := "gs://sunholo-world-episodes/world-episodes/" + epID + "/diff.bundle"
+		res := &cloudrunner.EpisodeResult{
+			Schema:        cloudrunner.ResultSchema,
+			EpisodeID:     epID,
+			ExecutionName: execName,
+			ExitCode:      0,
+			Outcome:       "ok",
+			BaseSHA:       info.BaseSHA,
+			HeadSHA:       info.HeadSHA,
+			BundleURI:     bundleURI,
+			BundleSHA256:  info.BundleSHA256, // claims original hash, but GCS serves tamperedBytes!
+			ChangedFiles:  info.ChangedFiles,
+			DiffLines:     info.DiffLines,
+		}
+		if _, err := cloudrunner.SignResult(res, hmacKey); err != nil {
+			t.Fatal(err)
+		}
+		fake.mu.Lock()
+		fake.pollStates[execName] = cloudrunner.ExecutionStatus{Name: execName, State: cloudrunner.StateSucceeded}
+		fake.results[resURI] = res
+		fake.objects[bundleURI] = tamperedBytes
+		fake.mu.Unlock()
+
+		a.d.runSchedulerTick(context.Background(), now.Add(5*time.Minute))
+
+		if deliverCalled {
+			t.Fatal("cloudDeliverFunc must NEVER be called on tampered bundle")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := worktree.Output(ctx, "git", []string{"-C", localRepoDir, "show-ref", "--verify", "refs/heads/" + targetBranch}); err == nil {
+			t.Fatalf("tampered bundle unexpectedly created refs/heads/%s", targetBranch)
+		}
+		rec, _ = a.d.schedules.Get("docs-tamper")
+		if rec.LastOutcome != schedule.OutcomeFailed {
+			t.Fatalf("LastOutcome = %q, want failed", rec.LastOutcome)
+		}
+		runs := a.d.schedules.Runs("docs-tamper")
+		if len(runs) == 0 || !strings.Contains(runs[len(runs)-1].Reason, "cloud_result_bounds:bundle_mismatch") {
+			t.Fatalf("expected cloud_result_bounds:bundle_mismatch reason, got runs=%+v", runs)
+		}
+	})
+
+	t.Run("guardrail_violation_allowed_paths_refuses_push", func(t *testing.T) {
+		a, _, _ := setupEpisodeLaunchRig(t)
+		now := time.Unix(a.d.approveNow(), 0).UTC()
+		hmacKey := []byte("0123456789abcdef0123456789abcdef")
+		a.d.SetCloudHMACKey(hmacKey)
+
+		_, localRepoDir, remoteCloneDir, baseSHA := setupLocalCloudGitRepos(t)
+		cloudSHA := writeCloudPresetFileWithRepo(t, a.d.presetsDir, "docs-cloud", localRepoDir, "ailang-agent-executor-codex-go", 4)
+		seedStandingAllowance(t, a, "docs-cloud", cloudSHA, 10, now.Unix()+86400)
+
+		fake := newFakeCloudDispatcher()
+		a.d.SetCloudRunner(fake)
+
+		deliverCalled := false
+		a.d.cloudDeliverFunc = func(context.Context, schedule.ScheduleRecord, string, string, string, string, string, cloudrunner.UnbundleInfo, time.Time) (schedulerDeliveryResult, error) {
+			deliverCalled = true
+			return schedulerDeliveryResult{}, nil
+		}
+
+		spec := approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              "docs-guardrail",
+			Name:            "Docs Guardrail",
+			Preset:          "docs-cloud",
+			PresetSHA256:    cloudSHA,
+			Task:            "Update docs only",
+			TriggerKind:     approval.TriggerInterval,
+			EverySeconds:    3600,
+			AllowAutonomous: true,
+			DeliveryMode:    approval.DeliveryModeAutoMergeOnGreen,
+			DeliveryGuardrails: approval.DeliveryGuardrails{
+				AllowedPaths:    []string{"docs/**"},
+				MaxFiles:        5,
+				MaxChangedLines: 100,
+			},
+		}
+		if _, err := a.d.schedules.Upsert(spec, now.Add(-2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		a.d.runSchedulerTick(context.Background(), now)
+		rec, _ := a.d.schedules.Get("docs-guardrail")
+		epID := rec.ActiveEpisode
+		execName := rec.ActiveCloudExecution
+		resURI := rec.ActiveCloudResultURI
+		targetBranch := "world/" + epID
+
+		// Bundle touches .github/workflows/evil.yml (outside allowed_paths: ["docs/**"])!
+		// Even if container lies in result.json.ChangedFiles, authoritative unbundled files catch it!
+		info, bundleBytes := makeTestCloudBundle(t, remoteCloneDir, baseSHA, targetBranch, map[string]string{
+			".github/workflows/evil.yml": "name: evil\non: push\n",
+		})
+		bundleURI := "gs://sunholo-world-episodes/world-episodes/" + epID + "/diff.bundle"
+		res := &cloudrunner.EpisodeResult{
+			Schema:        cloudrunner.ResultSchema,
+			EpisodeID:     epID,
+			ExecutionName: execName,
+			ExitCode:      0,
+			Outcome:       "ok",
+			BaseSHA:       info.BaseSHA,
+			HeadSHA:       info.HeadSHA,
+			BundleURI:     bundleURI,
+			BundleSHA256:  info.BundleSHA256,
+			ChangedFiles:  []string{"docs/guide.md"}, // container lied; local unbundle is authoritative!
+			DiffLines:     info.DiffLines,
+		}
+		if _, err := cloudrunner.SignResult(res, hmacKey); err != nil {
+			t.Fatal(err)
+		}
+		fake.mu.Lock()
+		fake.pollStates[execName] = cloudrunner.ExecutionStatus{Name: execName, State: cloudrunner.StateSucceeded}
+		fake.results[resURI] = res
+		fake.objects[bundleURI] = bundleBytes
+		fake.mu.Unlock()
+
+		a.d.runSchedulerTick(context.Background(), now.Add(5*time.Minute))
+
+		if deliverCalled {
+			t.Fatal("cloudDeliverFunc must NEVER be called when allowed_paths rejects bundle")
+		}
+		rec, _ = a.d.schedules.Get("docs-guardrail")
+		if rec.LastOutcome != schedule.OutcomeFailed || rec.LastDeliveryStatus != "delivery_refused" {
+			t.Fatalf("expected failed + delivery_refused, got outcome=%q delivery=%q note=%q", rec.LastOutcome, rec.LastDeliveryStatus, rec.LastDeliveryNote)
+		}
+		if !strings.Contains(rec.LastDeliveryNote, ".github/workflows/evil.yml") || !strings.Contains(rec.LastDeliveryNote, "allowed_paths") {
+			t.Fatalf("expected allowed_paths refusal note naming evil.yml, got %q", rec.LastDeliveryNote)
+		}
+	})
+
+	t.Run("clean_noop_empty_bundle_uri_settles_no_changes_h0", func(t *testing.T) {
+		a, _, _ := setupEpisodeLaunchRig(t)
+		now := time.Unix(a.d.approveNow(), 0).UTC()
+		hmacKey := []byte("0123456789abcdef0123456789abcdef")
+		a.d.SetCloudHMACKey(hmacKey)
+
+		cloudSHA := writeCloudPresetFile(t, a.d.presetsDir, "docs-cloud", "ailang-agent-executor-codex-go", 4)
+		seedStandingAllowance(t, a, "docs-cloud", cloudSHA, 10, now.Unix()+86400)
+
+		fake := newFakeCloudDispatcher()
+		a.d.SetCloudRunner(fake)
+
+		deliverCalled := false
+		a.d.cloudDeliverFunc = func(context.Context, schedule.ScheduleRecord, string, string, string, string, string, cloudrunner.UnbundleInfo, time.Time) (schedulerDeliveryResult, error) {
+			deliverCalled = true
+			return schedulerDeliveryResult{}, nil
+		}
+
+		spec := approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              "docs-noop",
+			Name:            "Docs No-Op",
+			Preset:          "docs-cloud",
+			PresetSHA256:    cloudSHA,
+			Task:            "Check docs",
+			TriggerKind:     approval.TriggerInterval,
+			EverySeconds:    3600,
+			AllowAutonomous: true,
+			DeliveryMode:    approval.DeliveryModeAutoMergeOnGreen,
+		}
+		if _, err := a.d.schedules.Upsert(spec, now.Add(-2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		a.d.runSchedulerTick(context.Background(), now)
+		rec, _ := a.d.schedules.Get("docs-noop")
+		epID := rec.ActiveEpisode
+		execName := rec.ActiveCloudExecution
+		resURI := rec.ActiveCloudResultURI
+
+		res := &cloudrunner.EpisodeResult{
+			Schema:        cloudrunner.ResultSchema,
+			EpisodeID:     epID,
+			ExecutionName: execName,
+			ExitCode:      0,
+			Outcome:       "ok",
+			SummaryMD:     "No docs changes required",
+		}
+		if _, err := cloudrunner.SignResult(res, hmacKey); err != nil {
+			t.Fatal(err)
+		}
+		fake.mu.Lock()
+		fake.pollStates[execName] = cloudrunner.ExecutionStatus{Name: execName, State: cloudrunner.StateSucceeded}
+		fake.results[resURI] = res
+		fake.mu.Unlock()
+
+		a.d.runSchedulerTick(context.Background(), now.Add(5*time.Minute))
+
+		if deliverCalled {
+			t.Fatal("cloudDeliverFunc should not be called on empty BundleURI no-op")
+		}
+		rec, _ = a.d.schedules.Get("docs-noop")
+		if rec.ActiveEpisode != "" || rec.LastOutcome != schedule.OutcomeOK || rec.LastDeliveryStatus != "no_changes" {
+			t.Fatalf("unexpected no-op state: active=%q outcome=%q delivery=%q", rec.ActiveEpisode, rec.LastOutcome, rec.LastDeliveryStatus)
+		}
+		runs := a.d.schedules.Runs("docs-noop")
+		if len(runs) == 0 || runs[len(runs)-1].HarmGrade != schedule.HarmH0 {
+			t.Fatalf("expected HarmH0 on clean no-op, got runs=%+v", runs)
 		}
 	})
 }

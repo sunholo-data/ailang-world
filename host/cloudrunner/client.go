@@ -41,12 +41,19 @@ const (
 	defaultHTTPTimeout    = 30 * time.Second
 	defaultTokenCacheTTL  = 5 * time.Minute
 	tokenProbeTimeout     = 10 * time.Second
+	metadataTokenTimeout  = 2 * time.Second
 	tokenProbeMaxStdout   = 16 << 10
 	tokenProbeMaxStderr   = 16 << 10
 	gcpAccessTokenEnvName = "WORLD_GCP_ACCESS_TOKEN"
+	gcpMetadataURLEnvName = "WORLD_GCP_METADATA_URL"
+	defaultMetadataURL    = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
 )
 
 var (
+	// ErrObjectNotFound indicates a GCS object does not exist (HTTP 404).
+	ErrObjectNotFound = errors.New("cloudrunner: GCS object not found")
+	// ErrObjectTooLarge indicates a GCS object exceeded the caller's size cap.
+	ErrObjectTooLarge = errors.New("cloudrunner: GCS object exceeds size cap")
 	// ErrResultNotFound indicates result.json does not exist in GCS (HTTP 404).
 	ErrResultNotFound = errors.New("cloudrunner: result object not found")
 	// ErrResultTooLarge indicates result.json exceeded MaxResultBytes.
@@ -70,11 +77,13 @@ type ExecutionStatus struct {
 	CompletedAt string `json:"completed_at,omitempty"`
 }
 
-// Dispatcher abstracts Cloud Run Job dispatch, status polling, and GCS result retrieval.
+// Dispatcher abstracts Cloud Run Job dispatch, status polling, and GCS object I/O.
 type Dispatcher interface {
 	Dispatch(ctx context.Context, spec RunnerSpec, req EpisodeRequest) (ExecutionRef, error)
 	Poll(ctx context.Context, spec RunnerSpec, execName string) (ExecutionStatus, error)
 	FetchResult(ctx context.Context, spec RunnerSpec, resultURI string) (*EpisodeResult, error)
+	FetchObject(ctx context.Context, spec RunnerSpec, gcsURI string, maxBytes int64) ([]byte, error)
+	UploadObject(ctx context.Context, spec RunnerSpec, objectPath, contentType string, data []byte) (string, error)
 }
 
 // TokenSource returns an OAuth2 bearer access token for GCP REST API calls.
@@ -96,6 +105,13 @@ type defaultTokenSource struct {
 	expires time.Time
 	now     func() time.Time
 	ttl     time.Duration
+}
+
+// NewDefaultTokenSource returns the default GCP OAuth2 bearer token source
+// (WORLD_GCP_ACCESS_TOKEN env override, Cloud Run metadata server when in-container,
+// or gcloud auth print-access-token).
+func NewDefaultTokenSource() TokenSource {
+	return newDefaultTokenSource()
 }
 
 func newDefaultTokenSource() *defaultTokenSource {
@@ -120,6 +136,17 @@ func (s *defaultTokenSource) Token(ctx context.Context) (string, error) {
 		return tok, nil
 	}
 	s.mu.Unlock()
+
+	if shouldUseMetadataServer() {
+		tok, err := fetchMetadataAccessToken(ctx)
+		if err == nil && tok != "" {
+			s.cacheToken(tok, now)
+			return tok, nil
+		}
+		if os.Getenv(gcpMetadataURLEnvName) != "" {
+			return "", err
+		}
+	}
 
 	gcloudBin := resolveGcloudBinary(os.Getenv("PATH"))
 	if gcloudBin == "" {
@@ -146,6 +173,11 @@ func (s *defaultTokenSource) Token(ctx context.Context) (string, error) {
 	if tok == "" {
 		return "", errors.New("cloudrunner: gcloud auth print-access-token returned empty token")
 	}
+	s.cacheToken(tok, now)
+	return tok, nil
+}
+
+func (s *defaultTokenSource) cacheToken(tok string, now time.Time) {
 	ttl := s.ttl
 	if ttl <= 0 {
 		ttl = defaultTokenCacheTTL
@@ -154,6 +186,46 @@ func (s *defaultTokenSource) Token(ctx context.Context) (string, error) {
 	s.cached = tok
 	s.expires = now.Add(ttl)
 	s.mu.Unlock()
+}
+
+func shouldUseMetadataServer() bool {
+	return strings.TrimSpace(os.Getenv(gcpMetadataURLEnvName)) != "" ||
+		strings.TrimSpace(os.Getenv("CLOUD_RUN_EXECUTION")) != "" ||
+		strings.TrimSpace(os.Getenv("CLOUD_RUN_JOB")) != "" ||
+		strings.TrimSpace(os.Getenv("K_SERVICE")) != ""
+}
+
+func fetchMetadataAccessToken(ctx context.Context) (string, error) {
+	endpoint := strings.TrimSpace(os.Getenv(gcpMetadataURLEnvName))
+	if endpoint == "" {
+		endpoint = defaultMetadataURL
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, metadataTokenTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", fmt.Errorf("cloudrunner: build metadata token request: %w", err)
+	}
+	req.Header.Set("Metadata-Flavor", "Google")
+	resp, err := (&http.Client{Timeout: metadataTokenTimeout}).Do(req)
+	if err != nil {
+		return "", fmt.Errorf("cloudrunner: metadata token request failed: %w", err)
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, tokenProbeMaxStdout))
+	_ = resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("cloudrunner: metadata token HTTP %d: %s", resp.StatusCode, clipErrorBody(body))
+	}
+	var payload struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return "", fmt.Errorf("cloudrunner: parse metadata token response: %w", err)
+	}
+	tok := strings.TrimSpace(payload.AccessToken)
+	if tok == "" {
+		return "", errors.New("cloudrunner: metadata server returned empty access_token")
+	}
 	return tok, nil
 }
 
@@ -244,7 +316,8 @@ type runJobOverrides struct {
 }
 
 type containerOverride struct {
-	Env []envVar `json:"env"`
+	Args []string `json:"args,omitempty"`
+	Env  []envVar `json:"env"`
 }
 
 type envVar struct {
@@ -315,40 +388,24 @@ func (c *GCPClient) Dispatch(ctx context.Context, spec RunnerSpec, req EpisodeRe
 	}
 
 	// 1. Upload request.json to GCS via JSON media upload endpoint.
-	uploadURL := fmt.Sprintf("%s/upload/storage/v1/b/%s/o?uploadType=media&name=%s",
-		c.gcsBase(),
-		url.PathEscape(spec.GCSBucket),
-		url.QueryEscape(reqObjPath),
-	)
-	upReq, err := http.NewRequestWithContext(ctx, http.MethodPost, uploadURL, bytes.NewReader(reqBody))
-	if err != nil {
-		return ExecutionRef{}, fmt.Errorf("cloudrunner: build GCS upload request: %w", err)
-	}
-	upReq.Header.Set("Authorization", "Bearer "+token)
-	upReq.Header.Set("Content-Type", "application/json")
-
-	upResp, err := c.httpClient().Do(upReq)
-	if err != nil {
+	if _, err := UploadGCSBytes(ctx, c.httpClient(), token, c.gcsBase(), spec.GCSBucket, reqObjPath, "application/json", reqBody); err != nil {
 		return ExecutionRef{}, fmt.Errorf("cloudrunner: upload request.json to GCS: %w", err)
-	}
-	upRespBody, _ := io.ReadAll(io.LimitReader(upResp.Body, maxControlBodyBytes))
-	_ = upResp.Body.Close()
-	if upResp.StatusCode < 200 || upResp.StatusCode >= 300 {
-		return ExecutionRef{}, fmt.Errorf("cloudrunner: GCS upload HTTP %d: %s", upResp.StatusCode, clipErrorBody(upRespBody))
 	}
 
 	// 2. Trigger Cloud Run Job execution via Jobs v2 :run API.
+	override := containerOverride{
+		Env: []envVar{
+			{Name: "WORLD_EPISODE_URI", Value: requestURI},
+			{Name: "WORLD_EPISODE_ID", Value: req.EpisodeID},
+		},
+	}
+	if len(spec.ContainerArgs) > 0 {
+		override.Args = append([]string(nil), spec.ContainerArgs...)
+	}
 	runPayload := runJobRequest{
 		Overrides: runJobOverrides{
-			ContainerOverrides: []containerOverride{
-				{
-					Env: []envVar{
-						{Name: "WORLD_EPISODE_URI", Value: requestURI},
-						{Name: "WORLD_EPISODE_ID", Value: req.EpisodeID},
-					},
-				},
-			},
-			Timeout: fmt.Sprintf("%ds", spec.EffectiveTimeoutS()),
+			ContainerOverrides: []containerOverride{override},
+			Timeout:            fmt.Sprintf("%ds", spec.EffectiveTimeoutS()),
 		},
 	}
 	runBody, err := json.Marshal(runPayload)
@@ -529,30 +586,30 @@ func mapExecutionStatus(execName string, resp cloudRunExecutionResponse) Executi
 	return status
 }
 
-// FetchResult downloads and strictly decodes result.json from GCS, enforcing
-// same-bucket confinement and a 4 MiB maximum size cap.
-func (c *GCPClient) FetchResult(ctx context.Context, spec RunnerSpec, resultURI string) (*EpisodeResult, error) {
-	if err := spec.Validate(); err != nil {
-		return nil, err
+// FetchGCSBytes downloads a GCS object via the GCS JSON media API, enforcing
+// strict gs:// URI validation and a hard maxBytes size cap.
+func FetchGCSBytes(ctx context.Context, httpClient *http.Client, token, gcsBase, gcsURI string, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 {
+		return nil, fmt.Errorf("cloudrunner: maxBytes must be positive, got %d", maxBytes)
 	}
-	if !spec.IsCloudRun() {
-		return nil, fmt.Errorf("cloudrunner: fetch result requires cloud_run runner, got %q", spec.Kind)
-	}
-	bucket, objectPath, err := ParseGCSURI(resultURI)
+	bucket, objectPath, err := ParseGCSURI(gcsURI)
 	if err != nil {
 		return nil, err
 	}
-	if bucket != spec.GCSBucket {
-		return nil, fmt.Errorf("cloudrunner: result URI bucket %q does not match runner gcs_bucket %q", bucket, spec.GCSBucket)
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return nil, errors.New("cloudrunner: empty bearer token")
 	}
-
-	token, err := c.bearerToken(ctx)
-	if err != nil {
-		return nil, err
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: defaultHTTPTimeout}
+	}
+	base := strings.TrimRight(strings.TrimSpace(gcsBase), "/")
+	if base == "" {
+		base = DefaultGCSBase
 	}
 
 	downloadURL := fmt.Sprintf("%s/storage/v1/b/%s/o/%s?alt=media",
-		c.gcsBase(),
+		base,
 		url.PathEscape(bucket),
 		url.PathEscape(objectPath),
 	)
@@ -562,26 +619,127 @@ func (c *GCPClient) FetchResult(ctx context.Context, spec RunnerSpec, resultURI 
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 
-	resp, err := c.httpClient().Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("cloudrunner: download result.json from GCS: %w", err)
+		return nil, fmt.Errorf("cloudrunner: download %s from GCS: %w", gcsURI, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("%w: %s", ErrResultNotFound, resultURI)
+		return nil, fmt.Errorf("%w: %s", ErrObjectNotFound, gcsURI)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxControlBodyBytes))
 		return nil, fmt.Errorf("cloudrunner: GCS download HTTP %d: %s", resp.StatusCode, clipErrorBody(errBody))
 	}
 
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxResultBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("cloudrunner: read result.json body: %w", err)
+		return nil, fmt.Errorf("cloudrunner: read GCS object %s: %w", gcsURI, err)
 	}
-	if len(raw) > MaxResultBytes {
-		return nil, fmt.Errorf("%w (%d bytes limit)", ErrResultTooLarge, MaxResultBytes)
+	if int64(len(raw)) > maxBytes {
+		return nil, fmt.Errorf("%w (%d bytes limit)", ErrObjectTooLarge, maxBytes)
+	}
+	return raw, nil
+}
+
+// UploadGCSBytes uploads raw bytes to GCS via the JSON media upload API and
+// returns the validated gs://<bucket>/<objectPath> URI.
+func UploadGCSBytes(ctx context.Context, httpClient *http.Client, token, gcsBase, bucket, objectPath, contentType string, data []byte) (string, error) {
+	uri, err := GCSURI(bucket, objectPath)
+	if err != nil {
+		return "", err
+	}
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return "", errors.New("cloudrunner: empty bearer token")
+	}
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: defaultHTTPTimeout}
+	}
+	base := strings.TrimRight(strings.TrimSpace(gcsBase), "/")
+	if base == "" {
+		base = DefaultGCSBase
+	}
+	if strings.TrimSpace(contentType) == "" {
+		contentType = "application/octet-stream"
+	}
+
+	uploadURL := fmt.Sprintf("%s/upload/storage/v1/b/%s/o?uploadType=media&name=%s",
+		base,
+		url.PathEscape(bucket),
+		url.QueryEscape(objectPath),
+	)
+	upReq, err := http.NewRequestWithContext(ctx, http.MethodPost, uploadURL, bytes.NewReader(data))
+	if err != nil {
+		return "", fmt.Errorf("cloudrunner: build GCS upload request: %w", err)
+	}
+	upReq.Header.Set("Authorization", "Bearer "+token)
+	upReq.Header.Set("Content-Type", contentType)
+
+	upResp, err := httpClient.Do(upReq)
+	if err != nil {
+		return "", fmt.Errorf("cloudrunner: upload %s to GCS: %w", uri, err)
+	}
+	upRespBody, _ := io.ReadAll(io.LimitReader(upResp.Body, maxControlBodyBytes))
+	_ = upResp.Body.Close()
+	if upResp.StatusCode < 200 || upResp.StatusCode >= 300 {
+		return "", fmt.Errorf("cloudrunner: GCS upload HTTP %d: %s", upResp.StatusCode, clipErrorBody(upRespBody))
+	}
+	return uri, nil
+}
+
+// FetchObject validates same-bucket confinement against spec.GCSBucket,
+// enforces maxBytes, and downloads the GCS object via the GCS JSON media API.
+func (c *GCPClient) FetchObject(ctx context.Context, spec RunnerSpec, gcsURI string, maxBytes int64) ([]byte, error) {
+	if err := spec.Validate(); err != nil {
+		return nil, err
+	}
+	if !spec.IsCloudRun() {
+		return nil, fmt.Errorf("cloudrunner: fetch object requires cloud_run runner, got %q", spec.Kind)
+	}
+	bucket, _, err := ParseGCSURI(gcsURI)
+	if err != nil {
+		return nil, err
+	}
+	if bucket != spec.GCSBucket {
+		return nil, fmt.Errorf("cloudrunner: object URI bucket %q does not match runner gcs_bucket %q", bucket, spec.GCSBucket)
+	}
+	token, err := c.bearerToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return FetchGCSBytes(ctx, c.httpClient(), token, c.gcsBase(), gcsURI, maxBytes)
+}
+
+// UploadObject uploads raw bytes into spec.GCSBucket at objectPath and returns
+// the canonical gs://<bucket>/<objectPath> URI.
+func (c *GCPClient) UploadObject(ctx context.Context, spec RunnerSpec, objectPath, contentType string, data []byte) (string, error) {
+	if err := spec.Validate(); err != nil {
+		return "", err
+	}
+	if !spec.IsCloudRun() {
+		return "", fmt.Errorf("cloudrunner: upload object requires cloud_run runner, got %q", spec.Kind)
+	}
+	token, err := c.bearerToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	return UploadGCSBytes(ctx, c.httpClient(), token, c.gcsBase(), spec.GCSBucket, objectPath, contentType, data)
+}
+
+// FetchResult downloads and strictly decodes result.json from GCS, enforcing
+// same-bucket confinement and a 4 MiB maximum size cap.
+func (c *GCPClient) FetchResult(ctx context.Context, spec RunnerSpec, resultURI string) (*EpisodeResult, error) {
+	raw, err := c.FetchObject(ctx, spec, resultURI, MaxResultBytes)
+	if err != nil {
+		if errors.Is(err, ErrObjectNotFound) {
+			return nil, fmt.Errorf("%w: %s", ErrResultNotFound, resultURI)
+		}
+		if errors.Is(err, ErrObjectTooLarge) {
+			return nil, fmt.Errorf("%w (%d bytes limit)", ErrResultTooLarge, MaxResultBytes)
+		}
+		return nil, err
 	}
 
 	dec := json.NewDecoder(bytes.NewReader(raw))
