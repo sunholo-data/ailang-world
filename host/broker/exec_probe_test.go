@@ -703,18 +703,28 @@ const mode=MODE;const q=argv[li+1].split(':');const port=+q[0],ms=+q[1];
 const say=s=>process.stdout.write(s+'\n');
 const report=()=>{if(argv.includes('proxy'))say('WORLD-PROBE-REFUSED ECONNREFUSED');say('WORLD-PROBE-BOUND')};
 const done=srv=>setTimeout(()=>{if(srv)srv.close();process.exit(0)},ms);
-if(mode==='control'||!argv.includes('proxy')){report();done(null)}
+if(mode==='control'||!argv.includes('proxy')){report()}
 else{const srv=net.createServer(mode==='chatty'?c=>{c.once('data',()=>c.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'))}:c=>{});
 srv.on('error',e=>{console.error('STANDIN: holder '+e.code);process.exit(98)});
 srv.listen(port,'127.0.0.1',()=>{report();done(srv)})}
 `
 
 // T6 (design §7): the CI flake, reproduced through ProbeExecProfiles.
-// chatty is RED at base (P0); silent is the sticky refusal; control has no holder.
+// chatty is RED at base (P0); silent is the sticky refusal; control has no holder. Exit as soon
+// as the tokens flush to minimize exposure to unrelated reuse of the free port.
 func TestExecProbeForeignListenerOnTheReversePortDoesNotRefuse(t *testing.T) {
 	for _, mode := range []string{"chatty", "silent", "control"} {
 		t.Run(mode, func(t *testing.T) {
 			cli := strings.Replace(revStandIn, "MODE", strconv.Quote(mode), 1)
+			if mode == "control" {
+				// With no holder, even a long listen budget should finish promptly.
+				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, probeNode(t), "-e", cli, "--", "cli.js", "--settings", "test", "--", "proxy", "listen", "0:10000:test")
+				if out, err := cmd.CombinedOutput(); err != nil || string(out) != "WORLD-PROBE-REFUSED ECONNREFUSED\nWORLD-PROBE-BOUND\n" {
+					t.Fatalf("control stand-in: %v, output %q", err, out)
+				}
+			}
 			f := newProbeFixture(t, fakeSrtTree(t, "0.0.0-test", cli), nil, "", []any{"sh", "-c", "echo toolchain-ok"})
 			err := f.probe(t, "")
 			var why string
