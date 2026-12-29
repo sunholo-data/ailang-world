@@ -730,3 +730,53 @@ func TestPresetCloudRunRunnerValidationAndSHA256(t *testing.T) {
 		})
 	}
 }
+
+func TestPresetValidationAcceptsOmaAndMotoko(t *testing.T) {
+	f := newPresetFixture(t)
+	for _, tc := range []struct {
+		agent string
+		model string
+	}{
+		{"oma", "claude-haiku-5-5"},
+		{"motoko", "openrouter/anthropic/claude-haiku-4.5"},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			var p launchPreset
+			if err := json.Unmarshal(f.data, &p); err != nil {
+				t.Fatal(err)
+			}
+			p.Agent = tc.agent
+			p.Model = tc.model
+			p.Launch = &presetLaunch{Mode: "headless", DeadlineS: 600}
+			if tc.agent == "oma" {
+				p.Launch.Protocol = "acp"
+			}
+			raw, _ := json.MarshalIndent(p, "", "  ")
+			if err := os.WriteFile(f.file, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			resolved, err := loadLaunchPreset(presetTestContext(t), "p", f.dir, f.r.profiles, f.r.f.ws)
+			if err != nil {
+				t.Fatalf("loadLaunchPreset(%s): %v", tc.agent, err)
+			}
+			if resolved.Preset.Agent != tc.agent || resolved.Preset.Model != tc.model {
+				t.Fatalf("resolved = (%q, %q), want (%q, %q)", resolved.Preset.Agent, resolved.Preset.Model, tc.agent, tc.model)
+			}
+			var out, errOut bytes.Buffer
+			name := "init-" + tc.agent
+			code := runPreset([]string{
+				"init", name,
+				"--repo", f.r.f.repo,
+				"--base", "dev",
+				"--agent", tc.agent,
+				"--model", tc.model,
+				"--mode", "headless",
+				"--presets-dir", f.dir,
+				"--exec-profiles-dir", f.r.profiles,
+			}, &out, &errOut)
+			if code != exitOK {
+				t.Fatalf("preset init --agent %s exited %d: %s %s", tc.agent, code, out.String(), errOut.String())
+			}
+		})
+	}
+}

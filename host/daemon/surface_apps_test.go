@@ -189,7 +189,7 @@ func TestAppsLaneSelectsReviewedPublication(t *testing.T) {
 
 func TestSurfaceAppLaunchTargets(t *testing.T) {
 	ctx := boundedTestContext(t)
-	for _, agent := range []string{"codex", "claude", "agy"} {
+	for _, agent := range []string{"codex", "claude", "agy", "oma", "motoko"} {
 		t.Run("admits_"+agent, func(t *testing.T) {
 			pin := appregistry.Pin{Name: "app-" + agent, Version: 1, Manifest: "sha256:" + strings.Repeat("b", 64)}
 			f := newOperatorSurface(t, func(entry *store.OperatorStartReview) {
@@ -206,10 +206,10 @@ func TestSurfaceAppLaunchTargets(t *testing.T) {
 			if len(rows[0].LaunchPresets) != 1 || rows[0].LaunchPresets[0] != "sol" || rows[0].LaunchGeneration <= 0 || rows[0].LaunchReason != "" {
 				t.Fatalf("%s launchable row = %+v", agent, rows[0])
 			}
-			if len(rows[1].LaunchPresets) != 0 || rows[1].LaunchGeneration != 0 || !strings.Contains(rows[1].LaunchReason, "headless codex, claude, or agy") {
+			if len(rows[1].LaunchPresets) != 0 || rows[1].LaunchGeneration != 0 || !strings.Contains(rows[1].LaunchReason, "headless codex, claude, agy, oma, or motoko") {
 				t.Fatalf("unsupported agent row = %+v", rows[1])
 			}
-			if len(rows[2].LaunchPresets) != 0 || rows[2].LaunchGeneration != 0 || !strings.Contains(rows[2].LaunchReason, "headless codex, claude, or agy") {
+			if len(rows[2].LaunchPresets) != 0 || rows[2].LaunchGeneration != 0 || !strings.Contains(rows[2].LaunchReason, "headless codex, claude, agy, oma, or motoko") {
 				t.Fatalf("interactive row = %+v", rows[2])
 			}
 			if len(rows[3].LaunchPresets) != 0 || rows[3].LaunchGeneration != 0 || rows[3].LaunchReason != "" {

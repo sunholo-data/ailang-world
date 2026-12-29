@@ -18,8 +18,8 @@ const hostsHelp = `usage: ailang-worldd hosts init [--out-dir <dir>] [--addr <ur
 Write private World launch settings (directories 0700, configs 0600, launchers 0700).
 Files: claude-world.settings.json, claude-world.mcp.json, codex/config.toml,
 codex/auth.json (symlink only, when ~/.codex/auth.json exists), pi-world-mcp.json,
-agy-world.settings.json, bin/claude-world, bin/codex-world, bin/pi-world,
-bin/agy-world, hosts.json; bin/world-context, bin/world-statusline,
+agy-world.settings.json, oma-world-mcp.json, bin/claude-world, bin/codex-world,
+bin/pi-world, bin/agy-world, bin/oma-world, hosts.json; bin/world-context, bin/world-statusline,
 bin/agy-world-session-start, bin/agy-world-gate, claude-plugin/, agy-plugin/,
 codex/AGENTS.md, codex/hooks.json, pi/world-status.ts. Runtime status caches live under state/.
 Changed files refuse unless --replace; unchanged bytes are a no-op.
@@ -62,11 +62,14 @@ func hostFiles(dir, addr string, adapters ...string) map[string][]byte {
 		"allow": []string{"mcp(ailang-world_world/*)", "mcp(world/*)"},
 		"deny":  []string{"command(*)", "write_file(*)", "edit_file(*)", "read_file(*)", "read_url(*)", "execute_url(*)"},
 	}})
+	putJSON("oma-world-mcp.json", map[string]any{"mcpServers": map[string]any{"world": map[string]any{
+		"url": mcp, "headers": map[string]string{"Authorization": "Bearer ${WORLD_SESSION}"}}}})
 	commands := map[string]string{
 		"claude": "claude --settings " + shellQuote(filepath.Join(dir, "claude-world.settings.json")) + " --strict-mcp-config --mcp-config " + shellQuote(filepath.Join(dir, "claude-world.mcp.json")),
 		"codex":  "env CODEX_HOME=" + shellQuote(filepath.Join(dir, "codex")) + " codex",
 		"pi":     "pi --no-builtin-tools --no-extensions -e " + shellQuote(adapter) + " --mcp-config " + shellQuote(filepath.Join(dir, "pi-world-mcp.json")),
 		"agy":    "agy --settings " + shellQuote(filepath.Join(dir, "agy-world.settings.json")),
+		"oma":    "oma --mcp-only --mcp " + shellQuote(filepath.Join(dir, "oma-world-mcp.json")),
 	}
 	for host, command := range commands {
 		files["bin/"+host+"-world"] = []byte("#!/bin/sh\nif [ -z \"${WORLD_SESSION:-}\" ]; then\n  cat >&2 <<'WORLD_ERROR'\n" + host + "-world: no World session (WORLD_SESSION is unset).\n  why: World agents need a session you approved.\n  next: start one with `ailang-worldd episode start …`, then export WORLD_SESSION=\"$(cat <session file>)\"\nWORLD_ERROR\n  exit 3\nfi\nexec " + command + " \"$@\"\n")

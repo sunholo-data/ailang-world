@@ -165,8 +165,8 @@ func validateLaunchDir(dir, root, wt, sessions string) error {
 }
 
 func launchBinary(agent string) (string, error) {
-	if agent != "claude" && agent != "codex" && agent != "agy" {
-		return "", presetRefusal("unknown agent "+agent, "launch supports claude, codex and agy", "choose claude, codex or agy in a new preset")
+	if agent != "claude" && agent != "codex" && agent != "agy" && agent != "oma" && agent != "motoko" {
+		return "", presetRefusal("unknown agent "+agent, "launch supports claude, codex, agy, oma and motoko", "choose claude, codex, agy, oma or motoko in a new preset")
 	}
 	path, err := exec.LookPath(agent)
 	if err == nil {
@@ -344,6 +344,11 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 	if err != nil {
 		return fail(err)
 	}
+	// Oh My AILANG (oma) runs confined headless episodes via `oma --acp --mcp-only`
+	// so World's stdio MCP server is attached synchronously before turn 1.
+	if !useACP && mode == "headless" && start.Agent == "oma" {
+		useACP = true
+	}
 	var tty *os.File
 	if mode == "interactive" {
 		tty, err = openLaunchTerminal()
@@ -437,7 +442,7 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 	var host string
 	var acpArgs []string
 	if useACP {
-		host, acpArgs, err = resolveACPCommand(start.Agent, acpOpts.cmd)
+		host, acpArgs, err = resolveACPCommandWithModel(start.Agent, acpOpts.cmd, start.Model)
 	} else {
 		host, err = launchBinary(start.Agent)
 	}
@@ -581,6 +586,7 @@ func launchEpisode(ep, name, presetsDir string, headless, interactive bool, stdo
 	defer os.Remove(errStage.Name())
 	defer errStage.Close()
 	childEnv := launchChildEnv(os.Environ(), start.Agent, mode, token, dir)
+	childEnv = applyAgentLaunchEnv(childEnv, start.Agent, filepath.Join(p.WorkspaceRoot, ep), start.Model)
 	redacted := redactLaunchArgv(argv, prompt, token)
 	argv[0] = host
 	beginCtx, beginCancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -700,13 +706,44 @@ func launchChildEnv(parentEnv []string, agent, mode, token, dir string) []string
 		}
 		childEnv = append(childEnv, kv)
 	}
-	if mode == "interactive" || agent == "codex" || agent == "agy" {
+	if mode == "interactive" || agent == "codex" || agent == "agy" || agent == "oma" || agent == "motoko" {
 		childEnv = append(childEnv, "WORLD_SESSION="+token)
 	}
 	if mode == "headless" && agent == "agy" {
 		childEnv = append(childEnv, "WORLD_AGY_MCP_READY="+filepath.Join(dir, ".agents", ".world-mcp-ready"))
 	}
 	return childEnv
+}
+
+// applyAgentLaunchEnv injects episode-pinned environment overrides required by
+// specific harnesses (WORKDIR/MODEL for motoko, OMA_MODEL for oma) without
+// mutating env in place.
+func applyAgentLaunchEnv(env []string, agent, workDir, model string) []string {
+	out := append([]string(nil), env...)
+	setVar := func(key, value string) {
+		prefix := key + "="
+		filtered := out[:0]
+		for _, kv := range out {
+			if !strings.HasPrefix(kv, prefix) {
+				filtered = append(filtered, kv)
+			}
+		}
+		out = append(filtered, prefix+value)
+	}
+	switch strings.ToLower(strings.TrimSpace(agent)) {
+	case "motoko":
+		if strings.TrimSpace(workDir) != "" {
+			setVar("WORKDIR", workDir)
+		}
+		if m := strings.TrimSpace(model); m != "" {
+			setVar("MODEL", m)
+		}
+	case "oma":
+		if m := strings.TrimSpace(model); m != "" {
+			setVar("OMA_MODEL", m)
+		}
+	}
+	return out
 }
 
 // containsLaunchToken uses a sliding window; agent output never accumulates in

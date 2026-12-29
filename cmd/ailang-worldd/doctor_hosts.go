@@ -103,13 +103,17 @@ func doctorHost(r *doctorReport, host, dir string) {
 	if absolute, err := filepath.Abs(dir); err == nil {
 		dir = absolute
 	}
-	if host != "claude" && host != "codex" && host != "pi" && host != "agy" {
-		r.add(markFail, "host", "unknown host "+host, "pass --host claude, --host codex, --host pi or --host agy")
+	if host != "claude" && host != "codex" && host != "pi" && host != "agy" && host != "oma" && host != "motoko" {
+		r.add(markFail, "host", "unknown host "+host, "pass --host claude, --host codex, --host pi, --host agy, --host oma or --host motoko")
 		return
 	}
 	bin, err := exec.LookPath(host)
 	if err != nil {
 		r.add(markFail, "host", host+" is missing from PATH", "install "+host+" and add its binary directory to PATH")
+	} else if host == "oma" {
+		// oma treats unknown flags as prompt text and has no --version flag;
+		// finding the executable on PATH avoids triggering a model call.
+		r.add(markOK, "host", host+" at "+bin, "")
 	} else {
 		// AC10: TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential
 		// drives toolprobe's shared site; TestProductionContextRoots stays unchanged.

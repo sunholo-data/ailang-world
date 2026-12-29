@@ -534,3 +534,35 @@ exit 1
 		t.Fatalf("expected [REDACTED] in logged stderr tail, got %q", logged)
 	}
 }
+
+func TestBuildRemoteAgentArgvOmaAndMotoko(t *testing.T) {
+	omaArgs, err := buildRemoteAgentArgv("oma", "claude-haiku-5-5", "", "fix test")
+	if err != nil {
+		t.Fatalf("buildRemoteAgentArgv(oma): %v", err)
+	}
+	wantOma := []string{"oma", "-m", "claude-haiku-5-5", "--", "fix test"}
+	if len(omaArgs) != len(wantOma) {
+		t.Fatalf("oma remote argv = %q, want %q", omaArgs, wantOma)
+	}
+	for i := range wantOma {
+		if omaArgs[i] != wantOma[i] {
+			t.Fatalf("oma remote argv = %q, want %q", omaArgs, wantOma)
+		}
+	}
+
+	omaNoModel, err := buildRemoteAgentArgv("oma", "", "", "fix test")
+	if err != nil {
+		t.Fatalf("buildRemoteAgentArgv(oma no model): %v", err)
+	}
+	if len(omaNoModel) != 3 || omaNoModel[0] != "oma" || omaNoModel[1] != "--" || omaNoModel[2] != "fix test" {
+		t.Fatalf("oma no-model remote argv = %q", omaNoModel)
+	}
+
+	motokoArgs, err := buildRemoteAgentArgv("motoko", "openrouter/anthropic/claude-haiku-4.5", "", "fix test")
+	if err != nil {
+		t.Fatalf("buildRemoteAgentArgv(motoko): %v", err)
+	}
+	if len(motokoArgs) != 3 || motokoArgs[0] != "motoko" || motokoArgs[1] != "--headless" || motokoArgs[2] != "fix test" {
+		t.Fatalf("motoko remote argv = %q", motokoArgs)
+	}
+}

@@ -130,6 +130,10 @@ func AgentExtraVariables(agent string) []string {
 		return []string{"CODEX_HOME"}
 	case "agy":
 		return nil
+	case "oma":
+		return []string{"OMA_MODEL", "OMA_AILANG", "OMA_HOME"}
+	case "motoko":
+		return []string{"MODEL", "WORKDIR", "MOTOKO_CONFIG", "MOTOKO_PROFILE", "MOTOKO_REPO", "MOTOKO_HEADLESS", "AILANG_BIN", "OLLAMA_HOST"}
 	default:
 		return nil
 	}

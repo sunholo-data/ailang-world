@@ -169,6 +169,19 @@ func launchArgv(agent, model, prompt, dir, mcp, addr, context, budget string, gr
 		}
 		return a
 	}
+	if agent == "oma" {
+		a := []string{"oma", "--mcp-only", "--json"}
+		if mcp != "" {
+			a = append(a, "--mcp", mcp)
+		}
+		if model != "" {
+			a = append(a, "-m", model)
+		}
+		return append(a, "--", prompt)
+	}
+	if agent == "motoko" {
+		return []string{"motoko", "--headless", prompt}
+	}
 	a := []string{"codex", "exec", "--json", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check"}
 	if model != "" {
 		a = append(a, "-m", model)

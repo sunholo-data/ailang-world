@@ -476,6 +476,8 @@ tests [
   ("agy", "google"),
   ("codex", "codex"),
   ("claude", "anthropic"),
+  ("oma", ""),
+  ("motoko", ""),
   ("gemini", ""),
   ("openrouter", ""),
   ("ollama", ""),
@@ -485,6 +487,61 @@ tests [
   if agent == "agy" then "google"
   else if agent == "codex" then "codex"
   else if agent == "claude" then "anthropic"
+  else ""
+}
+
+export func agentModelProviderBucket(agent: string, model: string) -> string ! {}
+ensures {
+  result == (
+    if agent == "agy" then "google"
+    else if agent == "codex" then "codex"
+    else if agent == "claude" then "anthropic"
+    else if agent == "oma" || agent == "motoko" then (
+      if startsWith(model, "openrouter:") || startsWith(model, "openrouter/") then "openrouter"
+      else if startsWith(model, "ollama:") || startsWith(model, "ollama/") then "ollama"
+      else if startsWith(model, "claude") || startsWith(model, "anthropic/") then "anthropic"
+      else if startsWith(model, "gpt") || startsWith(model, "openai/") then "codex"
+      else if startsWith(model, "gemini") || startsWith(model, "vertex:gemini") || startsWith(model, "google/") then "google"
+      else ""
+    )
+    else ""
+  )
+}
+tests [
+  (("agy", ""), "google"),
+  (("codex", ""), "codex"),
+  (("claude", ""), "anthropic"),
+  (("oma", ""), ""),
+  (("oma", "claude-haiku-5-5"), "anthropic"),
+  (("oma", "gpt-6-luna"), "codex"),
+  (("oma", "gemini-3.5-flash-lite"), "google"),
+  (("oma", "vertex:gemini-3.5-flash-lite"), "google"),
+  (("oma", "openrouter:nvidia/nemotron-3.5-lightning:free"), "openrouter"),
+  (("oma", "ollama:my-model"), "ollama"),
+  (("oma", "haiku"), ""),
+  (("motoko", ""), ""),
+  (("motoko", "openrouter/anthropic/claude-haiku-4.5"), "openrouter"),
+  (("motoko", "ollama/qwen3-coder"), "ollama"),
+  (("motoko", "anthropic/claude-sonnet-4-6"), "anthropic"),
+  (("motoko", "openai/gpt-4o"), "codex"),
+  (("motoko", "google/gemini-2.5-pro"), "google"),
+  (("motoko", "claude-sonnet-4-6"), "anthropic"),
+  (("motoko", "gpt-5"), "codex"),
+  (("motoko", "gemini-2.5-flash"), "google"),
+  (("unknown", "gpt-5"), "")
+]
+{
+  if agent == "agy" then "google"
+  else if agent == "codex" then "codex"
+  else if agent == "claude" then "anthropic"
+  else if agent == "oma" || agent == "motoko" then (
+    if startsWith(model, "openrouter:") || startsWith(model, "openrouter/") then "openrouter"
+    else if startsWith(model, "ollama:") || startsWith(model, "ollama/") then "ollama"
+    else if startsWith(model, "claude") || startsWith(model, "anthropic/") then "anthropic"
+    else if startsWith(model, "gpt") || startsWith(model, "openai/") then "codex"
+    else if startsWith(model, "gemini") || startsWith(model, "vertex:gemini") || startsWith(model, "google/") then "google"
+    else ""
+  )
   else ""
 }
 

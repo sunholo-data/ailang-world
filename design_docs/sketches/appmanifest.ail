@@ -75,11 +75,11 @@ tests [(0, false), (1, true), (280, true), (281, false)]
 
 -- ── The preset template ───────────────────────────────────────────────────
 
--- The agent hosts World launches today (preset init --agent codex|claude|agy).
+-- The agent hosts World launches today (preset init --agent codex|claude|agy|oma|motoko).
 export func agentOk(a: string) -> bool ! {}
-ensures { result == (a == "claude" || a == "codex" || a == "agy") }
-tests [("claude", true), ("codex", true), ("agy", true), ("pi", false), ("", false)]
-{ a == "claude" || a == "codex" || a == "agy" }
+ensures { result == (a == "claude" || a == "codex" || a == "agy" || a == "oma" || a == "motoko") }
+tests [("claude", true), ("codex", true), ("agy", true), ("oma", true), ("motoko", true), ("pi", false), ("", false)]
+{ a == "claude" || a == "codex" || a == "agy" || a == "oma" || a == "motoko" }
 
 export func modeOk(m: string) -> bool ! {}
 ensures { result == (m == "headless" || m == "interactive") }

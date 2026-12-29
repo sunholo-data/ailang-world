@@ -158,13 +158,16 @@ func resolvePresetStart(ctx context.Context, name, dir, profilesDir string, inpu
 		overrideLines = append(overrideLines, "model <default for "+agent+"> (cleared preset "+p.Preset.Agent+" model: "+model+")")
 		model = ""
 	}
-	if agent != "claude" && agent != "codex" && agent != "agy" {
-		return nil, errors.New("agent must be claude, codex or agy")
+	if agent != "claude" && agent != "codex" && agent != "agy" && agent != "oma" && agent != "motoko" {
+		return nil, errors.New("agent must be claude, codex, agy, oma or motoko")
+	}
+	if !useACP && input.launching && mode == "headless" && agent == "oma" {
+		useACP = true
 	}
 	var binary string
 	if input.launching {
 		if useACP {
-			binary, _, err = resolveACPCommand(agent, input.acpCmd)
+			binary, _, err = resolveACPCommandWithModel(agent, input.acpCmd, model)
 		} else {
 			binary, err = launchBinary(agent)
 		}

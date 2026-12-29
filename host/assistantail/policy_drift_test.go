@@ -90,17 +90,20 @@ func TestPolicyQuotaTierDrift(t *testing.T) {
 func TestPolicyProviderQuotaDrift(t *testing.T) {
 	allLaws := sketchtest.Load(t, "policy.ail", "assistantail/policy")
 	subset := map[string][]sketchtest.Row{}
-	for _, name := range []string{"agentProviderBucket", "providerQuotaAllows"} {
+	for _, name := range []string{"agentProviderBucket", "agentModelProviderBucket", "providerQuotaAllows"} {
 		rows, ok := allLaws[name]
 		if !ok {
 			t.Fatalf("missing law %q in policy.ail", name)
 		}
 		subset[name] = rows
 	}
-	const wantRows = 7 + 8 // 15 inline test rows
+	const wantRows = 9 + 21 + 8 // 38 inline test rows
 	count := sketchtest.Replay(t, subset, map[string]sketchtest.Mirror{
 		"agentProviderBucket": func(t testing.TB, a []any) any {
 			return AgentProviderBucket(sketchtest.Str(t, a, 0))
+		},
+		"agentModelProviderBucket": func(t testing.TB, a []any) any {
+			return AgentModelProviderBucket(sketchtest.Str(t, a, 0), sketchtest.Str(t, a, 1))
 		},
 		"providerQuotaAllows": func(t testing.TB, a []any) any {
 			return ProviderQuotaAllows(sketchtest.Str(t, a, 0), sketchtest.Bool(t, a, 1))

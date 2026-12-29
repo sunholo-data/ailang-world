@@ -454,7 +454,7 @@ REQUIRED_VERIFIED = {
         "actionTaskBoundsOk",
         "actionLabelBoundsOk", "actionProposalCap", "safeSurfaceUrl",
         "safeHashTarget", "a2uiToneAllowed", "a2uiCheckStatusAllowed",
-        "a2uiCardCap", "quotaTier", "agentProviderBucket", "providerQuotaAllows",
+        "a2uiCardCap", "quotaTier", "agentProviderBucket", "agentModelProviderBucket", "providerQuotaAllows",
         "normalizeRunnerKind", "cloudConcurrencyAllows", "cloudResultBoundsVerdict",
         "cloudEpisodeOverlayState", "cloudEpisodeRetained", "clearOrphanAllowed",
         "normalizeRoutingMode", "headroomCandidateBeats", "estimateCloudRunCostMicroUSD"},
@@ -657,7 +657,7 @@ python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 APPMANIFEST_TESTS = {  # function -> number of named inline tests
     "schemaOk": 4, "nameLenOk": 4, "nameByteOk": 9, "nameReserved": 3, "titleLenOk": 4,
-    "summaryLenOk": 4, "agentOk": 5, "modeOk": 4, "deadlineOk": 4, "ttlOk": 4,
+    "summaryLenOk": 4, "agentOk": 7, "modeOk": 4, "deadlineOk": 4, "ttlOk": 4,
     "effectAllowed": 16, "scopeOk": 4, "budgetOk": 5, "grantNarrows": 4, "grantCountOk": 4,
     "listCountOk": 4, "checkNameLenOk": 4, "checkTimeoutOk": 5, "outputKindOk": 3,
     "noDotDotSegment": 6, "outputGlobOk": 8, "viewOk": 10, "viewCountOk": 4,
@@ -795,7 +795,7 @@ import json, sys
 APPROVALLAW_TESTS = {  # function -> number of named inline tests
     "decisionWindowMax": 4, "subjectStep": 12, "decisionStep": 10, "finishConfirmRefusal": 8,
     "publishOutcome": 6, "admitVerdict": 6, "mintMismatch": 13, "allowanceDrawRefusal": 20,
-    "operatorActionRefusal": 21, "mintRequestRefusal": 18, "verbRequestRefusal": 14,
+    "operatorActionRefusal": 21, "mintRequestRefusal": 20, "verbRequestRefusal": 14,
     "publishScopeRefusal": 10,
     # row 275 follow-up A: the trust laws
     "revokeRefusal": 6, "enrolRefusal": 12, "approverNameOk": 13, "originHostOk": 10,
@@ -940,7 +940,7 @@ fi
 python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
-rows = {"scheduleOverdue": 5, "blockChanged": 5, "agentLaunchAdmitted": 10}
+rows = {"scheduleOverdue": 5, "blockChanged": 5, "agentLaunchAdmitted": 12}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:
@@ -1065,7 +1065,7 @@ rows = {"actionKindAllowed": 9, "cliCommandAllowed": 12, "finishOutcomeFailed": 
         "actionLabelBoundsOk": 5, "actionProposalCap": 5, "safeSurfaceUrl": 7,
         "safeHashTarget": 6, "a2uiToneAllowed": 6, "a2uiCheckStatusAllowed": 6,
         "a2uiCardCap": 5, "quotaTier": 11,
-        "agentProviderBucket": 7, "providerQuotaAllows": 8,
+        "agentProviderBucket": 9, "agentModelProviderBucket": 21, "providerQuotaAllows": 8,
         "normalizeRunnerKind": 5, "cloudConcurrencyAllows": 9,
         "cloudResultBoundsVerdict": 9, "cloudEpisodeOverlayState": 8,
         "cloudEpisodeRetained": 7, "clearOrphanAllowed": 10,

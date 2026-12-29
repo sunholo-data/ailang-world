@@ -17,7 +17,7 @@ type appLaunchKey struct {
 }
 
 func appLaunchAgentOk(agent string) bool {
-	return agent == "codex" || agent == "claude" || agent == "agy"
+	return agent == "codex" || agent == "claude" || agent == "agy" || agent == "oma" || agent == "motoko"
 }
 
 // Only expose the preset name and generation. The existing operator review
@@ -43,7 +43,7 @@ func (d *Daemon) addAppLaunchTargets(ctx context.Context, rows []surfaceAppEntry
 			continue
 		}
 		if !appLaunchAgentOk(a.Agent) || a.Mode != "headless" {
-			a.LaunchReason = "Browser launch requires a headless codex, claude, or agy app."
+			a.LaunchReason = "Browser launch requires a headless codex, claude, agy, oma, or motoko app."
 			continue
 		}
 		if generation <= 0 {

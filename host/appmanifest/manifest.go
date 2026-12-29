@@ -100,7 +100,9 @@ func nameLenOk(n int) bool        { return n >= 1 && n <= 51 }
 func nameReserved(s string) bool  { return s == "se-tools" }
 func titleLenOk(n int) bool       { return n >= 1 && n <= 80 }
 func summaryLenOk(n int) bool     { return n >= 1 && n <= 280 }
-func agentOk(a string) bool       { return a == "claude" || a == "codex" || a == "agy" }
+func agentOk(a string) bool {
+	return a == "claude" || a == "codex" || a == "agy" || a == "oma" || a == "motoko"
+}
 func modeOk(m string) bool        { return m == "headless" || m == "interactive" }
 func deadlineOk(s int64) bool     { return s >= 60 && s <= 86400 }
 func ttlOk(s int64) bool          { return s >= 60 && s <= 604800 }
@@ -204,7 +206,7 @@ func Validate(m Manifest) []Problem {
 
 	t := m.Preset
 	if !agentOk(t.Agent) {
-		add("preset.agent", fmt.Sprintf("%q is not claude, codex or agy", t.Agent))
+		add("preset.agent", fmt.Sprintf("%q is not claude, codex, agy, oma or motoko", t.Agent))
 	}
 	if !modeOk(t.Launch.Mode) {
 		add("preset.launch.mode", fmt.Sprintf("%q is not headless or interactive", t.Launch.Mode))

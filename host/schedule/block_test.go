@@ -11,7 +11,7 @@ import (
 
 func TestScheduleBlockSketchDrift(t *testing.T) {
 	rows := sketchtest.Load(t, "../../design_docs/sketches/scheduleblock.ail", "sketches/scheduleblock")
-	for name, want := range map[string]int{"scheduleOverdue": 5, "blockChanged": 5, "agentLaunchAdmitted": 10} {
+	for name, want := range map[string]int{"scheduleOverdue": 5, "blockChanged": 5, "agentLaunchAdmitted": 12} {
 		if len(rows[name]) != want {
 			t.Fatalf("%s: want %d rows, got %d", name, want, len(rows[name]))
 		}
@@ -26,8 +26,8 @@ func TestScheduleBlockSketchDrift(t *testing.T) {
 		"agentLaunchAdmitted": func(tb testing.TB, a []any) any {
 			return AgentLaunchAdmitted(sketchtest.Str(tb, a, 0), sketchtest.Str(tb, a, 1))
 		},
-	}, 20); n != 20 {
-		t.Fatalf("want 20 rows, got %d", n)
+	}, 22); n != 22 {
+		t.Fatalf("want 22 rows, got %d", n)
 	}
 }
 

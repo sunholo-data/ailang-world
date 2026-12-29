@@ -333,6 +333,35 @@ func AgentProviderBucket(agent string) string {
 	}
 }
 
+// AgentModelProviderBucket mirrors assistantail/policy.agentModelProviderBucket (bound by policy_drift_test.go).
+func AgentModelProviderBucket(agent, model string) string {
+	switch agent {
+	case "agy":
+		return "google"
+	case "codex":
+		return "codex"
+	case "claude":
+		return "anthropic"
+	case "oma", "motoko":
+		switch {
+		case strings.HasPrefix(model, "openrouter:"), strings.HasPrefix(model, "openrouter/"):
+			return "openrouter"
+		case strings.HasPrefix(model, "ollama:"), strings.HasPrefix(model, "ollama/"):
+			return "ollama"
+		case strings.HasPrefix(model, "claude"), strings.HasPrefix(model, "anthropic/"):
+			return "anthropic"
+		case strings.HasPrefix(model, "gpt"), strings.HasPrefix(model, "openai/"):
+			return "codex"
+		case strings.HasPrefix(model, "gemini"), strings.HasPrefix(model, "vertex:gemini"), strings.HasPrefix(model, "google/"):
+			return "google"
+		default:
+			return ""
+		}
+	default:
+		return ""
+	}
+}
+
 // ProviderQuotaAllows mirrors assistantail/policy.providerQuotaAllows (bound by policy_drift_test.go).
 func ProviderQuotaAllows(state string, enforced bool) bool {
 	if state == "over" {

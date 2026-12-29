@@ -53,7 +53,7 @@ func sketchPath() string {
 
 func TestAppManifestSketchDrift(t *testing.T) {
 	laws := sketchtest.Load(t, sketchPath(), "sketches/appmanifest")
-	n := sketchtest.Replay(t, laws, mirrors, 122)
+	n := sketchtest.Replay(t, laws, mirrors, 124)
 	t.Logf("evaluated %d sketch rows over %d laws", n, len(laws))
 }
 

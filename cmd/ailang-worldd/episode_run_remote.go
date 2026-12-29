@@ -157,7 +157,8 @@ func (e cliRemoteAgentExec) Run(ctx context.Context, req RemoteAgentRequest) (Re
 	}
 	defer func() { _ = errFile.Close() }()
 
-	res, runErr := agentrun.Run(ctx, argv, req.WorkDir, scrubRemoteAgentEnv(os.Environ(), req.HMACKeyEnv), outFile, errFile, timeout)
+	env := applyAgentLaunchEnv(scrubRemoteAgentEnv(os.Environ(), req.HMACKeyEnv), req.Agent, req.WorkDir, req.Model)
+	res, runErr := agentrun.Run(ctx, argv, req.WorkDir, env, outFile, errFile, timeout)
 	stdoutText := readFileTailBounded(outFile.Name(), maxRemoteAgentOutputBytes)
 	stderrText := readFileTailBounded(errFile.Name(), maxRemoteAgentOutputBytes)
 
@@ -262,6 +263,14 @@ func buildRemoteAgentArgv(agent, model, taskFile, taskMD string) ([]string, erro
 			argv = append(argv, "--model", m)
 		}
 		return argv, nil
+	case "oma":
+		argv := []string{"oma"}
+		if m := strings.TrimSpace(model); m != "" {
+			argv = append(argv, "-m", m)
+		}
+		return append(argv, "--", prompt), nil
+	case "motoko":
+		return []string{"motoko", "--headless", prompt}, nil
 	case "pi":
 		argv := []string{"pi", "-p", prompt}
 		if m := strings.TrimSpace(model); m != "" {
@@ -269,7 +278,7 @@ func buildRemoteAgentArgv(agent, model, taskFile, taskMD string) ([]string, erro
 		}
 		return argv, nil
 	default:
-		return nil, fmt.Errorf("unsupported remote agent %q (want codex, agy, claude, or pi)", agent)
+		return nil, fmt.Errorf("unsupported remote agent %q (want codex, agy, claude, oma, motoko, or pi)", agent)
 	}
 }
 
