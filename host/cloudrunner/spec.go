@@ -39,6 +39,14 @@ const (
 	DefaultMaxConcurrent = 4
 	// MaxMaxConcurrent is the hard ceiling for per-preset Cloud Run concurrency.
 	MaxMaxConcurrent = 16
+	// DefaultVCPU is the default Cloud Run Job vCPU allocation used for compute cost estimation.
+	DefaultVCPU = 2
+	// MaxVCPU is the upper bound for Cloud Run Job vCPU allocation.
+	MaxVCPU = 32
+	// DefaultMemoryGiB is the default Cloud Run Job memory allocation (GiB) used for compute cost estimation.
+	DefaultMemoryGiB = 8
+	// MaxMemoryGiB is the upper bound for Cloud Run Job memory allocation (GiB).
+	MaxMemoryGiB = 128
 	// MaxContainerArgs caps optional Cloud Run container argument overrides.
 	MaxContainerArgs = 16
 
@@ -80,6 +88,8 @@ type RunnerSpec struct {
 	TimeoutS         int      `json:"timeout_s,omitempty"`
 	MaxConcurrent    int      `json:"max_concurrent,omitempty"`
 	JobMaxConcurrent int      `json:"job_max_concurrent,omitempty"`
+	VCPU             int      `json:"vcpu,omitempty"`
+	MemoryGiB        int      `json:"memory_gib,omitempty"`
 	ContainerArgs    []string `json:"container_args,omitempty"`
 }
 
@@ -185,18 +195,34 @@ func (r *RunnerSpec) EffectiveJobMaxConcurrent() int {
 	return r.EffectiveMaxConcurrent()
 }
 
+// EffectiveVCPU returns the configured vCPU count or DefaultVCPU when omitted.
+func (r *RunnerSpec) EffectiveVCPU() int {
+	if r == nil || r.VCPU <= 0 {
+		return DefaultVCPU
+	}
+	return r.VCPU
+}
+
+// EffectiveMemoryGiB returns the configured memory allocation in GiB or DefaultMemoryGiB when omitted.
+func (r *RunnerSpec) EffectiveMemoryGiB() int {
+	if r == nil || r.MemoryGiB <= 0 {
+		return DefaultMemoryGiB
+	}
+	return r.MemoryGiB
+}
+
 // Validate enforces strict runner configuration rules.
 // A nil spec or kind ""/"local" forbids cloud-only fields.
 // Kind "cloud_run" requires safe GCP project, region, job, and gcs_bucket identifiers
-// and bounds timeout_s (<= 14400), max_concurrent (<= 16), and job_max_concurrent (<= 16).
+// and bounds timeout_s (<= 14400), max_concurrent (<= 16), job_max_concurrent (<= 16), vcpu (<= 32), and memory_gib (<= 128).
 func (r *RunnerSpec) Validate() error {
 	if r == nil {
 		return nil
 	}
 	switch r.Kind {
 	case "", RunnerKindLocal:
-		if r.Project != "" || r.Region != "" || r.Job != "" || r.GCSBucket != "" || r.TimeoutS != 0 || r.MaxConcurrent != 0 || r.JobMaxConcurrent != 0 || len(r.ContainerArgs) > 0 {
-			return errors.New("runner: local runner forbids cloud-only fields (project, region, job, gcs_bucket, timeout_s, max_concurrent, job_max_concurrent, container_args)")
+		if r.Project != "" || r.Region != "" || r.Job != "" || r.GCSBucket != "" || r.TimeoutS != 0 || r.MaxConcurrent != 0 || r.JobMaxConcurrent != 0 || r.VCPU != 0 || r.MemoryGiB != 0 || len(r.ContainerArgs) > 0 {
+			return errors.New("runner: local runner forbids cloud-only fields (project, region, job, gcs_bucket, timeout_s, max_concurrent, job_max_concurrent, vcpu, memory_gib, container_args)")
 		}
 		return nil
 	case RunnerKindCloudRun:
@@ -220,6 +246,12 @@ func (r *RunnerSpec) Validate() error {
 		}
 		if r.JobMaxConcurrent < 0 || r.JobMaxConcurrent > MaxMaxConcurrent {
 			return fmt.Errorf("runner: job_max_concurrent %d out of range [0, %d]", r.JobMaxConcurrent, MaxMaxConcurrent)
+		}
+		if r.VCPU < 0 || r.VCPU > MaxVCPU {
+			return fmt.Errorf("runner: vcpu %d out of range [0, %d]", r.VCPU, MaxVCPU)
+		}
+		if r.MemoryGiB < 0 || r.MemoryGiB > MaxMemoryGiB {
+			return fmt.Errorf("runner: memory_gib %d out of range [0, %d]", r.MemoryGiB, MaxMemoryGiB)
 		}
 		if len(r.ContainerArgs) > MaxContainerArgs {
 			return fmt.Errorf("runner: container_args has %d entries, max %d", len(r.ContainerArgs), MaxContainerArgs)

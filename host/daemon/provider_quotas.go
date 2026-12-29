@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -498,6 +499,36 @@ func (d *Daemon) getProviderQuotas(ctx context.Context, forceRefresh bool) (surf
 
 	snap, byBucket, ttl = d.probeProviderQuotas(ctx, now)
 	return snap, byBucket
+}
+
+// providerQuotaHeadroomBps computes a provider's bottleneck headroom in basis
+// points (1% = 100 bps) as the minimum of round((allowance_percent - used_percent) * 100)
+// across all reported windows, defaulting to 0 when no windows are available.
+func providerQuotaHeadroomBps(item providerQuotaItem) int {
+	if len(item.Windows) == 0 {
+		return 0
+	}
+	minBps := int(math.Round((item.Windows[0].AllowancePercent - item.Windows[0].UsedPercent) * 100))
+	for _, w := range item.Windows[1:] {
+		bps := int(math.Round((w.AllowancePercent - w.UsedPercent) * 100))
+		if bps < minBps {
+			minBps = bps
+		}
+	}
+	return minBps
+}
+
+// providerQuotaSnapshotForRouting returns the cached per-bucket provider quota
+// map for dynamic routing, or nil when provider quotas are unconfigured or unavailable.
+func (d *Daemon) providerQuotaSnapshotForRouting(ctx context.Context) map[string]providerQuotaItem {
+	if d.providerQuotaProbe == nil && !d.providerQuotaEnabled {
+		return nil
+	}
+	snap, byBucket := d.getProviderQuotas(ctx, false)
+	if !snap.Available || len(byBucket) == 0 {
+		return nil
+	}
+	return byBucket
 }
 
 // providerQuotaAllowsBucket reports whether the pre-flight AI provider pace-line

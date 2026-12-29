@@ -55,6 +55,8 @@ func TestRunnerSpecValidation(t *testing.T) {
 			TimeoutS:         MaxTimeoutS,
 			MaxConcurrent:    MaxMaxConcurrent,
 			JobMaxConcurrent: MaxMaxConcurrent,
+			VCPU:             MaxVCPU,
+			MemoryGiB:        MaxMemoryGiB,
 			ContainerArgs:    []string{"episode", "run-remote", "--work-dir", "/tmp/work"},
 		}},
 		{"cloud_run_job_max_concurrent_one", RunnerSpec{
@@ -109,6 +111,25 @@ func TestRunnerSpecValidation(t *testing.T) {
 	if _, _, _, ok := ParseExecutionJobKey("not-a-valid-exec"); ok {
 		t.Fatal("ParseExecutionJobKey accepted malformed execution name")
 	}
+	if def.EffectiveVCPU() != DefaultVCPU || def.EffectiveMemoryGiB() != DefaultMemoryGiB {
+		t.Fatalf("unexpected compute defaults: vcpu=%d memory_gib=%d", def.EffectiveVCPU(), def.EffectiveMemoryGiB())
+	}
+	if nilSpec.EffectiveVCPU() != DefaultVCPU || nilSpec.EffectiveMemoryGiB() != DefaultMemoryGiB {
+		t.Fatalf("unexpected nil compute defaults: vcpu=%d memory_gib=%d", nilSpec.EffectiveVCPU(), nilSpec.EffectiveMemoryGiB())
+	}
+	custom := def
+	custom.VCPU = 4
+	custom.MemoryGiB = 16
+	if custom.EffectiveVCPU() != 4 || custom.EffectiveMemoryGiB() != 16 {
+		t.Fatalf("unexpected custom compute values: vcpu=%d memory_gib=%d", custom.EffectiveVCPU(), custom.EffectiveMemoryGiB())
+	}
+	rawDef, err := json.Marshal(def)
+	if err != nil {
+		t.Fatalf("marshal default spec: %v", err)
+	}
+	if strings.Contains(string(rawDef), `"vcpu"`) || strings.Contains(string(rawDef), `"memory_gib"`) {
+		t.Fatalf("zero vcpu/memory_gib must be omitted from JSON to preserve preset_sha256: %s", string(rawDef))
+	}
 
 	invalidCases := []struct {
 		name string
@@ -134,6 +155,12 @@ func TestRunnerSpecValidation(t *testing.T) {
 		{"negative_job_max_concurrent", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", JobMaxConcurrent: -1}},
 		{"over_max_job_max_concurrent", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", JobMaxConcurrent: MaxMaxConcurrent + 1}},
 		{"local_with_container_args", RunnerSpec{Kind: RunnerKindLocal, ContainerArgs: []string{"--flag"}}},
+		{"local_with_vcpu", RunnerSpec{Kind: RunnerKindLocal, VCPU: 2}},
+		{"local_with_memory_gib", RunnerSpec{Kind: "", MemoryGiB: 8}},
+		{"negative_vcpu", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", VCPU: -1}},
+		{"over_max_vcpu", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", VCPU: MaxVCPU + 1}},
+		{"negative_memory_gib", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", MemoryGiB: -1}},
+		{"over_max_memory_gib", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", MemoryGiB: MaxMemoryGiB + 1}},
 		{"too_many_container_args", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", ContainerArgs: make([]string, MaxContainerArgs+1)}},
 		{"newline_in_container_args", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", ContainerArgs: []string{"ok", "bad\narg"}}},
 		{"nul_in_container_args", RunnerSpec{Kind: RunnerKindCloudRun, Project: "sunholo-world-dev", Region: "europe-west1", Job: "job1", GCSBucket: "my-bucket", ContainerArgs: []string{"bad\x00arg"}}},
