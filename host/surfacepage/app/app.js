@@ -2587,6 +2587,79 @@
     return `<div class="live-tab" data-live-root><div class="live-bar" data-live-bar>${header}</div><div class="live-feed-wrap" data-live-feed-wrap>${body}</div>${composer}</div>`;
   }
 
+  const overviewEpisode = node => node.episode || node.trajectoryEpisode || node.run?.episode || '';
+
+  function overviewViewsHTML(node) {
+    const episode = overviewEpisode(node);
+    if (!episode) return '';
+    const finished = node.kind !== 'open' || agentStateOf(node) === 'done' ||
+      ['merged', 'closed', 'ended', 'failed'].includes(node.open?.state);
+    const brief = [summaryOf(node) || node.open?.label || node.title || episode];
+    const files = node.landedFileCount ?? node.landedFiles?.length;
+    if (files != null) brief.push(files + (files === 1 ? ' changed file' : ' changed files'));
+    const empty = finished ? '<strong>Episode brief</strong> · ' + esc(brief.join(' · ')) : 'No views yet';
+    return `<section class="overview-views" aria-label="Episode views" data-overview-views="${esc(episode)}"><div class="muted" data-views-empty hidden>${empty}</div><div class="review-a2ui-grid" data-views-grid></div></section>`;
+  }
+
+  // Keep the mounted cards across unchanged stack refreshes. A replaced panel
+  // or a new selection must never receive the previous episode's response.
+  function createOverviewViews(read, renderer) {
+    let host, request, signature, controllers = [];
+    function unmount() {
+      for (const ctrl of controllers) ctrl?.destroy?.();
+      controllers = [];
+      signature = null;
+    }
+    function clear() {
+      request?.abort();
+      request = null;
+      unmount();
+      host = null;
+    }
+    async function show(front, node, tab, refresh = false) {
+      const next = front?.querySelector('[data-overview-views]');
+      if (host !== next) clear();
+      if (!next || tab !== 'overview' || !renderer?.mountView) return;
+      if (refresh && host && (request || (signature && !isLiveEpisodeState(node)))) return;
+      host = next;
+      const episode = host.dataset.overviewViews;
+      request?.abort();
+      const ctrl = request = new AbortController();
+      const res = await read(episodeViewsPath(episode), ctrl.signal).catch(() => null);
+      if (ctrl.signal.aborted) return;
+      request = null;
+      const empty = host.querySelector('[data-views-empty]');
+      const grid = host.querySelector('[data-views-grid]');
+      const body = res?.body;
+      if (!res?.ok || body?.schema !== 'world/surface-episode-views/v1' ||
+          body.episode !== episode || !Array.isArray(body.views)) {
+        if (!signature) {
+          empty.hidden = true;
+          grid.classList.add('muted');
+          grid.textContent = 'Episode views unavailable';
+        }
+        return;
+      }
+      const views = normalizeEpisodeViews(node, null, body.views);
+      const key = JSON.stringify(views);
+      if (signature === key) return;
+      unmount();
+      grid.classList.remove('muted');
+      grid.replaceChildren();
+      empty.hidden = views.length > 0;
+      for (const view of views) {
+        const card = grid.ownerDocument.createElement('div');
+        card.className = 'review-a2ui-card';
+        grid.append(card);
+        controllers.push(renderer.mountView(card, view, {
+          mode: 'agent', hostContext: {episodeId: episode, grades: {}, resolvedObjects: new Set(), states: {}, outputs: {}},
+        }));
+      }
+      signature = key;
+    }
+    return {show, clear};
+  }
+
   function nodeLayout(F, bar, head, overview, tab, activity, trust = '', conv = null, convNewest = true, liveFeed = null) {
     if (tab === 'run' || tab === 'trajectory') tab = F.run || F.trajectoryEpisode ? 'audit' : 'checks';
     const run = inspectionHTML(F);
@@ -2596,7 +2669,7 @@
     const fileCount = (activity?.writes?.length || 0) || (F.landedFileCount || F.landedFiles?.length || 0);
     const filesLabel = fileCount > 0 ? `Files · ${fileCount}` : 'Files';
     const sections = [
-      ['overview', 'Overview', overview],
+      ['overview', 'Overview', overviewViewsHTML(F) + overview],
     ];
     if (hasLive) {
       const liveCount = liveFeed?.entries?.length || 0;
@@ -4691,7 +4764,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, decisionNodesOf, notifications, isSharedKey, sourcesHTML, todayHTML, refusedReposHTML, openRunningHTML, agentStateOf, agentStatePillHTML, episodeLifecyclePill, episodePrimaryActionHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRefreshDelay, clampTip, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
+    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, createOverviewViews, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview,
     projectFilter: {
       PINNED_PROJECTS_STORAGE_KEY, HIDE_SCHEDULED_STORAGE_KEY, PROJECT_FILTER_ACTIVE_THRESHOLD, ROUTINE_SCHEDULED_PREFIXES,
@@ -7986,6 +8059,8 @@
 
   const trajectoryVisible = tab => tab === 'audit';
 
+  const overviewViews = createOverviewViews(getJSON, globalThis.WorldA2UI);
+
   function selectNodeTab(tab) {
     if (tab === 'run' || tab === 'trajectory') tab = $('front')?.querySelector('[data-node-tab="audit"]') ? 'audit' : 'checks';
     const front = $('front'), chosen = front?.querySelector(`[data-node-tab="${tab}"]`);
@@ -8001,6 +8076,7 @@
     }
     for (const panel of front.querySelectorAll('[data-node-panel]')) panel.hidden = panel.dataset.nodePanel !== tab;
     selectedNodeTab = tab;
+    overviewViews.show(front, F, tab);
     if (finishCheck?.rows) paintFinishLinks(finishCheck.rows);
     const summary = front.querySelector('.stack-body');
     summary.scrollTop = 0;
@@ -8040,6 +8116,13 @@
 
   // updateNode turns was into now, replacing only the nodes that differ. The trajectory loads itself.
   function updateNode(was, now) {
+    // The grid owns mounted A2UI controllers. Preserve it when only the
+    // surrounding overview changes, and replace the whole host for a new brief.
+    if (was.nodeType === 1 && was.matches('[data-overview-views]')) {
+      if (was.dataset.overviewViews !== now.dataset?.overviewViews ||
+          was.querySelector('[data-views-empty]').textContent !== now.querySelector('[data-views-empty]').textContent) was.replaceWith(now);
+      return;
+    }
     if (was.isEqualNode(now) || (was.nodeType === 1 && was.matches('[data-trajectory-body]'))) return;
     if (was.nodeType !== 1 || was.nodeName !== now.nodeName || !now.childNodes.length ||
         was.childNodes.length !== now.childNodes.length) { was.replaceWith(now); return; }
@@ -8103,6 +8186,7 @@
     const shape = frontShape();
     if (!live || !patchFront(shape)) rebuildFront();
     shownFront = {brane: F.brane, shape};
+    overviewViews.show($('front'), F, selectedNodeTab, live);
     loadEpisodeFiles($('front'));
     loadEpisodeConversation($('front'));
     loadEpisodeLive($('front'));
@@ -8862,6 +8946,7 @@
     resetEpisodeConversation();
     resetEpisodeLive();
     selectedNodeTab = 'overview';
+    overviewViews.clear();
     globalThis.WorldNodeTrajectory?.clear();
     if (st.d === 0) {
       if (camera.active) chooseAngle(false, {keyboard:headRibbon.contains(document.activeElement)});

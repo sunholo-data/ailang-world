@@ -2216,6 +2216,8 @@ a.ep-act-btn { text-decoration: none; display: inline-flex; align-items: center;
   margin: 0; font: 700 13px/1.2 var(--font); text-transform: uppercase;
   letter-spacing: 0.05em; color: var(--sub);
 }
+.overview-views { margin-bottom: 12px; min-width: 0; overflow-wrap: anywhere; }
+.overview-views [data-views-empty][hidden] { display: none; }
 .review-a2ui-grid { display: flex; flex-direction: column; gap: 14px; }
 .review-a2ui-card {
   padding: 14px; border-radius: 10px; border: 1px solid var(--cardLine);
