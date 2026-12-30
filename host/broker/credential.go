@@ -1,10 +1,14 @@
 package broker
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/sunholo-data/ailang-world/host/childenv"
@@ -42,22 +46,40 @@ func AssertNoAmbientRegistryCredential(environ []string) error {
 	return nil
 }
 
-// RegistryCredentialProvider yields the registry API key for exactly one live
-// publish dispatch. Implementations return the bytes; they never retain them,
-// never log them, and are never consulted on the dry-run path.
-type RegistryCredentialProvider interface {
+// CredentialProvider yields secret bytes on demand for one host-mediated
+// operation (such as a live registry publish or an egress proxy request).
+// Implementations return fresh bytes; they never retain secrets in long-lived
+// memory, never expose them in String() output or logs, and are never
+// consulted before capability checks succeed.
+type CredentialProvider interface {
 	Credential() ([]byte, error)
 }
 
-// FileRegistryCredentialProvider reads the credential from a mode-0600 regular
-// file outside the working tree.
+// RegistryCredentialProvider is an alias for CredentialProvider kept for
+// existing registry-publish callers.
+type RegistryCredentialProvider = CredentialProvider
+
+// FileCredentialProvider reads a secret from a mode-0600 regular file outside
+// a working tree.
 //
 // Only the PATH is a field. The bytes are read on demand and returned to the
 // caller, so nothing in this object, its String form, or any structure derived
 // from it can carry the secret — which is what makes "never stored in an
 // object" checkable rather than a promise.
-type FileRegistryCredentialProvider struct {
+type FileCredentialProvider struct {
 	path string
+}
+
+// FileRegistryCredentialProvider is an alias for FileCredentialProvider kept
+// for existing registry-publish callers.
+type FileRegistryCredentialProvider = FileCredentialProvider
+
+// String formats only the provider's file path, never any credential bytes.
+func (p *FileCredentialProvider) String() string {
+	if p == nil {
+		return "FileCredentialProvider(<nil>)"
+	}
+	return fmt.Sprintf("FileCredentialProvider(%q)", p.path)
 }
 
 // CredentialFileError reports a refused credential file. It names the path and
@@ -68,19 +90,18 @@ type CredentialFileError struct {
 }
 
 func (e *CredentialFileError) Error() string {
-	return fmt.Sprintf("broker: registry credential file %q: %s", e.Path, e.Why)
+	return fmt.Sprintf("broker: credential file %q: %s", e.Path, e.Why)
 }
 
-// NewFileRegistryCredentialProvider validates the credential file's location
-// and mode at construction, so a misplaced or world-readable secret is a
-// startup failure rather than a surprise at the one moment an irreversible
-// publish is already authorized.
+// NewFileCredentialProvider validates the credential file's location and mode
+// at construction, so a misplaced or world-readable secret fails closed before
+// any authorized dispatch.
 //
 // repoRoot is the working tree the secret must NOT live inside. It is required
 // rather than optional: a tree-relative secret is one `git add -A` from being
 // committed, and this constructor is the only place that can see the two paths
 // together.
-func NewFileRegistryCredentialProvider(path, repoRoot string) (*FileRegistryCredentialProvider, error) {
+func NewFileCredentialProvider(path, repoRoot string) (*FileCredentialProvider, error) {
 	if !filepath.IsAbs(path) {
 		return nil, &CredentialFileError{Path: path, Why: "path is not absolute"}
 	}
@@ -112,13 +133,19 @@ func NewFileRegistryCredentialProvider(path, repoRoot string) (*FileRegistryCred
 			Why:  fmt.Sprintf("mode is %#o, want exactly 0600", perm),
 		}
 	}
-	return &FileRegistryCredentialProvider{path: resolved}, nil
+	return &FileCredentialProvider{path: resolved}, nil
+}
+
+// NewFileRegistryCredentialProvider validates and returns a mode-0600 file
+// credential provider for registry publish.
+func NewFileRegistryCredentialProvider(path, repoRoot string) (*FileRegistryCredentialProvider, error) {
+	return NewFileCredentialProvider(path, repoRoot)
 }
 
 // Credential reads and returns the secret bytes. The mode is re-checked on
 // every read because construction and dispatch are separated in time and a
 // file can be chmod'ed between them.
-func (p *FileRegistryCredentialProvider) Credential() ([]byte, error) {
+func (p *FileCredentialProvider) Credential() ([]byte, error) {
 	info, err := os.Lstat(p.path)
 	if err != nil {
 		return nil, &CredentialFileError{Path: p.path, Why: "stat: " + err.Error()}
@@ -143,15 +170,70 @@ func (p *FileRegistryCredentialProvider) Credential() ([]byte, error) {
 	return secret, nil
 }
 
-// redactSecret removes every occurrence of secret from text.
+// RedactSecret removes every occurrence of secret (raw, URL query/path-encoded,
+// standard/URL-safe/raw base64, and JSON-escaped forms) from text, replacing
+// each match with marker. It returns the redacted string and total replacements.
 //
-// An empty secret is returned unchanged rather than replaced: strings.Replace
-// with an empty `old` inserts the marker between every rune, which would turn
-// a harmless dry-run transcript into unreadable noise and — worse — would make
-// the redaction assertion pass for a reason unrelated to the secret.
-func redactSecret(text string, secret []byte) string {
-	if len(secret) == 0 {
-		return text
+// An empty secret is returned unchanged with 0 replacements so callers never
+// corrupt benign text or make redaction assertions pass vacuously.
+func RedactSecret(text string, secret []byte, marker string) (string, int) {
+	if len(secret) == 0 || text == "" {
+		return text, 0
 	}
-	return strings.ReplaceAll(text, string(secret), redactedMarker)
+	if marker == "" {
+		marker = "[REDACTED]"
+	}
+	raw := string(secret)
+	queryEsc := url.QueryEscape(raw)
+	pathEsc := url.PathEscape(raw)
+	candidates := []string{
+		raw,
+		queryEsc,
+		pathEsc,
+		base64.StdEncoding.EncodeToString(secret),
+		base64.RawStdEncoding.EncodeToString(secret),
+		base64.URLEncoding.EncodeToString(secret),
+		base64.RawURLEncoding.EncodeToString(secret),
+	}
+	for _, s := range []string{raw, queryEsc, pathEsc} {
+		if jb, err := json.Marshal(s); err == nil && len(jb) >= 2 {
+			candidates = append(candidates, string(jb[1:len(jb)-1]))
+		}
+	}
+	seen := make(map[string]struct{}, len(candidates))
+	unique := make([]string, 0, len(candidates))
+	for _, c := range candidates {
+		if c == "" {
+			continue
+		}
+		if _, ok := seen[c]; ok {
+			continue
+		}
+		seen[c] = struct{}{}
+		unique = append(unique, c)
+	}
+	// Replace longest variants first so padded base64 or URL-escaped forms are
+	// scrubbed cleanly before shorter prefix/raw variants.
+	sort.Slice(unique, func(i, j int) bool {
+		if len(unique[i]) != len(unique[j]) {
+			return len(unique[i]) > len(unique[j])
+		}
+		return unique[i] < unique[j]
+	})
+	total := 0
+	out := text
+	for _, needle := range unique {
+		if n := strings.Count(out, needle); n > 0 {
+			out = strings.ReplaceAll(out, needle, marker)
+			total += n
+		}
+	}
+	return out, total
+}
+
+// redactSecret removes every occurrence of secret from text using the registry
+// marker.
+func redactSecret(text string, secret []byte) string {
+	out, _ := RedactSecret(text, secret, redactedMarker)
+	return out
 }

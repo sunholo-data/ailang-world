@@ -1,0 +1,362 @@
+module sketches/egressproxy
+
+import std/string (length as strLength, startsWith, endsWith, contains, substring)
+
+-- Row 294 (design_docs/planned/w-credential-egress-proxy.md, ratified 2026-12-17: D-PROXY-1..4 = A):
+-- Pure capability, validation, and refusal-order laws for the host-side credential-injecting
+-- egress proxy. Mirrors: host/egressproxy/law.go (TestEgressProxyLawDrift).
+
+-- D-PROXY-3 = A: Net.Proxy is the sole blind-use effect; Secret.Read is explicitly refused.
+export func egressEffectAllowed(effect: string) -> bool ! {}
+ensures { result == (effect == "Net.Proxy") }
+tests [
+  ("Net.Proxy", true),
+  ("Secret.Read", false),
+  ("Http.Egress", false),
+  ("Registry.Publish", false),
+  ("", false)
+]
+{ effect == "Net.Proxy" }
+
+-- Opaque secret handle name (D-PROXY-1 = A): 1..64 chars, no whitespace, slashes, colons,
+-- wildcards, or traversal markers. Detailed character-class rules are enforced alongside this
+-- pure length/grammar floor.
+export func egressHandleNameOk(name: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(name) >= 1 && strLength(name) <= 64
+    && not startsWith(name, "-")
+    && not startsWith(name, ".")
+    && not endsWith(name, ".")
+    && not contains(name, " ")
+    && not contains(name, "/")
+    && not contains(name, ":")
+    && not contains(name, "*")
+    && not contains(name, "..")
+  )
+}
+tests [
+  ("github-ro", true),
+  ("anthropic_api", true),
+  ("gcp.bq.v1", true),
+  ("", false),
+  ("-bad", false),
+  (".hidden", false),
+  ("trailing.", false),
+  ("has space", false),
+  ("a/b", false),
+  ("world-secret:dup", false),
+  ("wild*", false),
+  ("a..b", false)
+]
+{
+  strLength(name) >= 1 && strLength(name) <= 64
+    && not startsWith(name, "-")
+    && not startsWith(name, ".")
+    && not endsWith(name, ".")
+    && not contains(name, " ")
+    && not contains(name, "/")
+    && not contains(name, ":")
+    && not contains(name, "*")
+    && not contains(name, "..")
+}
+
+-- Allowlisted upstream host grammar: exact lowercase origin hostname, never wildcarded,
+-- never loopback or cloud-metadata literal. Post-DNS IP checks run separately at dial time.
+export func egressHostOk(host: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(host) >= 1 && strLength(host) <= 253
+    && not startsWith(host, ".")
+    && not endsWith(host, ".")
+    && not contains(host, "..")
+    && not contains(host, "*")
+    && not contains(host, " ")
+    && not contains(host, "/")
+    && not contains(host, "?")
+    && not contains(host, "#")
+    && not contains(host, "@")
+    && not contains(host, ":")
+    && host != "localhost"
+    && not endsWith(host, ".localhost")
+    && host != "127.0.0.1"
+    && host != "0.0.0.0"
+    && host != "169.254.169.254"
+    && host != "metadata.google.internal"
+  )
+}
+tests [
+  ("api.github.com", true),
+  ("bigquery.googleapis.com", true),
+  ("api.anthropic.com", true),
+  ("", false),
+  ("*", false),
+  ("*.github.com", false),
+  (".example.com", false),
+  ("example.com.", false),
+  ("a..example.com", false),
+  ("api.github.com:443", false),
+  ("user@api.github.com", false),
+  ("api.github.com/repos", false),
+  ("localhost", false),
+  ("sub.localhost", false),
+  ("127.0.0.1", false),
+  ("0.0.0.0", false),
+  ("169.254.169.254", false),
+  ("metadata.google.internal", false)
+]
+{
+  strLength(host) >= 1 && strLength(host) <= 253
+    && not startsWith(host, ".")
+    && not endsWith(host, ".")
+    && not contains(host, "..")
+    && not contains(host, "*")
+    && not contains(host, " ")
+    && not contains(host, "/")
+    && not contains(host, "?")
+    && not contains(host, "#")
+    && not contains(host, "@")
+    && not contains(host, ":")
+    && host != "localhost"
+    && not endsWith(host, ".localhost")
+    && host != "127.0.0.1"
+    && host != "0.0.0.0"
+    && host != "169.254.169.254"
+    && host != "metadata.google.internal"
+}
+
+-- D-PROXY-2 = A: CONNECT (TLS MITM tunnel) and TRACE are unconditionally refused.
+export func egressMethodAllowed(method: string) -> bool ! {}
+ensures {
+  result == (
+    method == "GET" || method == "HEAD" || method == "POST"
+    || method == "PUT" || method == "PATCH" || method == "DELETE"
+    || method == "OPTIONS"
+  )
+}
+tests [
+  ("GET", true),
+  ("HEAD", true),
+  ("POST", true),
+  ("PUT", true),
+  ("PATCH", true),
+  ("DELETE", true),
+  ("OPTIONS", true),
+  ("CONNECT", false),
+  ("TRACE", false),
+  ("get", false),
+  ("", false)
+]
+{
+  method == "GET" || method == "HEAD" || method == "POST"
+    || method == "PUT" || method == "PATCH" || method == "DELETE"
+    || method == "OPTIONS"
+}
+
+-- Request path safety floor: leading slash, <= 2048 chars, no traversal segments or backslashes.
+export func egressPathSafe(path: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(path) >= 1 && strLength(path) <= 2048
+    && startsWith(path, "/")
+    && not contains(path, "/../")
+    && not endsWith(path, "/..")
+    && not contains(path, "/./")
+    && not endsWith(path, "/.")
+    && not contains(path, "\\")
+    && not contains(path, " ")
+  )
+}
+tests [
+  ("/", true),
+  ("/repos/sunholo-data/ailang-world", true),
+  ("/v1/messages", true),
+  ("", false),
+  ("repos/sunholo-data", false),
+  ("/repos/../secret", false),
+  ("/repos/..", false),
+  ("/repos/./issues", false),
+  ("/repos/.", false),
+  ("/repos\\secret", false),
+  ("/repos/has space", false)
+]
+{
+  strLength(path) >= 1 && strLength(path) <= 2048
+    && startsWith(path, "/")
+    && not contains(path, "/../")
+    && not endsWith(path, "/..")
+    && not contains(path, "/./")
+    && not endsWith(path, "/.")
+    && not contains(path, "\\")
+    && not contains(path, " ")
+}
+
+-- Path prefix matching on segment boundaries: "/v1/items" matches "/v1/items" and "/v1/items/1",
+-- never "/v1/items-other". "/" matches any safe path.
+export func egressPathMatchesPrefix(path: string, prefix: string) -> bool ! {}
+ensures {
+  result == (
+    egressPathSafe(path)
+    && egressPathSafe(prefix)
+    && (
+      prefix == "/"
+      || (endsWith(prefix, "/") && startsWith(path, prefix))
+      || (not endsWith(prefix, "/") && (path == prefix || (startsWith(path, prefix) && substring(path, strLength(prefix), strLength(prefix) + 1) == "/")))
+    )
+  )
+}
+tests [
+  (("/repos/sunholo-data/ailang", "/repos/sunholo-data/"), true),
+  (("/repos/sunholo-data/", "/repos/sunholo-data/"), true),
+  (("/repos/sunholo-data", "/repos/sunholo-data"), true),
+  (("/repos/sunholo-data/issues", "/repos/sunholo-data"), true),
+  (("/repos/sunholo-data-evil/issues", "/repos/sunholo-data"), false),
+  (("/repos/other/x", "/repos/sunholo-data/"), false),
+  (("/any/path", "/"), true),
+  (("/repos/../other", "/repos/"), false),
+  (("relative", "/"), false)
+]
+{
+  egressPathSafe(path)
+    && egressPathSafe(prefix)
+    && (
+      prefix == "/"
+      || (endsWith(prefix, "/") && startsWith(path, prefix))
+      || (not endsWith(prefix, "/") && (path == prefix || (startsWith(path, prefix) && substring(path, strLength(prefix), strLength(prefix) + 1) == "/")))
+    )
+}
+
+-- Target injection header name safety: non-empty, <= 64 chars, never hop-by-hop or framing headers.
+export func egressHeaderNameSafe(name: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(name) >= 1 && strLength(name) <= 64
+    && not contains(name, " ")
+    && not contains(name, ":")
+    && name != "Host"
+    && name != "Connection"
+    && name != "Transfer-Encoding"
+    && name != "Content-Length"
+    && name != "Proxy-Authorization"
+    && name != "X-World-Secret"
+    && name != "X-World-Proxy-Token"
+  )
+}
+tests [
+  ("Authorization", true),
+  ("X-Api-Key", true),
+  ("x-goog-api-key", true),
+  ("", false),
+  ("Bad Header", false),
+  ("Bad:Header", false),
+  ("Host", false),
+  ("Connection", false),
+  ("Transfer-Encoding", false),
+  ("Content-Length", false),
+  ("Proxy-Authorization", false),
+  ("X-World-Secret", false),
+  ("X-World-Proxy-Token", false)
+]
+{
+  strLength(name) >= 1 && strLength(name) <= 64
+    && not contains(name, " ")
+    && not contains(name, ":")
+    && name != "Host"
+    && name != "Connection"
+    && name != "Transfer-Encoding"
+    && name != "Content-Length"
+    && name != "Proxy-Authorization"
+    && name != "X-World-Secret"
+    && name != "X-World-Proxy-Token"
+}
+
+-- D-PROXY-4 = A: 3xx responses are returned verbatim (redacted) to the child, never auto-followed.
+export func egressStatusIsRedirect(statusCode: int) -> bool ! {}
+ensures { result == (statusCode >= 300 && statusCode <= 399) }
+tests [
+  (200, false),
+  (299, false),
+  (300, true),
+  (301, true),
+  (302, true),
+  (307, true),
+  (308, true),
+  (399, true),
+  (400, false)
+]
+{ statusCode >= 300 && statusCode <= 399 }
+
+-- Budget debit law: debited before upstream dispatch, never negative.
+export func egressBudgetNext(remaining: int) -> int ! {}
+requires { remaining > 0 }
+ensures { result == remaining - 1 && result >= 0 }
+tests [
+  (1, 0),
+  (2, 1),
+  (10, 9)
+]
+{ remaining - 1 }
+
+-- Exact refusal precedence order before ANY credential provider load.
+-- Returns "allow" iff every capability, safety, handle-binding, budget, and SSRF predicate holds.
+export func egressRequestRefusal(
+  sessionOk: bool,
+  methodAllowed: bool,
+  hostValid: bool,
+  pathSafe: bool,
+  hostAllowed: bool,
+  pathAllowed: bool,
+  handlePresent: bool,
+  handleGranted: bool,
+  handleBoundToHost: bool,
+  budgetRemaining: int,
+  ipPublic: bool
+) -> string ! {}
+ensures {
+  ((result == "allow") == (
+    sessionOk && methodAllowed && hostValid && pathSafe && hostAllowed && pathAllowed
+    && handlePresent && handleGranted && handleBoundToHost && budgetRemaining > 0 && ipPublic
+  ))
+  && (sessionOk || result == "unauthorized_session")
+  && (not sessionOk || methodAllowed || result == "method_denied")
+  && (not sessionOk || not methodAllowed || hostValid || result == "invalid_host")
+  && (not sessionOk || not methodAllowed || not hostValid || pathSafe || result == "invalid_path")
+  && (not sessionOk || not methodAllowed || not hostValid || not pathSafe || hostAllowed || result == "host_denied")
+  && (not sessionOk || not methodAllowed || not hostValid || not pathSafe || not hostAllowed || pathAllowed || result == "path_denied")
+  && (not sessionOk || not methodAllowed || not hostValid || not pathSafe || not hostAllowed || not pathAllowed || handlePresent || result == "handle_missing")
+  && (not sessionOk || not methodAllowed || not hostValid || not pathSafe || not hostAllowed || not pathAllowed || not handlePresent || handleGranted || result == "handle_denied")
+  && (not sessionOk || not methodAllowed || not hostValid || not pathSafe || not hostAllowed || not pathAllowed || not handlePresent || not handleGranted || handleBoundToHost || result == "handle_host_mismatch")
+  && (not sessionOk || not methodAllowed || not hostValid || not pathSafe || not hostAllowed || not pathAllowed || not handlePresent || not handleGranted || not handleBoundToHost || budgetRemaining > 0 || result == "budget_exhausted")
+  && (not sessionOk || not methodAllowed || not hostValid || not pathSafe || not hostAllowed || not pathAllowed || not handlePresent || not handleGranted || not handleBoundToHost || budgetRemaining <= 0 || ipPublic || result == "ssrf_blocked")
+}
+tests [
+  ((true, true, true, true, true, true, true, true, true, 5, true), "allow"),
+  ((true, true, true, true, true, true, true, true, true, 1, true), "allow"),
+  ((false, true, true, true, true, true, true, true, true, 5, true), "unauthorized_session"),
+  ((false, false, false, false, false, false, false, false, false, 0, false), "unauthorized_session"),
+  ((true, false, false, false, false, false, false, false, false, 0, false), "method_denied"),
+  ((true, true, false, false, false, false, false, false, false, 0, false), "invalid_host"),
+  ((true, true, true, false, false, false, false, false, false, 0, false), "invalid_path"),
+  ((true, true, true, true, false, false, false, false, false, 0, false), "host_denied"),
+  ((true, true, true, true, true, false, false, false, false, 0, false), "path_denied"),
+  ((true, true, true, true, true, true, false, false, false, 0, false), "handle_missing"),
+  ((true, true, true, true, true, true, true, false, false, 0, false), "handle_denied"),
+  ((true, true, true, true, true, true, true, true, false, 0, false), "handle_host_mismatch"),
+  ((true, true, true, true, true, true, true, true, true, 0, false), "budget_exhausted"),
+  ((true, true, true, true, true, true, true, true, true, -1, true), "budget_exhausted"),
+  ((true, true, true, true, true, true, true, true, true, 1, false), "ssrf_blocked")
+]
+{
+  if not sessionOk then "unauthorized_session"
+  else if not methodAllowed then "method_denied"
+  else if not hostValid then "invalid_host"
+  else if not pathSafe then "invalid_path"
+  else if not hostAllowed then "host_denied"
+  else if not pathAllowed then "path_denied"
+  else if not handlePresent then "handle_missing"
+  else if not handleGranted then "handle_denied"
+  else if not handleBoundToHost then "handle_host_mismatch"
+  else if budgetRemaining <= 0 then "budget_exhausted"
+  else if not ipPublic then "ssrf_blocked"
+  else "allow"
+}
