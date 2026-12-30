@@ -384,6 +384,59 @@ ctrl.destroy();
 // 8. buildAppPreviewView produces valid, CLAIMED, non-spoofed closed-catalog views for all example apps + generic fallback.
 const fs = require('node:fs');
 const path = require('node:path');
+const {frontHTML, createOverviewViews} = require(path.join(path.dirname(process.argv[1]), 'app.js'));
+const episodeNode = {kind: 'step', episode: 'ep/1', summary: 'Fixed <layout>', landedFileCount: 2};
+const overview = frontHTML({front: episodeNode}, {});
+assert.match(overview, /id="node-panel-overview"[^>]*><section[^>]*data-overview-views="ep\/1"/);
+assert(overview.includes('Episode brief</strong> · Fixed &lt;layout&gt; · 2 changed files'));
+assert(!frontHTML({front: {kind: 'step'}}, {}).includes('data-overview-views'));
+assert(frontHTML({front: {kind: 'open', episode: 'live', open: {sessionLive: true}}}, {}).includes('No views yet'));
+
+async function testOverviewViews() {
+  const requests = [];
+  const views = createOverviewViews((url, signal) => new Promise(resolve => requests.push({url, signal, resolve})), A2UI);
+  const cards = [];
+  const grid = {
+    classList: {add() {}, remove() {}},
+    ownerDocument: {createElement: () => ({})},
+    replaceChildren() { cards.length = 0; },
+    append(card) { cards.push(card); },
+  };
+  const empty = {};
+  const host = {dataset: {overviewViews: 'ep/1'}, querySelector: key => key === '[data-views-grid]' ? grid : empty};
+  const front = {querySelector: () => host};
+  const response = list => ({ok: true, body: {schema: 'world/surface-episode-views/v1', episode: 'ep/1', views: list}});
+  await views.show(front, episodeNode, 'files');
+  assert.equal(requests.length, 0);
+  const pending = views.show(front, episodeNode, 'overview');
+  assert.equal(requests[0].url, '/surface/episode-views.json?episode=ep%2F1');
+  requests[0].resolve(response([{view: fullCatalogView}, {view: fullCatalogView}]));
+  await pending;
+  assert.equal(cards.length, 1);
+  assert(cards[0].innerHTML.includes('Convert documents'));
+  assert.equal(empty.hidden, true);
+  await views.show(front, episodeNode, 'overview', true);
+  assert.equal(requests.length, 1);
+  const stale = views.show(front, episodeNode, 'overview');
+  views.clear();
+  assert(requests[1].signal.aborted);
+  requests[1].resolve(response([]));
+  await stale;
+  assert.equal(cards.length, 1);
+  const fresh = views.show(front, episodeNode, 'overview');
+  requests[2].resolve(response([]));
+  await fresh;
+  assert.equal(empty.hidden, false);
+  assert.equal(cards.length, 0);
+  views.clear();
+  const failed = views.show(front, episodeNode, 'overview');
+  requests[3].resolve({ok: false});
+  await failed;
+  assert.equal(grid.textContent, 'Episode views unavailable');
+  assert.equal(empty.hidden, true);
+}
+testOverviewViews().catch(err => { console.error(err); process.exitCode = 1; });
+
 const appsDir = process.argv[2];
 const exampleFiles = ['docparse-convert.json', 'repo-health-audit.json', 'docs-brief.json', 'pr-review-packet.json'];
 const previewApps = exampleFiles.map(file => {
