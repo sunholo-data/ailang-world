@@ -4713,6 +4713,13 @@
       summaryEl.className = 'pfb-quiet-summary';
       summaryEl.textContent = `Quiet projects (${result.quietProjects.length})`;
       details.appendChild(summaryEl);
+      details.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !details.open || event.defaultPrevented || event.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation(); // Keep Escape out of the page navigation handler.
+        details.open = false;
+        summaryEl.focus({ preventScroll: true });
+      });
 
       const tray = doc.createElement('div');
       tray.className = 'pfb-quiet-tray';

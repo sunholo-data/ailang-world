@@ -359,6 +359,26 @@ const pending = new Set(['mission-nightly-42']);
   const evilName = evilPill.findOne(el => el.className === 'pfb-pill-name');
   assert.equal(evilName.textContent, 'evil<img src=x onerror=1>');
 
+  // Escape from a tray control closes only the tray and restores keyboard focus.
+  quietSummary.focus = () => { doc.activeElement = quietSummary; };
+  doc.activeElement = evilPill;
+  quietDetails.open = true;
+  let prevented = 0, stopped = 0;
+  const escape = { key: 'Escape', target: evilPill,
+    preventDefault() { prevented++; }, stopPropagation() { stopped++; } };
+  quietDetails.dispatch('keydown', { ...escape, key: 'Tab' });
+  quietDetails.dispatch('keydown', { ...escape, isComposing: true });
+  quietDetails.dispatch('keydown', { ...escape, defaultPrevented: true });
+  assert.equal(quietDetails.open, true);
+  assert.equal(doc.activeElement, evilPill);
+  quietDetails.dispatch('keydown', escape);
+  assert.equal(quietDetails.open, false);
+  assert.equal(doc.activeElement, quietSummary);
+  quietDetails.dispatch('keydown', { ...escape, target: quietSummary });
+  assert.equal(prevented, 1, 'closed tray leaves Escape available');
+  assert.equal(stopped, 1, 'open tray stops Escape before page navigation');
+  quietDetails.open = true;
+
   // Verify clicking a quiet project focuses it
   evilPill.dispatch('click');
   assert.equal(state.focusedProject, 'proj-5');

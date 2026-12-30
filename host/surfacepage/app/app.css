@@ -2769,6 +2769,10 @@ a.ep-act-btn { text-decoration: none; display: inline-flex; align-items: center;
 .pfb-quiet[open] .pfb-quiet-summary::after {
   content: '▴';
 }
+.pfb-quiet-summary:focus-visible {
+  outline: 2px solid var(--you);
+  outline-offset: 2px;
+}
 .pfb-quiet-summary:hover {
   border-color: var(--ctl);
   color: var(--hText);
