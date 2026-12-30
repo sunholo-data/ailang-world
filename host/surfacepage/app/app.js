@@ -4552,7 +4552,11 @@
     const pills = bar._pfbPills;
     const compact = heads && bar._pfbCanCollapse;
     const collapsed = compact && !bar._pfbExpanded;
-    const changed = button.hidden !== !compact || pills.hidden !== collapsed;
+    const quiet = bar._pfbQuietSlot._pfbQuietDetails;
+    const label = `${heads ? 'Quiet' : 'Quiet projects'} (${bar._pfbQuietCount})`;
+    const relabel = Boolean(quiet && quiet.summaryEl.textContent !== label);
+    if (relabel) quiet.summaryEl.textContent = label;
+    const changed = relabel || button.hidden !== !compact || pills.hidden !== collapsed;
     button.hidden = !compact;
     pills.hidden = collapsed;
     button.setAttribute('aria-expanded', String(!collapsed));
@@ -4699,30 +4703,34 @@
       ? `Hide scheduled (${result.summary.scheduledHiddenTotal})`
       : 'Hide scheduled';
 
-    // 4. Collapsible Quiet projects (N) tray
-    const wasQuietOpen = Boolean(quietSlot._pfbQuietDetails && quietSlot._pfbQuietDetails.open);
-    clearChildren(quietSlot);
-    quietSlot._pfbQuietDetails = null;
+    // Keep the disclosure mounted so a live refresh preserves summary focus and open state.
     if (result.effectiveMode === 'active' && result.quietProjects.length > 0) {
-      const details = doc.createElement('details');
-      details.className = 'pfb-quiet';
-      details.setAttribute('data-pfb-quiet', '1');
-      if (wasQuietOpen) details.open = true;
+      if (!quietSlot._pfbQuietDetails) {
+        const details = doc.createElement('details');
+        details.className = 'pfb-quiet';
+        details.setAttribute('data-pfb-quiet', '1');
 
-      const summaryEl = doc.createElement('summary');
-      summaryEl.className = 'pfb-quiet-summary';
-      summaryEl.textContent = `Quiet projects (${result.quietProjects.length})`;
-      details.appendChild(summaryEl);
-      details.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || !details.open || event.defaultPrevented || event.isComposing) return;
-        event.preventDefault();
-        event.stopPropagation(); // Keep Escape out of the page navigation handler.
-        details.open = false;
-        summaryEl.focus({ preventScroll: true });
-      });
+        const summaryEl = doc.createElement('summary');
+        summaryEl.className = 'pfb-quiet-summary';
+        details.appendChild(summaryEl);
+        details.addEventListener('keydown', event => {
+          if (event.key !== 'Escape' || !details.open || event.defaultPrevented || event.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation(); // Keep Escape out of the page navigation handler.
+          details.open = false;
+          summaryEl.focus({ preventScroll: true });
+        });
 
-      const tray = doc.createElement('div');
-      tray.className = 'pfb-quiet-tray';
+        const tray = doc.createElement('div');
+        tray.className = 'pfb-quiet-tray';
+        details.appendChild(tray);
+        quietSlot.appendChild(details);
+        quietSlot._pfbQuietDetails = { summaryEl, tray };
+      }
+      const { summaryEl, tray } = quietSlot._pfbQuietDetails;
+      container._pfbQuietCount = result.quietProjects.length;
+      summaryEl.setAttribute('aria-label', `Quiet projects (${container._pfbQuietCount})`);
+      clearChildren(tray);
       for (const qp of result.quietProjects) {
         tray.appendChild(buildProjectPillEl(doc, qp, {
           focused: qp.id === result.focusedProject,
@@ -4730,11 +4738,10 @@
           onPin: id => container._pfbHandlers?.onTogglePin?.(id),
         }));
       }
-      details.appendChild(tray);
-      quietSlot.appendChild(details);
-      quietSlot._pfbQuietDetails = details;
+    } else {
+      clearChildren(quietSlot);
+      quietSlot._pfbQuietDetails = null;
     }
-
     // 5. Per-project pills
     container._pfbCount = result.visibleProjects.length;
     container._pfbCanCollapse = container._pfbCount > 0 && !result.query && !result.focusedProject;

@@ -352,6 +352,24 @@ const pending = new Set(['mission-nightly-42']);
   assert(quietDetails, 'Quiet projects <details> tray rendered in active mode');
   const quietSummary = quietDetails.findOne(el => el.tagName === 'SUMMARY');
   assert.equal(quietSummary.textContent, 'Quiet projects (2)');
+  pf.syncProjectDisclosure(bar, true);
+  assert.equal(quietSummary.textContent, 'Quiet (2)');
+  assert.equal(quietSummary.getAttribute('aria-label'), 'Quiet projects (2)');
+  assert.equal(pf.syncProjectDisclosure(bar, true), false, 'stable Heads layout');
+  pf.syncProjectDisclosure(bar, false);
+  assert.equal(quietSummary.textContent, 'Quiet projects (2)');
+
+  // Live updates keep the focused disclosure mounted, even when counts change.
+  doc.activeElement = quietSummary;
+  quietDetails.open = true;
+  state.hideScheduled = true;
+  rerender();
+  assert.equal(bar.findOne(el => el.tagName === 'SUMMARY'), quietSummary);
+  assert.equal(quietSummary.textContent, 'Quiet projects (3)');
+  assert.equal(quietSummary.getAttribute('aria-label'), 'Quiet projects (3)');
+  assert.equal(quietDetails.open, true);
+  state.hideScheduled = false;
+  rerender();
 
   // Verify hostile name rendered via textContent without innerHTML
   const evilPill = quietDetails.findOne(el => el.getAttribute('data-pfb-project') === 'proj-5');
