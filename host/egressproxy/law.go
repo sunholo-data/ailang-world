@@ -1,0 +1,155 @@
+package egressproxy
+
+import (
+	"strings"
+	"unicode/utf8"
+)
+
+// Pure mirrors of the Z3-verified laws in design_docs/sketches/egressproxy.ail.
+// Every function in this file is bound 1:1 by TestEgressProxyLawDrift and
+// design_docs/semantic-laws.json (coding-standards S3, D-WORLD-127).
+
+// EgressEffectAllowed mirrors sketches/egressproxy.egressEffectAllowed (D-PROXY-3 = A).
+func EgressEffectAllowed(effect string) bool {
+	return effect == "Net.Proxy"
+}
+
+// EgressHandleNameOk mirrors sketches/egressproxy.egressHandleNameOk (D-PROXY-1 = A).
+func EgressHandleNameOk(name string) bool {
+	n := utf8.RuneCountInString(name)
+	return n >= 1 && n <= 64 &&
+		!strings.HasPrefix(name, "-") &&
+		!strings.HasPrefix(name, ".") &&
+		!strings.HasSuffix(name, ".") &&
+		!strings.Contains(name, " ") &&
+		!strings.Contains(name, "/") &&
+		!strings.Contains(name, ":") &&
+		!strings.Contains(name, "*") &&
+		!strings.Contains(name, "..")
+}
+
+// EgressHostOk mirrors sketches/egressproxy.egressHostOk.
+func EgressHostOk(host string) bool {
+	n := utf8.RuneCountInString(host)
+	return n >= 1 && n <= 253 &&
+		!strings.HasPrefix(host, ".") &&
+		!strings.HasSuffix(host, ".") &&
+		!strings.Contains(host, "..") &&
+		!strings.Contains(host, "*") &&
+		!strings.Contains(host, " ") &&
+		!strings.Contains(host, "/") &&
+		!strings.Contains(host, "?") &&
+		!strings.Contains(host, "#") &&
+		!strings.Contains(host, "@") &&
+		!strings.Contains(host, ":") &&
+		host != "localhost" &&
+		!strings.HasSuffix(host, ".localhost") &&
+		host != "127.0.0.1" &&
+		host != "0.0.0.0" &&
+		host != "169.254.169.254" &&
+		host != "metadata.google.internal"
+}
+
+// EgressMethodAllowed mirrors sketches/egressproxy.egressMethodAllowed (D-PROXY-2 = A).
+func EgressMethodAllowed(method string) bool {
+	switch method {
+	case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS":
+		return true
+	default:
+		return false
+	}
+}
+
+// EgressPathSafe mirrors sketches/egressproxy.egressPathSafe.
+func EgressPathSafe(path string) bool {
+	n := utf8.RuneCountInString(path)
+	return n >= 1 && n <= 2048 &&
+		strings.HasPrefix(path, "/") &&
+		!strings.Contains(path, "/../") &&
+		!strings.HasSuffix(path, "/..") &&
+		!strings.Contains(path, "/./") &&
+		!strings.HasSuffix(path, "/.") &&
+		!strings.Contains(path, "\\") &&
+		!strings.Contains(path, " ")
+}
+
+// EgressPathMatchesPrefix mirrors sketches/egressproxy.egressPathMatchesPrefix.
+func EgressPathMatchesPrefix(path, prefix string) bool {
+	if !EgressPathSafe(path) || !EgressPathSafe(prefix) {
+		return false
+	}
+	if prefix == "/" {
+		return true
+	}
+	if strings.HasSuffix(prefix, "/") {
+		return strings.HasPrefix(path, prefix)
+	}
+	return path == prefix || (strings.HasPrefix(path, prefix) && len(path) > len(prefix) && path[len(prefix)] == '/')
+}
+
+// EgressHeaderNameSafe mirrors sketches/egressproxy.egressHeaderNameSafe.
+func EgressHeaderNameSafe(name string) bool {
+	n := utf8.RuneCountInString(name)
+	return n >= 1 && n <= 64 &&
+		!strings.Contains(name, " ") &&
+		!strings.Contains(name, ":") &&
+		name != "Host" &&
+		name != "Connection" &&
+		name != "Transfer-Encoding" &&
+		name != "Content-Length" &&
+		name != "Proxy-Authorization" &&
+		name != "X-World-Secret" &&
+		name != "X-World-Proxy-Token"
+}
+
+// EgressStatusIsRedirect mirrors sketches/egressproxy.egressStatusIsRedirect (D-PROXY-4 = A).
+func EgressStatusIsRedirect(statusCode int) bool {
+	return statusCode >= 300 && statusCode <= 399
+}
+
+// EgressBudgetNext mirrors sketches/egressproxy.egressBudgetNext.
+func EgressBudgetNext(remaining int) int {
+	return remaining - 1
+}
+
+// EgressRequestRefusal mirrors sketches/egressproxy.egressRequestRefusal.
+func EgressRequestRefusal(
+	sessionOk bool,
+	methodAllowed bool,
+	hostValid bool,
+	pathSafe bool,
+	hostAllowed bool,
+	pathAllowed bool,
+	handlePresent bool,
+	handleGranted bool,
+	handleBoundToHost bool,
+	budgetRemaining int,
+	ipPublic bool,
+) string {
+	switch {
+	case !sessionOk:
+		return "unauthorized_session"
+	case !methodAllowed:
+		return "method_denied"
+	case !hostValid:
+		return "invalid_host"
+	case !pathSafe:
+		return "invalid_path"
+	case !hostAllowed:
+		return "host_denied"
+	case !pathAllowed:
+		return "path_denied"
+	case !handlePresent:
+		return "handle_missing"
+	case !handleGranted:
+		return "handle_denied"
+	case !handleBoundToHost:
+		return "handle_host_mismatch"
+	case budgetRemaining <= 0:
+		return "budget_exhausted"
+	case !ipPublic:
+		return "ssrf_blocked"
+	default:
+		return "allow"
+	}
+}
