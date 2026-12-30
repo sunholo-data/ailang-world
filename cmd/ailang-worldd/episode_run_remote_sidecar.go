@@ -232,7 +232,7 @@ func (ephemeralWorldSidecar) Start(ctx context.Context, cfg RemoteSidecarConfig)
 	// Start the loopback daemon through daemon.Run (the single reviewed
 	// production entry point enforcing two-phase startup budgets and D7 drain).
 	pr, pw := io.Pipe()
-	runCtx, runCancel := context.WithCancel(context.Background())
+	runCtx, runCancel := context.WithCancel(ctx)
 	runDone := make(chan error, 1)
 	go func() {
 		defer func() { _ = pw.Close() }()
