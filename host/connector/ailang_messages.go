@@ -181,6 +181,11 @@ func callAilangMessages(ctx context.Context, cfg *Config, runner MessagesRunner,
 		return "", MessagesBinaryUnavailable
 	}
 	out, err := runner(callCtx, effectiveBin, cliArgs)
+	// Process exit can race cancellation. Discard both late output and
+	// diagnostics before interpreting either as a store result.
+	if callCtx.Err() != nil {
+		return "", MessagesStoreUnavailable
+	}
 	if errors.Is(err, MessagesOutputTooLarge) {
 		return "", MessagesOutputTooLarge
 	}
