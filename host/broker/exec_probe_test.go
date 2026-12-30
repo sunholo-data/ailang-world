@@ -132,9 +132,14 @@ func mustParseProfile(t *testing.T, m map[string]any) *ExecProfile {
 
 func (f *probeFixture) probe(t *testing.T, client string) error {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	return f.probeWithPicker(t, client, nil)
+}
+
+func (f *probeFixture) probeWithPicker(t *testing.T, client string, pick func() (int, error)) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	return ProbeExecProfiles(ctx, ExecProbeConfig{Sandbox: f.sandbox, Paths: f.paths, Client: client}, []*ExecProfile{f.profile})
+	return ProbeExecProfiles(ctx, ExecProbeConfig{Sandbox: f.sandbox, Paths: f.paths, Client: client, reversePort: pick}, []*ExecProfile{f.profile})
 }
 
 // failedArms returns the arm names an *ExecProbeError reports.
@@ -726,7 +731,11 @@ func TestExecProbeForeignListenerOnTheReversePortDoesNotRefuse(t *testing.T) {
 				}
 			}
 			f := newProbeFixture(t, fakeSrtTree(t, "0.0.0-test", cli), nil, "", []any{"sh", "-c", "echo toolchain-ok"})
-			err := f.probe(t, "")
+			var pick func() (int, error)
+			if mode == "control" {
+				pick = func() (int, error) { return reserveControlPort(t) }
+			}
+			err := f.probeWithPicker(t, "", pick)
 			var why string
 			var perr *ExecProbeError
 			if errors.As(err, &perr) {
@@ -996,4 +1005,43 @@ func TestExecProbeReversePollCadence(t *testing.T) {
 		t.Errorf("%d of %d dial gaps under execProbePollEvery (%v), the fastest %v; want none: the poll waits less than execProbePollEvery", short, len(at)-1, execProbePollEvery, fastest)
 	}
 	t.Logf("CADENCE dials=%d span=%v fastest=%v slowest=%v", dials, span, fastest, slowest)
+}
+
+func TestReverseControlPortReserved(t *testing.T) {
+	port, err := reserveControlPort(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	if ln, err := net.Listen("tcp4", addr); err == nil {
+		ln.Close()
+		t.Fatal("another listener could claim the control port")
+	} else if !errors.Is(err, syscall.EADDRINUSE) {
+		t.Fatal(err)
+	}
+	if conn, err := net.DialTimeout("tcp4", addr, time.Second); err == nil {
+		conn.Close()
+		t.Fatal("control port accepted a connection")
+	} else if !errors.Is(err, syscall.ECONNREFUSED) {
+		t.Fatal(err)
+	}
+}
+
+func reserveControlPort(t *testing.T) (int, error) {
+	// Keep the socket bound without listening until the probe has finished.
+	// Closing it after discovery lets an unrelated listener impersonate a silent holder.
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		return 0, err
+	}
+	syscall.CloseOnExec(fd)
+	t.Cleanup(func() { syscall.Close(fd) })
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		return 0, err
+	}
+	addr, err := syscall.Getsockname(fd)
+	if err != nil {
+		return 0, err
+	}
+	return addr.(*syscall.SockaddrInet4).Port, nil
 }
