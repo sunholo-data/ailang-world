@@ -1,6 +1,7 @@
 package connector
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -45,6 +46,35 @@ func readMessageMiss(id, stdout string, err error) bool {
 }
 
 type messageOutputRow map[string]json.RawMessage
+
+// UnmarshalJSON receives one syntax-checked value. Decode top-level keys before
+// map insertion so a second to_inbox cannot overwrite the first, even when
+// escaped. An ambiguous row has no usable inbox, just like a missing key.
+func (row *messageOutputRow) UnmarshalJSON(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return MessagesStoreUnavailable
+	}
+	fields := make(messageOutputRow)
+	for dec.More() {
+		tok, err := dec.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok {
+			return MessagesStoreUnavailable
+		}
+		if _, seen := fields[key]; key == "to_inbox" && seen {
+			*row = messageOutputRow{}
+			return nil
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return err
+		}
+		fields[key] = value
+	}
+	*row = fields
+	return nil
+}
 
 type untrustedMessageText struct {
 	Text string `json:"untrusted_text"`

@@ -94,6 +94,11 @@ func TestReadMessageRefusesForeignInbox(t *testing.T) {
 		err       error
 	}{
 		{"foreign", inbox, messagesFixture(t, "foreign_inbox_read.json"), "", MessageNotInGrantedInbox},
+		{"duplicate inbox", inbox, `{"to_inbox":"user","to_inbox":"mission-world","payload":"private"}`, "", MessageNotInGrantedInbox},
+		{"duplicate after null", inbox, `{"to_inbox":null,"to_inbox":"mission-world"}`, "", MessageNotInGrantedInbox},
+		{"granted first", inbox, `{"to_inbox":"mission-world","to_inbox":"user"}`, "", MessageNotInGrantedInbox},
+		{"escaped duplicate inbox", inbox, `{"to_inbox":"user","to\u005finbox":"mission-world","payload":"private"}`, "", MessageNotInGrantedInbox},
+		{"nested inbox", inbox, `{"to_inbox":"mission-world","inputs":{"to_inbox":"user"},"id":"msg-a"}`, minimalMessageProjection("msg-a", inbox, 0) + emptyMessagePayload, nil},
 		{"missing key", inbox, `{"payload":"private"}`, "", MessageNotInGrantedInbox},
 		{"alias key", inbox, `{"To_Inbox":"mission-world"}`, "", MessageNotInGrantedInbox},
 		{"non-string", inbox, `{"to_inbox":42}`, "", MessageNotInGrantedInbox},
@@ -143,6 +148,7 @@ func TestListMessagesDropsForeignRows(t *testing.T) {
 		{"limit and late drop", inbox, "[" + strings.Repeat(row+",", 51) + `{"id":"foreign","to_inbox":"user","payload":"private"}]`, projected + strings.Repeat(","+projected, 49), 51, 1},
 		{"default limit", inbox, "[" + row + strings.Repeat(","+row, 24) + "]", projected + strings.Repeat(","+projected, 19), nil, 0},
 		{"zero limit", inbox, "[" + row + strings.Repeat(","+row, 24) + "]", projected + strings.Repeat(","+projected, 19), 0, 0},
+		{"duplicate inbox before and after limit", inbox, `[{"to_inbox":"user","to_inbox":"mission-world","title":"private"},` + row + `,{"to_inbox":"mission-world","to_inbox":"mission-world"}]`, projected, 1, 2},
 		{"bad IDs", inbox, `[{"to_inbox":"mission-world","id":42},{"to_inbox":"mission-world","id":null},` + row + `]`, projected, 1, 2},
 		{"redaction", "inbox-" + secret, `[{"id":"msg-` + secret + `","to_inbox":"inbox-` + secret + `"}]`, minimalMessageProjection("msg-[REDACTED:TEST_SECRET]", "inbox-[REDACTED:TEST_SECRET]", 0) + "}", 20, 0},
 	} {
