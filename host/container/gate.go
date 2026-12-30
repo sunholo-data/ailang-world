@@ -9,12 +9,17 @@ import (
 	"net"
 	"os"
 	"path"
+	"regexp"
 	"runtime"
 	"strings"
 )
 
 // DefaultSentinelPath is the container-build sentinel inside /opt/harness.
 const DefaultSentinelPath = "/opt/harness/.ple-container-sentinel"
+
+// cloudRunIDRe matches canonical GCP Cloud Run Job and Execution names
+// (lowercase alphanumeric + hyphens, 1..63 chars, no whitespace or path chars).
+var cloudRunIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // ExpectedSentinelDigest may be set at build time via -ldflags
 // (-X github.com/sunholo-data/ailang-world/host/container.ExpectedSentinelDigest=<sha256hex>)
@@ -36,6 +41,8 @@ type ContainerEnv struct {
 	RootReadOnly           bool
 	SentinelPath           string
 	ExpectedSentinelDigest string
+	CloudRunJob            string
+	CloudRunExecution      string
 	DBPath                 string
 	CredentialsPath        string
 	WorkspaceRoot          string
@@ -50,6 +57,8 @@ func ProbeEnv(addr, dbPath, credentialsPath, workspaceRoot string) ContainerEnv 
 		RootReadOnly:           isRootReadOnly(),
 		SentinelPath:           DefaultSentinelPath,
 		ExpectedSentinelDigest: ExpectedSentinelDigest,
+		CloudRunJob:            os.Getenv("CLOUD_RUN_JOB"),
+		CloudRunExecution:      os.Getenv("CLOUD_RUN_EXECUTION"),
 		DBPath:                 dbPath,
 		CredentialsPath:        credentialsPath,
 		WorkspaceRoot:          workspaceRoot,
@@ -62,13 +71,17 @@ func CheckRuntimeGate(addr, dbPath, credentialsPath, workspaceRoot string) error
 }
 
 // CheckGate enforces the multi-condition ephemeral container gate
-// (w-ple-competition-container-and-workers §4 M1, AC1, §6 Risks).
+// (w-ple-competition-container-and-workers §4 M1, AC1, §6 Risks;
+// ailang-world#1278 Cloud Run Job admission).
 //
 // It refuses UNLESS ALL of the following hold:
 //  1. GOOS == "linux"
 //  2. Addr is canonical loopback (127.0.0.1 or [::1])
-//  3. Root "/" is mounted read-only (ST_RDONLY) OR SentinelPath is a regular
-//     file whose SHA-256 digest matches ExpectedSentinelDigest
+//  3. Container isolation proof holds:
+//     - Root "/" is mounted read-only (ST_RDONLY), OR
+//     - SentinelPath is a regular file whose SHA-256 digest matches ExpectedSentinelDigest, OR
+//     - Both CLOUD_RUN_JOB and CLOUD_RUN_EXECUTION are valid Cloud Run Job identifiers
+//       (Cloud Run Jobs mount a writable overlayfs rootfs)
 //  4. DBPath, CredentialsPath, and WorkspaceRoot all lie strictly under /tmp/
 //     (clean absolute path under /tmp/, no "..", never under $HOME).
 func CheckGate(env ContainerEnv) error {
@@ -78,11 +91,9 @@ func CheckGate(env ContainerEnv) error {
 	if !isCanonicalLoopbackAddr(env.Addr) {
 		return fmt.Errorf("%w: addr %q is not canonical loopback (127.0.0.1 or [::1])", ErrContainerGateRefused, env.Addr)
 	}
-	if !env.RootReadOnly {
-		if !sentinelMatchesDigest(env.SentinelPath, env.ExpectedSentinelDigest) {
-			return fmt.Errorf("%w: root filesystem is not read-only (ST_RDONLY) and container sentinel %q does not match expected build digest",
-				ErrContainerGateRefused, env.SentinelPath)
-		}
+	if !env.RootReadOnly && !sentinelMatchesDigest(env.SentinelPath, env.ExpectedSentinelDigest) && !isCloudRunContainer(env) {
+		return fmt.Errorf("%w: root filesystem is not read-only (ST_RDONLY), container sentinel %q does not match expected build digest, and Cloud Run Job environment (CLOUD_RUN_JOB + CLOUD_RUN_EXECUTION) is not present",
+			ErrContainerGateRefused, env.SentinelPath)
 	}
 	for _, item := range []struct {
 		flag string
@@ -97,6 +108,12 @@ func CheckGate(env ContainerEnv) error {
 		}
 	}
 	return nil
+}
+
+// isCloudRunContainer reports whether both Cloud Run Job execution identifiers
+// are present and conform to the strict Cloud Run identifier grammar.
+func isCloudRunContainer(env ContainerEnv) bool {
+	return cloudRunIDRe.MatchString(env.CloudRunJob) && cloudRunIDRe.MatchString(env.CloudRunExecution)
 }
 
 // isCanonicalLoopbackAddr reports whether addr names canonical loopback IP

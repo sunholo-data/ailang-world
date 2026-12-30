@@ -295,45 +295,71 @@ type RequestGrant struct {
 	Set    string `json:"set,omitempty"`
 }
 
+// WorldReportSummary is a compact projection of GET /v1/episodes/<ep>/report
+// captured from the in-container ephemeral ailang-worldd sidecar before shutdown.
+type WorldReportSummary struct {
+	TotalCalls      int            `json:"total_calls"`
+	CallsByTool     map[string]int `json:"calls_by_tool,omitempty"`
+	CheckCalls      int            `json:"check_calls,omitempty"`
+	VerifyCalls     int            `json:"verify_calls,omitempty"`
+	PlanRefusals    int            `json:"plan_refusals,omitempty"`
+	HandlerRefusals int            `json:"handler_refusals,omitempty"`
+	FirstAt         string         `json:"first_at,omitempty"`
+	LastAt          string         `json:"last_at,omitempty"`
+}
+
+// OutboxMessageWire carries one structured outbound message emitted by a Cloud
+// Run episode (via .world-outbox.jsonl) for Studio's allowlist-governed
+// settlement outbox.
+type OutboxMessageWire struct {
+	Inbox string `json:"inbox"`
+	Title string `json:"title,omitempty"`
+	Body  string `json:"body"`
+}
+
 // EpisodeRequest is the signed JSON envelope uploaded to GCS before invoking a Cloud Run Job.
 type EpisodeRequest struct {
-	Schema            string         `json:"schema"`
-	EpisodeID         string         `json:"episode_id"`
-	ScheduleID        string         `json:"schedule_id,omitempty"`
-	PresetName        string         `json:"preset_name"`
-	PresetSHA256      string         `json:"preset_sha256"`
-	RepoURL           string         `json:"repo_url"`
-	BaseBranch        string         `json:"base_branch"`
-	BaseSHA           string         `json:"base_sha"`
-	TargetBranch      string         `json:"target_branch"`
-	Agent             string         `json:"agent"`
-	Model             string         `json:"model,omitempty"`
-	TaskMD            string         `json:"task_md"`
-	Grants            []RequestGrant `json:"grants,omitempty"`
-	DeadlineUnix      int64          `json:"deadline_unix"`
-	ResultURI         string         `json:"result_uri"`
-	RequestHMACSHA256 string         `json:"request_hmac_sha256"`
+	Schema            string          `json:"schema"`
+	EpisodeID         string          `json:"episode_id"`
+	ScheduleID        string          `json:"schedule_id,omitempty"`
+	PresetName        string          `json:"preset_name"`
+	PresetSHA256      string          `json:"preset_sha256"`
+	RepoURL           string          `json:"repo_url"`
+	BaseBranch        string          `json:"base_branch"`
+	BaseSHA           string          `json:"base_sha"`
+	TargetBranch      string          `json:"target_branch"`
+	Agent             string          `json:"agent"`
+	Model             string          `json:"model,omitempty"`
+	TaskMD            string          `json:"task_md"`
+	Grants            []RequestGrant  `json:"grants,omitempty"`
+	OutboxInboxes     []string        `json:"outbox_inboxes,omitempty"`
+	ExecProfileJSON   json.RawMessage `json:"exec_profile_json,omitempty"`
+	DeadlineUnix      int64           `json:"deadline_unix"`
+	ResultURI         string          `json:"result_uri"`
+	RequestHMACSHA256 string          `json:"request_hmac_sha256"`
 }
 
 // EpisodeResult is the signed JSON envelope written to GCS by a Cloud Run executor.
 type EpisodeResult struct {
-	Schema           string   `json:"schema"`
-	EpisodeID        string   `json:"episode_id"`
-	ExecutionName    string   `json:"execution_name"`
-	StartedAt        string   `json:"started_at"`
-	FinishedAt       string   `json:"finished_at"`
-	ExitCode         int      `json:"exit_code"`
-	Outcome          string   `json:"outcome"`
-	BaseSHA          string   `json:"base_sha,omitempty"`
-	HeadSHA          string   `json:"head_sha,omitempty"`
-	BundleURI        string   `json:"bundle_uri,omitempty"`
-	BundleSHA256     string   `json:"bundle_sha256,omitempty"`
-	ChangedFiles     []string `json:"changed_files,omitempty"`
-	DiffLines        int      `json:"diff_lines,omitempty"`
-	ReceiptsURI      string   `json:"receipts_uri,omitempty"`
-	SummaryMD        string   `json:"summary_md,omitempty"`
-	FailureLine      string   `json:"failure_line,omitempty"`
-	ResultHMACSHA256 string   `json:"result_hmac_sha256"`
+	Schema           string              `json:"schema"`
+	EpisodeID        string              `json:"episode_id"`
+	ExecutionName    string              `json:"execution_name"`
+	StartedAt        string              `json:"started_at"`
+	FinishedAt       string              `json:"finished_at"`
+	ExitCode         int                 `json:"exit_code"`
+	Outcome          string              `json:"outcome"`
+	BaseSHA          string              `json:"base_sha,omitempty"`
+	HeadSHA          string              `json:"head_sha,omitempty"`
+	BundleURI        string              `json:"bundle_uri,omitempty"`
+	BundleSHA256     string              `json:"bundle_sha256,omitempty"`
+	ChangedFiles     []string            `json:"changed_files,omitempty"`
+	DiffLines        int                 `json:"diff_lines,omitempty"`
+	ReceiptsURI      string              `json:"receipts_uri,omitempty"`
+	SummaryMD        string              `json:"summary_md,omitempty"`
+	FailureLine      string              `json:"failure_line,omitempty"`
+	WorldReport      *WorldReportSummary `json:"world_report,omitempty"`
+	OutboxMessages   []OutboxMessageWire `json:"outbox_messages,omitempty"`
+	ResultHMACSHA256 string              `json:"result_hmac_sha256"`
 }
 
 // RequestObjectPath returns the canonical GCS object path for an episode's request.json.

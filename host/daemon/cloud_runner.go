@@ -300,21 +300,31 @@ func (d *Daemon) dispatchCloudScheduledEpisode(
 		}
 	}
 
+	var execProfileJSON json.RawMessage
+	if profName := presetProfile(presetRaw); profName != "" && strings.TrimSpace(d.execProfilesDir) != "" {
+		profPath := filepath.Join(filepath.Clean(d.execProfilesDir), profName+".json")
+		if rawProf, rErr := os.ReadFile(profPath); rErr == nil && len(rawProf) > 0 && len(rawProf) <= 64<<10 && json.Valid(rawProf) {
+			execProfileJSON = json.RawMessage(rawProf)
+		}
+	}
+
 	req := cloudrunner.EpisodeRequest{
-		Schema:       cloudrunner.RequestSchema,
-		EpisodeID:    episodeID,
-		ScheduleID:   rec.Spec.ID,
-		PresetName:   presetName,
-		PresetSHA256: presetSHA,
-		RepoURL:      resolveCloudRepoURL(fields.Repo, fields.Remote),
-		BaseBranch:   strings.TrimSpace(fields.Base),
-		TargetBranch: targetBranch,
-		Agent:        agent,
-		Model:        model,
-		TaskMD:       task,
-		Grants:       fields.Grants,
-		DeadlineUnix: nowUTC.Unix() + int64(runnerSpec.EffectiveTimeoutS()),
-		ResultURI:    resultURI,
+		Schema:          cloudrunner.RequestSchema,
+		EpisodeID:       episodeID,
+		ScheduleID:      rec.Spec.ID,
+		PresetName:      presetName,
+		PresetSHA256:    presetSHA,
+		RepoURL:         resolveCloudRepoURL(fields.Repo, fields.Remote),
+		BaseBranch:      strings.TrimSpace(fields.Base),
+		TargetBranch:    targetBranch,
+		Agent:           agent,
+		Model:           model,
+		TaskMD:          task,
+		Grants:          fields.Grants,
+		OutboxInboxes:   append([]string(nil), rec.Spec.OutboxInboxes...),
+		ExecProfileJSON: execProfileJSON,
+		DeadlineUnix:    nowUTC.Unix() + int64(runnerSpec.EffectiveTimeoutS()),
+		ResultURI:       resultURI,
 	}
 	if _, err := cloudrunner.SignRequest(&req, d.getCloudHMACKey()); err != nil {
 		return "", cloudrunner.ExecutionRef{}, err
@@ -583,6 +593,11 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 		fmt.Fprintf(d.errLog, "ailang-worldd: scheduler cloud record finish %s failed: %v\n", id, err)
 		return rec, false, false
 	}
+	if verifiedResult != nil && verifiedResult.WorldReport != nil {
+		if err := d.schedules.RecordWorldReport(id, ep, toScheduleWorldReport(verifiedResult.WorldReport)); err != nil {
+			fmt.Fprintf(d.errLog, "ailang-worldd: scheduler cloud record world_report %s failed: %v\n", id, err)
+		}
+	}
 	updated, exists := d.schedules.Get(id)
 	if !exists {
 		d.forgetScheduleRefusals(id)
@@ -628,14 +643,41 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 		d.forgetScheduleRefusals(id)
 		return rec, false, false
 	}
+	var structuredOutbox []cloudrunner.OutboxMessageWire
+	if verifiedResult != nil && len(verifiedResult.OutboxMessages) > 0 {
+		structuredOutbox = verifiedResult.OutboxMessages
+	}
 	d.emitSettlementOutbox(ctx, updated, settlementOutboxInput{
-		EpisodeID:    ep,
-		SummaryMD:    summaryMD,
-		DeliveryNote: updated.LastDeliveryNote,
-		PRURL:        updated.LastPRURL,
-		OriginInbox:  outboxOriginInbox(updated.Spec),
+		EpisodeID:          ep,
+		SummaryMD:          summaryMD,
+		DeliveryNote:       updated.LastDeliveryNote,
+		PRURL:              updated.LastPRURL,
+		OriginInbox:        outboxOriginInbox(updated.Spec),
+		StructuredMessages: structuredOutbox,
 	})
 	return updated, false, true
+}
+
+func toScheduleWorldReport(r *cloudrunner.WorldReportSummary) *schedule.WorldReportSummary {
+	if r == nil {
+		return nil
+	}
+	out := &schedule.WorldReportSummary{
+		TotalCalls:      r.TotalCalls,
+		CheckCalls:      r.CheckCalls,
+		VerifyCalls:     r.VerifyCalls,
+		PlanRefusals:    r.PlanRefusals,
+		HandlerRefusals: r.HandlerRefusals,
+		FirstAt:         r.FirstAt,
+		LastAt:          r.LastAt,
+	}
+	if len(r.CallsByTool) > 0 {
+		out.CallsByTool = make(map[string]int, len(r.CallsByTool))
+		for k, v := range r.CallsByTool {
+			out.CallsByTool[k] = v
+		}
+	}
+	return out
 }
 
 func (d *Daemon) runCloudDelivery(

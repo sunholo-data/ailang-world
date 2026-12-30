@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -514,6 +515,13 @@ func (e *followEpisodes) readCloudEpisodes(now time.Time, repos []surfacefollow.
 		if summary == "" {
 			summary = deliveryNote
 		}
+		if reportNote := formatCloudWorldReportNote(r.WorldReport); reportNote != "" {
+			if summary == "" {
+				summary = reportNote
+			} else if !strings.Contains(summary, reportNote) {
+				summary = summary + " · " + reportNote
+			}
+		}
 		finishedAt := ""
 		if !isActive && settledUnix > 0 {
 			finishedAt = time.Unix(settledUnix, 0).UTC().Format(time.RFC3339)
@@ -537,6 +545,26 @@ func (e *followEpisodes) readCloudEpisodes(now time.Time, repos []surfacefollow.
 		})
 	}
 	return out
+}
+
+func formatCloudWorldReportNote(rep *schedule.WorldReportSummary) string {
+	if rep == nil || rep.TotalCalls <= 0 {
+		return ""
+	}
+	var parts []string
+	if rep.CheckCalls > 0 {
+		parts = append(parts, fmt.Sprintf("check: %d", rep.CheckCalls))
+	}
+	if rep.VerifyCalls > 0 {
+		parts = append(parts, fmt.Sprintf("verify: %d", rep.VerifyCalls))
+	}
+	if refusals := rep.PlanRefusals + rep.HandlerRefusals; refusals > 0 {
+		parts = append(parts, fmt.Sprintf("refusals: %d", refusals))
+	}
+	if len(parts) == 0 {
+		return fmt.Sprintf("World MCP: %d calls", rep.TotalCalls)
+	}
+	return fmt.Sprintf("World MCP: %d calls (%s)", rep.TotalCalls, strings.Join(parts, ", "))
 }
 
 // readEpisodeCosts aggregates optional cost telemetry from world/task-outcome/v1

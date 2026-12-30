@@ -285,6 +285,10 @@ func TestProductionGoSurface(t *testing.T) {
 	// apps/embed.go only embeds the built-in World App sources: no context, no
 	// subprocess and no Store call. go:embed cannot reach apps/ from host/.
 	allowed["apps/embed.go"] = false
+	// packages/se-tools/embed.go only embeds the built-in se-tools transition
+	// manifest and sources for Cloud Run ephemeral sidecar bootstrap: no context,
+	// no subprocess, and no Store call. go:embed cannot reach packages/ from cmd/.
+	allowed["packages/se-tools/embed.go"] = false
 	scanned, reproducers := 0, 0
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {

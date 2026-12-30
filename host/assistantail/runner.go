@@ -424,6 +424,48 @@ func ClearOrphanAllowed(hasActiveEpisode, isCloudEpisode bool, earlyEndReason, b
 	return hasActiveEpisode && !isCloudEpisode && !runnerLive && (earlyEndReason == "count_absent" || blockedKind == "overlap")
 }
 
+// OutboxInboxLenOk mirrors assistantail/policy.outboxInboxLenOk (bound by policy_drift_test.go).
+func OutboxInboxLenOk(n int) bool {
+	return n >= 1 && n <= 64
+}
+
+// OutboxInboxByteOk mirrors assistantail/policy.outboxInboxByteOk (bound by policy_drift_test.go).
+func OutboxInboxByteOk(b int, isFirst bool) bool {
+	if isFirst {
+		return (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
+	}
+	return (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 46 || b == 95 || b == 45
+}
+
+// OutboxInboxIdentOk checks whether inbox satisfies the Z3-verified length and
+// byte grammar (OutboxInboxLenOk + OutboxInboxByteOk).
+func OutboxInboxIdentOk(inbox string) bool {
+	if !OutboxInboxLenOk(len(inbox)) {
+		return false
+	}
+	for i := 0; i < len(inbox); i++ {
+		if !OutboxInboxByteOk(int(inbox[i]), i == 0) {
+			return false
+		}
+	}
+	return true
+}
+
+// OutboxAllowlistCountOk mirrors assistantail/policy.outboxAllowlistCountOk (bound by policy_drift_test.go).
+func OutboxAllowlistCountOk(n int) bool {
+	return n >= 1 && n <= 16
+}
+
+// OutboxTargetAdmitted mirrors assistantail/policy.outboxTargetAdmitted (bound by policy_drift_test.go).
+func OutboxTargetAdmitted(targetNonEmpty, targetTrimmed, targetIdentOk, inAllowlist bool, allowlistCount int) bool {
+	return targetNonEmpty && targetTrimmed && targetIdentOk && inAllowlist && allowlistCount >= 1 && allowlistCount <= 16
+}
+
+// OutboxBatchAdmitted mirrors assistantail/policy.outboxBatchAdmitted (bound by policy_drift_test.go).
+func OutboxBatchAdmitted(msgIndex, maxMessages, bodyLen, titleLen int) bool {
+	return msgIndex < maxMessages && bodyLen >= 1 && bodyLen <= 2000 && titleLen <= 160
+}
+
 // OutboxInboxAllowed mirrors assistantail/policy.outboxInboxAllowed (bound by policy_drift_test.go).
 func OutboxInboxAllowed(target string, allowlist []string) bool {
 	t := strings.TrimSpace(target)

@@ -669,3 +669,332 @@ func TestShallowCloneBundleRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected unbundled result: %+v", unbundled)
 	}
 }
+
+func TestBuildRemoteAgentArgvAndEnvWithWorld(t *testing.T) {
+	baseReq := RemoteAgentRequest{
+		Model:             "gpt-5.4",
+		WorkDir:           "/tmp/ws/ep1",
+		TaskMD:            "Fix the bug.",
+		WorldMCPAddr:      "127.0.0.1:41234",
+		WorldSessionToken: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		WorldContext:      "Use workspace-checkpoint before edits.",
+		HMACKeyEnv:        defaultCloudHMACKeyEnv,
+	}
+
+	// Codex: keeps --dangerously-bypass-approvals-and-sandbox (Phase 1 native bash)
+	// AND attaches mcp_servers.world.* flags.
+	codexReq := baseReq
+	codexReq.Agent = "codex"
+	codexArgv, err := buildRemoteAgentArgvWithWorld(codexReq, "")
+	if err != nil {
+		t.Fatalf("codex argv: %v", err)
+	}
+	joinedCodex := strings.Join(codexArgv, " ")
+	for _, want := range []string{
+		"--dangerously-bypass-approvals-and-sandbox",
+		"mcp_servers.world.url=http://127.0.0.1:41234/mcp/",
+		"mcp_servers.world.bearer_token_env_var=WORLD_SESSION",
+		"mcp_servers.world.required=true",
+		"mcp_servers.world.default_tools_approval_mode=approve",
+		"developer_instructions=",
+	} {
+		if !strings.Contains(joinedCodex, want) {
+			t.Fatalf("codex argv missing %q: %v", want, codexArgv)
+		}
+	}
+	if strings.Contains(joinedCodex, "shell_tool") {
+		t.Fatalf("Phase 1 codex argv should keep native shell enabled, got: %v", codexArgv)
+	}
+
+	// Claude: keeps bypassPermissions + adds --mcp-config and --append-system-prompt.
+	claudeReq := baseReq
+	claudeReq.Agent = "claude"
+	claudeReq.Model = "claude-sonnet-4-6"
+	claudeArgv, err := buildRemoteAgentArgvWithWorld(claudeReq, "/tmp/claude-world.mcp.json")
+	if err != nil {
+		t.Fatalf("claude argv: %v", err)
+	}
+	joinedClaude := strings.Join(claudeArgv, " ")
+	for _, want := range []string{"--permission-mode bypassPermissions", "--mcp-config /tmp/claude-world.mcp.json", "--append-system-prompt"} {
+		if !strings.Contains(joinedClaude, want) {
+			t.Fatalf("claude argv missing %q: %v", want, claudeArgv)
+		}
+	}
+
+	// Oma: adds --mcp <file> and model.
+	omaReq := baseReq
+	omaReq.Agent = "oma"
+	omaReq.Model = "claude-haiku-5-5"
+	omaArgv, err := buildRemoteAgentArgvWithWorld(omaReq, "/tmp/oma-world-mcp.json")
+	if err != nil {
+		t.Fatalf("oma argv: %v", err)
+	}
+	joinedOma := strings.Join(omaArgv, " ")
+	if !strings.Contains(joinedOma, "--mcp /tmp/oma-world-mcp.json") || !strings.Contains(joinedOma, "-m claude-haiku-5-5") {
+		t.Fatalf("unexpected oma argv: %v", omaArgv)
+	}
+
+	// Agy: keeps --dangerously-skip-permissions; env gets WORLD_SESSION + WORLD_AGY_MCP_READY.
+	agyReq := baseReq
+	agyReq.Agent = "agy"
+	env := buildRemoteAgentEnv([]string{
+		"PATH=/usr/bin",
+		defaultCloudHMACKeyEnv + "=supersecret",
+		"GITHUB_TOKEN=ghp_1234567890abcdef",
+	}, agyReq, "/tmp/agy.ready")
+	envMap := map[string]string{}
+	for _, kv := range env {
+		k, v, ok := strings.Cut(kv, "=")
+		if ok {
+			envMap[k] = v
+		}
+	}
+	if envMap["WORLD_SESSION"] != baseReq.WorldSessionToken {
+		t.Fatalf("WORLD_SESSION missing or wrong")
+	}
+	if envMap["WORLD_ADDR"] != "http://127.0.0.1:41234" || envMap["WORLD_MCP_URL"] != "http://127.0.0.1:41234/mcp/" {
+		t.Fatalf("WORLD_ADDR/WORLD_MCP_URL wrong: %+v", envMap)
+	}
+	if envMap["WORLD_AGY_MCP_READY"] != "/tmp/agy.ready" {
+		t.Fatalf("WORLD_AGY_MCP_READY wrong: %q", envMap["WORLD_AGY_MCP_READY"])
+	}
+	if _, leaked := envMap[defaultCloudHMACKeyEnv]; leaked {
+		t.Fatal("HMAC key leaked into agent env")
+	}
+	if _, leaked := envMap["GITHUB_TOKEN"]; leaked {
+		t.Fatal("GITHUB_TOKEN leaked into agent env")
+	}
+}
+
+func TestRemoteSidecarGrantsIncludeCheckpointsAndHistory(t *testing.T) {
+	grants := remoteSidecarGrants([]cloudrunner.RequestGrant{{Set: "se-tools", Budget: 800}}, true)
+	seen := map[string]int64{}
+	for _, g := range grants {
+		seen[g.Effect+"@"+g.Scope] = g.Budget
+	}
+	for _, want := range []string{
+		"Workspace.Read@worktree",
+		"Workspace.Write@worktree",
+		"Workspace.Delete@worktree",
+		"Workspace.Read@episode",
+		"Workspace.Read@history",
+		"Ailang.Check@worktree",
+		"Ailang.Run@worktree",
+		"Ailang.Discover@worktree",
+		"Ailang.CLI@worktree",
+		"Workspace.Exec@worktree",
+	} {
+		if seen[want] < 800 {
+			t.Fatalf("missing or under-budgeted grant %s (got %d, want >= 800)", want, seen[want])
+		}
+	}
+}
+
+func TestStageAgyCloudPluginAndCleanup(t *testing.T) {
+	repoDir := t.TempDir()
+	cleanup, err := stageAgyCloudPlugin(repoDir, "127.0.0.1:41235", "world ctx")
+	if err != nil {
+		t.Fatalf("stageAgyCloudPlugin: %v", err)
+	}
+	pluginDir := filepath.Join(repoDir, ".agents", "plugins", "ailang-world")
+	for _, rel := range []string{"plugin.json", "mcp_config.json", "hooks.json", "ready.sh", "rules/AGENTS.md"} {
+		if _, err := os.Stat(filepath.Join(pluginDir, rel)); err != nil {
+			t.Fatalf("expected staged plugin file %s: %v", rel, err)
+		}
+	}
+	// Ensure no blocking PreToolUse gate was staged (Phase 1 keeps native shell usable).
+	hooksBytes, err := os.ReadFile(filepath.Join(pluginDir, "hooks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(hooksBytes), "PreToolUse") {
+		t.Fatalf("Phase 1 Cloud Run agy plugin must not block native tools with PreToolUse: %s", hooksBytes)
+	}
+	cleanup()
+	if _, err := os.Stat(filepath.Join(repoDir, ".agents")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cleanup left .agents behind: err=%v", err)
+	}
+}
+
+func TestEpisodeRunRemoteWithWorldSidecarReportAndOutbox(t *testing.T) {
+	originDir, baseSHA := initLocalOriginRepoForRemoteTest(t)
+	hmacKey := []byte("0123456789abcdef0123456789abcdef")
+	t.Setenv(defaultCloudHMACKeyEnv, string(hmacKey))
+
+	epID := "sched-20261230t180000z-cafebabe"
+	targetBranch := "world/" + epID
+	req := cloudrunner.EpisodeRequest{
+		Schema:        cloudrunner.RequestSchema,
+		EpisodeID:     epID,
+		ScheduleID:    "ailang-backlog",
+		PresetName:    "ailang-cloud",
+		PresetSHA256:  strings.Repeat("d", 64),
+		RepoURL:       originDir,
+		BaseBranch:    "dev",
+		BaseSHA:       baseSHA,
+		TargetBranch:  targetBranch,
+		Agent:         "codex",
+		Model:         "gpt-5.4",
+		TaskMD:        "Update README.md and send a follow-up to daneel.",
+		OutboxInboxes: []string{"user", "daneel", "aipla"},
+		DeadlineUnix:  time.Now().Add(10 * time.Minute).Unix(),
+		ResultURI:     "gs://sunholo-world-episodes/episodes/" + epID + "/result.json",
+	}
+	if _, err := cloudrunner.SignRequest(&req, hmacKey); err != nil {
+		t.Fatalf("SignRequest: %v", err)
+	}
+	reqFile := filepath.Join(t.TempDir(), "request.json")
+	rawReq, _ := json.MarshalIndent(req, "", "  ")
+	if err := os.WriteFile(reqFile, rawReq, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(t.TempDir(), "out")
+
+	// Mock loopback daemon serving GET /v1/episodes/<ep>/report.
+	reportCalled := false
+	sidecarClosed := false
+	loopbackSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/episodes/"+epID+"/report" {
+			reportCalled = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"schema": "world/episode-report/v1",
+				"episode": "` + epID + `",
+				"total_calls": 9,
+				"calls_by_tool": {
+					"workspace-checkpoint": 2,
+					"workspace-checkpoint-diff": 1,
+					"ailang-read": 3,
+					"ailang-check": 2,
+					"ailang-verify": 1
+				},
+				"plan_refusals": {"count": 1},
+				"handler_refusals": {"count": 0},
+				"first_at": "2026-12-30T18:00:05Z",
+				"last_at": "2026-12-30T18:02:10Z"
+			}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer loopbackSrv.Close()
+
+	fakeToken := strings.Repeat("a", 64)
+	var gotAgentReq RemoteAgentRequest
+	var wasLinkedWorktree bool
+	deps := defaultRemoteRunnerDeps()
+	deps.sidecar = RemoteWorldSidecarFunc(func(_ context.Context, cfg RemoteSidecarConfig) (*RemoteWorldSession, error) {
+		wasLinkedWorktree = worktree.IsLinked(cfg.RepoDir)
+		return &RemoteWorldSession{
+			EpisodeID:    cfg.EpisodeID,
+			Addr:         strings.TrimPrefix(loopbackSrv.URL, "http://"),
+			BaseURL:      loopbackSrv.URL,
+			SessionToken: fakeToken,
+			ProfileName:  "cloud-container",
+			Commands:     []string{"git-status", "go-test"},
+			Close: func() error {
+				sidecarClosed = true
+				return nil
+			},
+		}, nil
+	})
+	deps.agentExec = RemoteAgentExecFunc(func(_ context.Context, r RemoteAgentRequest) (RemoteAgentOutcome, error) {
+		gotAgentReq = r
+		// Edit a repo file AND write .world-outbox.jsonl (which must be extracted & stripped).
+		if err := os.WriteFile(filepath.Join(r.WorkDir, "README.md"), []byte("# Demo\ninitial line\ncloud mcp edit\n"), 0o644); err != nil {
+			return RemoteAgentOutcome{ExitCode: 1}, err
+		}
+		outboxContent := strings.Join([]string{
+			`{"inbox":"daneel","title":"Follow-up","body":"Please schedule next benchmark (token ` + fakeToken + `)"}`,
+			`not-valid-json`,
+			`{"inbox":"aipla","title":"Auth update","body":"Realm ready for testing"}`,
+		}, "\n") + "\n"
+		if err := os.WriteFile(filepath.Join(r.WorkDir, remoteOutboxFilename), []byte(outboxContent), 0o600); err != nil {
+			return RemoteAgentOutcome{ExitCode: 1}, err
+		}
+		return RemoteAgentOutcome{ExitCode: 0, SummaryMD: "Done with token " + fakeToken}, nil
+	})
+
+	var stdout, stderr bytes.Buffer
+	code := runEpisodeRunRemoteWithDeps(
+		[]string{"--request", reqFile, "--out-dir", outDir, "--world-mcp"},
+		&stdout, &stderr, deps,
+	)
+	if code != exitOK {
+		t.Fatalf("run-remote --world-mcp exit %d (stdout=%q stderr=%q)", code, stdout.String(), stderr.String())
+	}
+	if !wasLinkedWorktree {
+		t.Fatal("expected sidecar repoDir to be a linked git worktree")
+	}
+	if !reportCalled || !sidecarClosed {
+		t.Fatalf("expected reportCalled=%v and sidecarClosed=%v to both be true", reportCalled, sidecarClosed)
+	}
+	if gotAgentReq.WorldMCPAddr == "" || gotAgentReq.WorldSessionToken != fakeToken {
+		t.Fatalf("agent did not receive World MCP session details: %+v", gotAgentReq)
+	}
+	for _, wantHint := range []string{"workspace-checkpoint", "workspace-restore", "workspace-checkpoint-diff", "world-status", "world-history", ".world-outbox.jsonl"} {
+		if !strings.Contains(gotAgentReq.TaskMD, wantHint) {
+			t.Fatalf("agent TaskMD missing %q awareness hint:\n%s", wantHint, gotAgentReq.TaskMD)
+		}
+	}
+
+	resBytes, err := os.ReadFile(filepath.Join(outDir, "result.json"))
+	if err != nil {
+		t.Fatalf("read result.json: %v", err)
+	}
+	var res cloudrunner.EpisodeResult
+	if err := json.Unmarshal(resBytes, &res); err != nil {
+		t.Fatalf("unmarshal result.json: %v", err)
+	}
+	if err := cloudrunner.VerifyResult(&res, hmacKey); err != nil {
+		t.Fatalf("VerifyResult failed: %v", err)
+	}
+	if strings.Contains(res.SummaryMD, fakeToken) {
+		t.Fatalf("session token leaked into SummaryMD: %q", res.SummaryMD)
+	}
+	if res.WorldReport == nil || res.WorldReport.TotalCalls != 9 || res.WorldReport.CheckCalls != 2 || res.WorldReport.VerifyCalls != 1 || res.WorldReport.PlanRefusals != 1 {
+		t.Fatalf("unexpected world_report in result.json: %+v", res.WorldReport)
+	}
+	if len(res.OutboxMessages) != 2 {
+		t.Fatalf("outbox_messages len = %d, want 2: %+v", len(res.OutboxMessages), res.OutboxMessages)
+	}
+	if res.OutboxMessages[0].Inbox != "daneel" || strings.Contains(res.OutboxMessages[0].Body, fakeToken) || !strings.Contains(res.OutboxMessages[0].Body, "[REDACTED]") {
+		t.Fatalf("unexpected first outbox message: %+v", res.OutboxMessages[0])
+	}
+	if res.OutboxMessages[1].Inbox != "aipla" || res.OutboxMessages[1].Title != "Auth update" {
+		t.Fatalf("unexpected second outbox message: %+v", res.OutboxMessages[1])
+	}
+
+	// Verify .world-outbox.jsonl was STRIPPED and is NOT in ChangedFiles or diff.bundle!
+	for _, f := range res.ChangedFiles {
+		if strings.Contains(f, remoteOutboxFilename) {
+			t.Fatalf(".world-outbox.jsonl leaked into ChangedFiles: %v", res.ChangedFiles)
+		}
+	}
+	if len(res.ChangedFiles) != 1 || res.ChangedFiles[0] != "README.md" {
+		t.Fatalf("ChangedFiles = %v, want [README.md]", res.ChangedFiles)
+	}
+
+	// Verify --no-world-mcp suppresses sidecar even when CLOUD_RUN_JOB is set.
+	t.Setenv("CLOUD_RUN_JOB", "ailang-agent-executor-codex-go")
+	sidecarInvoked := false
+	deps.sidecar = RemoteWorldSidecarFunc(func(context.Context, RemoteSidecarConfig) (*RemoteWorldSession, error) {
+		sidecarInvoked = true
+		return nil, errors.New("must not be called")
+	})
+	deps.agentExec = RemoteAgentExecFunc(func(_ context.Context, r RemoteAgentRequest) (RemoteAgentOutcome, error) {
+		if r.WorldMCPAddr != "" {
+			return RemoteAgentOutcome{ExitCode: 1}, errors.New("expected empty WorldMCPAddr with --no-world-mcp")
+		}
+		return RemoteAgentOutcome{ExitCode: 0, SummaryMD: "native only"}, nil
+	})
+	outDir2 := filepath.Join(t.TempDir(), "out2")
+	stdout.Reset()
+	stderr.Reset()
+	if code := runEpisodeRunRemoteWithDeps([]string{"--request", reqFile, "--out-dir", outDir2, "--no-world-mcp"}, &stdout, &stderr, deps); code != exitOK {
+		t.Fatalf("--no-world-mcp failed: exit %d stderr=%q", code, stderr.String())
+	}
+	if sidecarInvoked {
+		t.Fatal("sidecar was invoked despite --no-world-mcp")
+	}
+}
