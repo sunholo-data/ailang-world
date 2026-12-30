@@ -1059,3 +1059,44 @@ func TestAilangMessagesBinaryConfigAndOverride(t *testing.T) {
 		}
 	})
 }
+
+func TestMessagesDiscardResultsAfterContextEnds(t *testing.T) {
+	const scope = messagesReadScopePrefix + messagesFixtureInbox
+	for _, tc := range []struct {
+		name       string
+		contextErr error
+		out        string
+		err        error
+	}{
+		{"deadline with success", context.DeadlineExceeded, fmt.Sprintf(`{"to_inbox":%q,"payload":"late"}`, messagesFixtureInbox), nil},
+		{"cancellation with miss", context.Canceled, "", messagesExitOne("Error: no message found with prefix 'msg-42'\n")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			cfg := messagesTestConfig(t)
+			if tc.contextErr == context.DeadlineExceeded {
+				cfg.TimeoutMS = 1
+			}
+			gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: scope, Budget: 2})
+			calls := 0
+			gw.SetMessagesRunner(func(callCtx context.Context, _ string, _ []string) (string, error) {
+				calls++
+				if tc.contextErr == context.Canceled {
+					cancel()
+				}
+				<-callCtx.Done()
+				if callCtx.Err() != tc.contextErr {
+					t.Fatalf("runner context error = %v, want %v", callCtx.Err(), tc.contextErr)
+				}
+				return tc.out, tc.err
+			})
+			args := messagesContentArgs("read_message", messagesFixtureInbox)
+			rec, err := gw.Call(ctx, EpisodeContext{}, cfg.Name, "read_message", args)
+			checkMessageRefusal(t, rec, err, MessagesStoreUnavailable, "ailang-messages store unavailable")
+			if calls != 1 || gw.budgets[scope] != 1 {
+				t.Fatalf("calls=%d budget=%d, want one call and one debit", calls, gw.budgets[scope])
+			}
+		})
+	}
+}
