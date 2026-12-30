@@ -160,3 +160,36 @@ tests [((true, true, true, true, true, 1, true), 0), ((false, true, true, true, 
   else if not sizeOk then 7
   else 0
 }
+
+-- Send-claim lifecycle of one draft (S4): 0 absent, 1 claimed, 2 sent, 3 uncertain, 4 reconciled.
+-- Only absent -> claimed lets the runner run. No edge returns to absent, leaves sent, or re-claims.
+export func claimStep(from: int, to: int) -> bool ! {}
+ensures { result == ((from == 0 && to == 1) || (from == 1 && (to == 2 || to == 3)) || (from == 3 && to == 4)) }
+tests [((0, 1), true), ((1, 2), true), ((1, 3), true), ((3, 4), true), ((1, 1), false), ((1, 0), false),
+  ((2, 1), false), ((2, 3), false), ((3, 1), false), ((3, 0), false), ((4, 1), false), ((0, 2), false)]
+{ (from == 0 && to == 1) || (from == 1 && (to == 2 || to == 3)) || (from == 3 && to == 4) }
+
+-- Only the original claimant can report a send. After the deadline an
+-- operator without a nonce may record uncertainty, never success.
+export func claimProofOk(to: int, supplied: bool, matchesNonce: bool, elapsed: bool) -> bool ! {}
+ensures { result == (((to == 2 || to == 3) && supplied && matchesNonce) ||
+  (not supplied && (to == 4 || (to == 3 && elapsed)))) }
+tests [((2,true,true,false),true), ((2,false,false,true),false), ((2,true,false,true),false),
+  ((3,true,true,false),true), ((3,true,false,true),false), ((3,false,false,false),false),
+  ((3,false,false,true),true), ((4,false,false,false),true), ((4,true,true,true),false),
+  ((1,false,false,true),false)]
+{ if supplied then (to == 2 || to == 3) && matchesNonce
+  else to == 4 || (to == 3 && elapsed) }
+
+export func draftLive(now: int, expiresAt: int) -> bool ! {}
+ensures { result == (now < expiresAt) }
+tests [((1,2),true), ((2,2),false), ((3,2),false)]
+{ now < expiresAt }
+
+-- A successful exit alone cannot establish delivery without a stdout digest.
+export func outcomeEvidenceOk(to: int, rcZero: bool, digestOk: bool, hasReason: bool) -> bool ! {}
+ensures { result == ((to == 2 && rcZero && digestOk) || ((to == 3 || to == 4) && hasReason)) }
+tests [((2,true,true,false),true), ((2,false,true,true),false), ((2,true,false,true),false),
+  ((3,true,false,true),true), ((3,false,false,false),false), ((4,false,false,true),true),
+  ((4,true,true,false),false), ((1,true,true,true),false)]
+{ if to == 2 then rcZero && digestOk else (to == 3 || to == 4) && hasReason }

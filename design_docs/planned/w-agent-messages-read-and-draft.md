@@ -266,6 +266,20 @@ prefix scan of heads (V29), so every lookup is by an exact head name:
 | claim | `world/message-draft-claim/v1` {draft ref, `claimed`, operator, nonce, claimed_at, deadline = +120 s} | `world/message-draft-claim/v1:<hex>` (one per draft) | S4a, CAS with **zero expected** |
 | outcome | `world/message-draft-outcome/v1` {draft ref, previous, `sent`/`uncertain`/`reconciled`, rc, stdout sha256, reason, operator, at} | the same claim head | S4a, CAS from the current head iff `claimStep(from, to)` |
 
+**S4a wire format for the S4b client.** Both POSTs take one JSON object (16 KiB
+maximum) and refuse session credentials. Use the existing operator proof file format
+with filename `draft-<hex>.json`, phase `draft-claim` or `draft-outcome`, and evidence
+equal to the tagged SHA-256 of the exact request bytes. A new proof is required for
+each write. The claim request carries only `nonce` (32 random bytes in lowercase hex).
+HTTP 201 returns the committed record including that nonce and the Unix-second deadline.
+A conflict reports the current state without disclosing the nonce.
+
+The outcome request carries `state` and, for the claimant, `nonce`. For `sent` include
+`rc: 0` and `stdout_sha256` (tagged SHA-256). For `uncertain` or `reconciled` include
+a nonblank `reason`, recording the operator verdict and note for reconciliation.
+Omit the nonce for reconciliation and for recovery of an abandoned claim at or after
+its deadline. HTTP 201 returns the committed outcome linked to the preceding record.
+
 **Send time (Mark, S4a + S4b):** `ailang-worldd messages send-draft <ref>`, an attended operator
 verb with a typed `y` (the Herdr attended workflow, CLAUDE.md). It:
 

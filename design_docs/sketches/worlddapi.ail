@@ -88,7 +88,9 @@ export func routes() -> list[Route] ! {} {
     { method: "POST", path: "/v1/commit" },
     { method: "GET", path: "/v1/receipts/{id}" },
     { method: "GET", path: "/v1/episodes/{episode}/report" },
-    { method: "POST", path: "/v1/episodes/{episode}/finish" }
+    { method: "POST", path: "/v1/episodes/{episode}/finish" },
+    { method: "POST", path: "/v1/message-drafts/{hex}/claim" },
+    { method: "POST", path: "/v1/message-drafts/{hex}/outcome" }
   ]
 }
 
