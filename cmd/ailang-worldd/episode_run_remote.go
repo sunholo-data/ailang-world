@@ -27,6 +27,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -47,12 +48,13 @@ const (
 	maxRemoteStderrLogBytes     = 4 << 10
 )
 
-const episodeRunRemoteHelp = `usage: ailang-worldd episode run-remote --request <gs://... | /path/to/request.json> [--work-dir <dir>] [--hmac-key-env WORLD_CLOUD_HMAC_KEY] [--out-dir <dir>]
+const episodeRunRemoteHelp = `usage: ailang-worldd episode run-remote --request <gs://... | /path/to/request.json> [--work-dir <dir>] [--hmac-key-env WORLD_CLOUD_HMAC_KEY] [--out-dir <dir>] [--world-mcp | --no-world-mcp] [--seed-dir <dir>]
 
 In-container executor for Cloud Run Job episodes (w-cloud-run-executors M2).
 Verifies the HMAC-signed EpisodeRequest, clones the repository read-only (never
-pushes), runs the requested headless agent, packages commits into a verified
-git bundle (diff.bundle), and uploads a signed result.json.
+pushes), optionally boots an ephemeral loopback ailang-worldd sidecar for full
+World MCP tools, runs the requested headless agent, packages commits into a
+verified git bundle (diff.bundle), and uploads a signed result.json.
 
   --request <uri|path>   GCS URI (gs://...) or local path to signed request.json
                          (defaults to $WORLD_EPISODE_URI if omitted)
@@ -61,6 +63,11 @@ git bundle (diff.bundle), and uploads a signed result.json.
                          (default WORLD_CLOUD_HMAC_KEY; fails closed if unset)
   --out-dir <dir>        write diff.bundle and result.json locally instead of
                          uploading to GCS (for local and offline test runs)
+  --world-mcp            boot an in-container loopback ailang-worldd sidecar for
+                         World MCP tools (default-on when CLOUD_RUN_JOB is set)
+  --no-world-mcp         disable the in-container World MCP sidecar
+  --seed-dir <dir>       optional pre-baked world-seed store directory
+                         (defaults to /opt/harness/world-seed if present)
 `
 
 var (
@@ -70,13 +77,18 @@ var (
 
 // RemoteAgentRequest describes a headless agent invocation inside run-remote.
 type RemoteAgentRequest struct {
-	Agent      string
-	Model      string
-	WorkDir    string
-	TaskFile   string
-	TaskMD     string
-	Deadline   time.Time
-	HMACKeyEnv string
+	Agent             string
+	Model             string
+	WorkDir           string
+	ScratchDir        string
+	TaskFile          string
+	TaskMD            string
+	Deadline          time.Time
+	HMACKeyEnv        string
+	WorldMCPAddr      string   // host:port of in-container loopback World daemon (empty if disabled)
+	WorldSessionToken string   // ephemeral session token (never logged)
+	WorldContext      string   // optional concise World-tools instructions
+	OutboxInboxes     []string // optional allowed outbox inboxes from work order
 }
 
 // RemoteAgentOutcome captures the exit code and bounded output from a remote agent.
@@ -101,6 +113,7 @@ func (f RemoteAgentExecFunc) Run(ctx context.Context, req RemoteAgentRequest) (R
 
 type remoteRunnerDeps struct {
 	agentExec   RemoteAgentExec
+	sidecar     RemoteWorldSidecar
 	httpClient  *http.Client
 	tokenSource cloudrunner.TokenSource
 	gcsBase     string
@@ -110,6 +123,7 @@ type remoteRunnerDeps struct {
 func defaultRemoteRunnerDeps() remoteRunnerDeps {
 	return remoteRunnerDeps{
 		agentExec:   cliRemoteAgentExec{},
+		sidecar:     ephemeralWorldSidecar{},
 		httpClient:  &http.Client{Timeout: 60 * time.Second},
 		tokenSource: cloudrunner.NewDefaultTokenSource(),
 		gcsBase:     cloudrunner.DefaultGCSBase,
@@ -122,16 +136,6 @@ type cliRemoteAgentExec struct {
 }
 
 func (e cliRemoteAgentExec) Run(ctx context.Context, req RemoteAgentRequest) (RemoteAgentOutcome, error) {
-	argv, err := buildRemoteAgentArgv(req.Agent, req.Model, req.TaskFile, req.TaskMD)
-	if err != nil {
-		return RemoteAgentOutcome{ExitCode: 1, FailureLine: err.Error()}, err
-	}
-	binPath, err := exec.LookPath(argv[0])
-	if err != nil {
-		return RemoteAgentOutcome{ExitCode: 127, FailureLine: fmt.Sprintf("agent CLI %q not found on PATH", argv[0])}, err
-	}
-	argv[0] = binPath
-
 	timeout := time.Until(req.Deadline)
 	if req.Deadline.IsZero() {
 		timeout = defaultRemoteEpisodeTimeout
@@ -146,6 +150,50 @@ func (e cliRemoteAgentExec) Run(ctx context.Context, req RemoteAgentRequest) (Re
 	}
 	defer func() { _ = os.RemoveAll(logDir) }()
 
+	mcpConfigPath := ""
+	agyReadyPath := ""
+	if strings.TrimSpace(req.WorldMCPAddr) != "" && strings.TrimSpace(req.WorldSessionToken) != "" {
+		cfgDir := strings.TrimSpace(req.ScratchDir)
+		if cfgDir == "" {
+			cfgDir = logDir
+		}
+		switch strings.ToLower(strings.TrimSpace(req.Agent)) {
+		case "claude":
+			mcpConfigPath = filepath.Join(cfgDir, "claude-world.mcp.json")
+			raw, merr := mcpConfigBytes(req.WorldMCPAddr, req.WorldSessionToken)
+			if merr != nil {
+				return RemoteAgentOutcome{ExitCode: 1, FailureLine: merr.Error()}, merr
+			}
+			if werr := writeFileAtomic0600(mcpConfigPath, raw); werr != nil {
+				return RemoteAgentOutcome{ExitCode: 1, FailureLine: werr.Error()}, werr
+			}
+			defer func() { _ = os.Remove(mcpConfigPath) }()
+		case "oma":
+			mcpConfigPath = filepath.Join(cfgDir, "oma-world-mcp.json")
+			if werr := writeRemoteOmaMCPConfig(mcpConfigPath, req.WorldMCPAddr); werr != nil {
+				return RemoteAgentOutcome{ExitCode: 1, FailureLine: werr.Error()}, werr
+			}
+			defer func() { _ = os.Remove(mcpConfigPath) }()
+		case "agy":
+			agyReadyPath = filepath.Join(cfgDir, "agy-world-mcp.ready")
+			cleanup, serr := stageAgyCloudPlugin(req.WorkDir, req.WorldMCPAddr, req.WorldContext)
+			if serr != nil {
+				return RemoteAgentOutcome{ExitCode: 1, FailureLine: serr.Error()}, serr
+			}
+			defer cleanup()
+		}
+	}
+
+	argv, err := buildRemoteAgentArgvWithWorld(req, mcpConfigPath)
+	if err != nil {
+		return RemoteAgentOutcome{ExitCode: 1, FailureLine: err.Error()}, err
+	}
+	binPath, err := exec.LookPath(argv[0])
+	if err != nil {
+		return RemoteAgentOutcome{ExitCode: 127, FailureLine: fmt.Sprintf("agent CLI %q not found on PATH", argv[0])}, err
+	}
+	argv[0] = binPath
+
 	outFile, err := os.OpenFile(filepath.Join(logDir, "stdout.log"), os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600)
 	if err != nil {
 		return RemoteAgentOutcome{ExitCode: 1, FailureLine: err.Error()}, err
@@ -157,10 +205,14 @@ func (e cliRemoteAgentExec) Run(ctx context.Context, req RemoteAgentRequest) (Re
 	}
 	defer func() { _ = errFile.Close() }()
 
-	env := applyAgentLaunchEnv(scrubRemoteAgentEnv(os.Environ(), req.HMACKeyEnv), req.Agent, req.WorkDir, req.Model)
+	env := buildRemoteAgentEnv(os.Environ(), req, agyReadyPath)
 	res, runErr := agentrun.Run(ctx, argv, req.WorkDir, env, outFile, errFile, timeout)
 	stdoutText := readFileTailBounded(outFile.Name(), maxRemoteAgentOutputBytes)
 	stderrText := readFileTailBounded(errFile.Name(), maxRemoteAgentOutputBytes)
+	if tok := strings.TrimSpace(req.WorldSessionToken); len(tok) >= 8 {
+		stdoutText = strings.ReplaceAll(stdoutText, tok, "[REDACTED]")
+		stderrText = strings.ReplaceAll(stderrText, tok, "[REDACTED]")
+	}
 
 	if runErr != nil || res.ExitCode != 0 {
 		code := res.ExitCode
@@ -236,6 +288,108 @@ func scrubRemoteAgentEnv(environ []string, hmacKeyEnv string) []string {
 	return kept
 }
 
+// buildRemoteAgentEnv scrubs sensitive host/runner credentials, applies
+// per-agent launch env vars, and injects WORLD_SESSION + loopback World URL
+// vars when the in-container World MCP sidecar is active.
+func buildRemoteAgentEnv(environ []string, req RemoteAgentRequest, agyReadyPath string) []string {
+	env := applyAgentLaunchEnv(scrubRemoteAgentEnv(environ, req.HMACKeyEnv), req.Agent, req.WorkDir, req.Model)
+	if addr := strings.TrimSpace(req.WorldMCPAddr); addr != "" && strings.TrimSpace(req.WorldSessionToken) != "" {
+		base := addr
+		if !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
+			base = "http://" + base
+		}
+		base = strings.TrimRight(base, "/")
+		env = append(env,
+			"WORLD_SESSION="+req.WorldSessionToken,
+			"WORLD_ADDR="+base,
+			"WORLD_MCP_URL="+base+"/mcp/",
+		)
+		if strings.EqualFold(strings.TrimSpace(req.Agent), "agy") && strings.TrimSpace(agyReadyPath) != "" {
+			env = append(env, "WORLD_AGY_MCP_READY="+agyReadyPath)
+		}
+	}
+	return env
+}
+
+// buildRemoteAgentArgvWithWorld builds the headless agent argv, wiring the
+// in-container loopback World MCP server when req.WorldMCPAddr is set while
+// keeping native container shell tools usable (Phase 1).
+func buildRemoteAgentArgvWithWorld(req RemoteAgentRequest, mcpConfigPath string) ([]string, error) {
+	if strings.TrimSpace(req.WorldMCPAddr) == "" {
+		return buildRemoteAgentArgv(req.Agent, req.Model, req.TaskFile, req.TaskMD)
+	}
+	prompt := strings.TrimSpace(req.TaskMD)
+	if req.TaskFile != "" && prompt == "" {
+		prompt = "Follow the instructions in " + req.TaskFile
+	}
+	addr := strings.TrimPrefix(strings.TrimRight(strings.TrimSpace(req.WorldMCPAddr), "/"), "http://")
+	mcpURL := "http://" + addr + "/mcp/"
+	switch strings.ToLower(strings.TrimSpace(req.Agent)) {
+	case "codex":
+		// Phase 1: keep --dangerously-bypass-approvals-and-sandbox and native
+		// shell usable inside the Cloud Run container while attaching World MCP
+		// tools via the exact same mcp_servers.world.* flags as local launches.
+		argv := []string{
+			"codex", "exec",
+			"--dangerously-bypass-approvals-and-sandbox",
+			"--skip-git-repo-check",
+			"--ephemeral",
+		}
+		if m := strings.TrimSpace(req.Model); m != "" {
+			argv = append(argv, "-m", m)
+		}
+		argv = append(argv,
+			"-c", "mcp_servers.world.url="+mcpURL,
+			"-c", "mcp_servers.world.bearer_token_env_var=WORLD_SESSION",
+			"-c", "mcp_servers.world.required=true",
+			"-c", "mcp_servers.world.default_tools_approval_mode=approve",
+		)
+		if ctxText := strings.TrimSpace(req.WorldContext); ctxText != "" {
+			argv = append(argv, "-c", "developer_instructions="+pythonJSONString(ctxText))
+		}
+		return append(argv, prompt), nil
+	case "claude":
+		argv := []string{"claude", "-p", prompt, "--permission-mode", "bypassPermissions", "--no-session-persistence"}
+		if m := strings.TrimSpace(req.Model); m != "" {
+			argv = append(argv, "--model", m)
+		}
+		if mcpConfigPath != "" {
+			argv = append(argv, "--mcp-config", mcpConfigPath)
+		}
+		if ctxText := strings.TrimSpace(req.WorldContext); ctxText != "" {
+			argv = append(argv, "--append-system-prompt", ctxText)
+		}
+		return argv, nil
+	case "agy":
+		// Non-blocking plugin staged in repoDir/.agents/plugins/ailang-world
+		// connects agy to World via mcp-stdio while keeping native shell usable.
+		argv := []string{"agy", "-p", prompt, "--dangerously-skip-permissions", "--print-timeout", "0s"}
+		if m := strings.TrimSpace(req.Model); m != "" {
+			argv = append(argv, "--model", m)
+		}
+		return argv, nil
+	case "oma":
+		argv := []string{"oma"}
+		if mcpConfigPath != "" {
+			argv = append(argv, "--mcp", mcpConfigPath)
+		}
+		if m := strings.TrimSpace(req.Model); m != "" {
+			argv = append(argv, "-m", m)
+		}
+		return append(argv, "--", prompt), nil
+	case "motoko":
+		return []string{"motoko", "--headless", prompt}, nil
+	case "pi":
+		argv := []string{"pi", "-p", prompt}
+		if m := strings.TrimSpace(req.Model); m != "" {
+			argv = append(argv, "--model", m)
+		}
+		return argv, nil
+	default:
+		return nil, fmt.Errorf("unsupported remote agent %q (want codex, agy, claude, oma, motoko, or pi)", req.Agent)
+	}
+}
+
 func buildRemoteAgentArgv(agent, model, taskFile, taskMD string) ([]string, error) {
 	prompt := strings.TrimSpace(taskMD)
 	if taskFile != "" && prompt == "" {
@@ -295,6 +449,9 @@ func runEpisodeRunRemoteWithDeps(args []string, stdout, stderr io.Writer, deps r
 	workDirFlag := fs.String("work-dir", "", "working directory for repository clone and scratch files")
 	hmacKeyEnv := fs.String("hmac-key-env", defaultCloudHMACKeyEnv, "environment variable name holding HMAC-SHA256 signing key")
 	outDirFlag := fs.String("out-dir", "", "local directory to write diff.bundle and result.json instead of uploading to GCS")
+	worldMCPFlag := fs.Bool("world-mcp", false, "boot an in-container loopback ailang-worldd sidecar for World MCP tools")
+	noWorldMCPFlag := fs.Bool("no-world-mcp", false, "disable the in-container World MCP sidecar")
+	seedDirFlag := fs.String("seed-dir", "", "optional pre-baked world-seed store directory")
 
 	positional, err := verbs.ParseInterleaved(fs, args)
 	if err != nil {
@@ -313,6 +470,10 @@ func runEpisodeRunRemoteWithDeps(args []string, stdout, stderr io.Writer, deps r
 		fmt.Fprint(stderr, episodeRunRemoteHelp)
 		return exitUsage
 	}
+	if *worldMCPFlag && *noWorldMCPFlag {
+		return fail(exitUsage, "--world-mcp and --no-world-mcp are mutually exclusive")
+	}
+	worldMCPEnabled := *worldMCPFlag || (!*noWorldMCPFlag && strings.TrimSpace(os.Getenv("CLOUD_RUN_JOB")) != "")
 
 	reqSource := strings.TrimSpace(*requestPath)
 	if reqSource == "" {
@@ -346,6 +507,9 @@ func runEpisodeRunRemoteWithDeps(args []string, stdout, stderr io.Writer, deps r
 	if deps.agentExec == nil {
 		deps.agentExec = cliRemoteAgentExec{}
 	}
+	if deps.sidecar == nil {
+		deps.sidecar = ephemeralWorldSidecar{}
+	}
 
 	// Whole-command budget via cli.go's single budgetContext helper.
 	ctx, cancel := budgetContext(4 * time.Hour)
@@ -361,7 +525,12 @@ func runEpisodeRunRemoteWithDeps(args []string, stdout, stderr io.Writer, deps r
 	workDir := strings.TrimSpace(*workDirFlag)
 	autoWorkDir := false
 	if workDir == "" {
-		workDir, err = os.MkdirTemp("", "world-remote-"+sanitizeTempSlug(req.EpisodeID)+"-*")
+		baseTmp := ""
+		if runtime.GOOS == "linux" {
+			// Ephemeral container gate requires paths strictly under /tmp/.
+			baseTmp = "/tmp"
+		}
+		workDir, err = os.MkdirTemp(baseTmp, "world-remote-"+sanitizeTempSlug(req.EpisodeID)+"-*")
 		if err != nil {
 			return fail(exitFatal, "create work dir: %v", err)
 		}
@@ -454,20 +623,45 @@ func runEpisodeRunRemoteWithDeps(args []string, stdout, stderr io.Writer, deps r
 		return recordFailureAndPublish(1, err.Error())
 	}
 
-	repoDir := filepath.Join(workDir, "repo")
-	baseSHA, err := cloneAndPinRemoteRepo(ctx, req, repoDir)
+	var (
+		repoDir      string
+		wsRoot       string
+		sidecarEp    string
+		baseSHA      string
+		worldSess    *RemoteWorldSession
+		sidecarClean bool
+	)
+	closeSidecarOnce := func() {
+		if worldSess != nil && !sidecarClean {
+			sidecarClean = true
+			if worldSess.Close != nil {
+				if cerr := worldSess.Close(); cerr != nil {
+					fmt.Fprintf(stderr, "ailang-worldd episode run-remote: sidecar shutdown warning: %v\n", cerr)
+				}
+			}
+		}
+	}
+	defer closeSidecarOnce()
+
+	if worldMCPEnabled {
+		sidecarEp = remoteSidecarEpisodeID(req.EpisodeID)
+		originDir := filepath.Join(workDir, "origin")
+		wsRoot = filepath.Join(workDir, "ws")
+		if err := os.MkdirAll(wsRoot, 0o700); err != nil {
+			return recordFailureAndPublish(1, fmt.Sprintf("create workspace root: %v", err))
+		}
+		repoDir = filepath.Join(wsRoot, sidecarEp)
+		baseSHA, err = cloneAndPinRemoteWorktree(ctx, req, originDir, repoDir)
+	} else {
+		repoDir = filepath.Join(workDir, "repo")
+		baseSHA, err = cloneAndPinRemoteRepo(ctx, req, repoDir)
+	}
 	if err != nil {
 		return recordFailureAndPublish(1, err.Error())
 	}
 	result.BaseSHA = baseSHA
 
-	// 3. Write task.md outside the git checkout so it never dirties the repo.
-	taskFile := filepath.Join(workDir, "task.md")
-	if err := writeFileAtomic0600(taskFile, []byte(req.TaskMD)); err != nil {
-		return recordFailureAndPublish(1, fmt.Sprintf("write task file: %v", err))
-	}
-
-	// 4. Compute agent deadline from req.DeadlineUnix and invoke agent.
+	// 3. Compute deadline early so sidecar TTL matches episode deadline.
 	var deadline time.Time
 	if req.DeadlineUnix > 0 {
 		deadline = time.Unix(req.DeadlineUnix, 0).UTC()
@@ -477,36 +671,109 @@ func runEpisodeRunRemoteWithDeps(args []string, stdout, stderr io.Writer, deps r
 	} else {
 		deadline = deps.now().UTC().Add(defaultRemoteEpisodeTimeout)
 	}
+
+	// 3b. Boot in-container loopback World MCP sidecar when enabled.
+	effectiveTaskMD := req.TaskMD
+	worldContext := ""
+	if worldMCPEnabled {
+		ttlSec := int64(deadline.Sub(deps.now().UTC()).Seconds())
+		sess, sErr := deps.sidecar.Start(ctx, RemoteSidecarConfig{
+			EpisodeID:       sidecarEp,
+			WorkDir:         workDir,
+			WorkspaceRoot:   wsRoot,
+			RepoDir:         repoDir,
+			TargetBranch:    req.TargetBranch,
+			TTLSeconds:      ttlSec,
+			Grants:          req.Grants,
+			ExecProfileJSON: req.ExecProfileJSON,
+			SeedDir:         strings.TrimSpace(*seedDirFlag),
+			Stderr:          stderr,
+		})
+		if sErr != nil {
+			fmt.Fprintf(stderr, "ailang-worldd episode run-remote: warning: World MCP sidecar unavailable (%v); continuing with native tools\n", sErr)
+		} else if sess != nil {
+			worldSess = sess
+			effectiveTaskMD = buildRemoteWorldPrompt(req.TaskMD, sess.ProfileName, sess.Commands, req.OutboxInboxes)
+			worldContext = buildRemoteWorldContext(sess.Commands)
+		}
+	}
+
+	// 4. Write task.md outside the git checkout so it never dirties the repo.
+	taskFile := filepath.Join(workDir, "task.md")
+	if err := writeFileAtomic0600(taskFile, []byte(effectiveTaskMD)); err != nil {
+		return recordFailureAndPublish(1, fmt.Sprintf("write task file: %v", err))
+	}
+
+	// 5. Invoke agent.
+	agentReq := RemoteAgentRequest{
+		Agent:         req.Agent,
+		Model:         req.Model,
+		WorkDir:       repoDir,
+		ScratchDir:    workDir,
+		TaskFile:      taskFile,
+		TaskMD:        effectiveTaskMD,
+		Deadline:      deadline,
+		HMACKeyEnv:    keyEnvName,
+		OutboxInboxes: req.OutboxInboxes,
+	}
+	sessionToken := ""
+	if worldSess != nil {
+		agentReq.WorldMCPAddr = worldSess.Addr
+		agentReq.WorldSessionToken = worldSess.SessionToken
+		agentReq.WorldContext = worldContext
+		sessionToken = worldSess.SessionToken
+	}
 	agentCtx, agentCancel := context.WithDeadline(ctx, deadline)
-	outcome, agentErr := deps.agentExec.Run(agentCtx, RemoteAgentRequest{
-		Agent:      req.Agent,
-		Model:      req.Model,
-		WorkDir:    repoDir,
-		TaskFile:   taskFile,
-		TaskMD:     req.TaskMD,
-		Deadline:   deadline,
-		HMACKeyEnv: keyEnvName,
-	})
+	outcome, agentErr := deps.agentExec.Run(agentCtx, agentReq)
 	agentCancel()
 
+	// 5b. Collect World episode report before shutting down the sidecar.
+	if worldSess != nil {
+		epForReport := worldSess.EpisodeID
+		if epForReport == "" {
+			epForReport = sidecarEp
+		}
+		rep, repErr := fetchRemoteWorldReport(ctx, deps.httpClient, worldSess.BaseURL, epForReport)
+		if repErr != nil {
+			fmt.Fprintf(stderr, "ailang-worldd episode run-remote: warning: fetch world report failed: %v\n", repErr)
+		} else if rep != nil {
+			result.WorldReport = rep
+		}
+		closeSidecarOnce()
+	}
+
+	// Always collect and strip .world-outbox.jsonl before git staging/commit.
+	outboxMsgs := collectAndStripRemoteOutbox(repoDir, hmacKey, sessionToken, stderr)
+
+	redactTok := func(s string) string {
+		if len(sessionToken) >= 8 {
+			return strings.ReplaceAll(s, sessionToken, "[REDACTED]")
+		}
+		return s
+	}
+
 	if agentErr != nil || outcome.ExitCode != 0 {
-		msg := strings.TrimSpace(outcome.FailureLine)
+		msg := strings.TrimSpace(redactTok(outcome.FailureLine))
 		if msg == "" && agentErr != nil {
-			msg = agentErr.Error()
+			msg = redactTok(agentErr.Error())
 		}
 		if msg == "" {
 			msg = fmt.Sprintf("agent %s failed with exit code %d", req.Agent, outcome.ExitCode)
 		}
-		result.SummaryMD = clipRemoteSummary(outcome.SummaryMD)
+		result.SummaryMD = clipRemoteSummary(redactTok(outcome.SummaryMD))
 		return recordFailureAndPublish(outcome.ExitCode, msg)
 	}
 
-	// 5. Stage & commit any uncommitted changes locally (never pushing!).
+	if len(outboxMsgs) > 0 {
+		result.OutboxMessages = outboxMsgs
+	}
+
+	// 6. Stage & commit any uncommitted changes locally (never pushing!).
 	if err := commitDirtyRemoteRepo(ctx, repoDir, req); err != nil {
 		return recordFailureAndPublish(1, err.Error())
 	}
 
-	// 6. Create verified git bundle & upload (or write to --out-dir).
+	// 7. Create verified git bundle & upload (or write to --out-dir).
 	bundleWorkPath := filepath.Join(workDir, "diff.bundle")
 	bundleInfo, err := cloudrunner.CreateBundle(ctx, repoDir, baseSHA, req.TargetBranch, bundleWorkPath)
 	if err != nil {
@@ -550,7 +817,7 @@ func runEpisodeRunRemoteWithDeps(args []string, stdout, stderr io.Writer, deps r
 
 	result.ExitCode = 0
 	result.Outcome = "ok"
-	result.SummaryMD = clipRemoteSummary(outcome.SummaryMD)
+	result.SummaryMD = clipRemoteSummary(redactTok(outcome.SummaryMD))
 
 	dest, err := publishResult(&result)
 	if err != nil {
@@ -680,6 +947,50 @@ func cloneAndPinRemoteRepo(ctx context.Context, req *cloudrunner.EpisodeRequest,
 
 	if _, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "-c", "core.fsmonitor=false", "checkout", "-B", req.TargetBranch, baseSHA}); err != nil {
 		return "", fmt.Errorf("checkout target branch %s at %s: %w", req.TargetBranch, baseSHA, err)
+	}
+	return baseSHA, nil
+}
+
+// cloneAndPinRemoteWorktree clones origin read-only into originDir and adds a
+// linked git worktree at worktreeDir checked out on req.TargetBranch at baseSHA.
+// This satisfies World's linked-worktree invariant (worktree.IsLinked == true)
+// so workspace-checkpoint, workspace-restore, workspace-checkpoint-diff, and
+// all se-tools operate natively on the episode directory.
+func cloneAndPinRemoteWorktree(ctx context.Context, req *cloudrunner.EpisodeRequest, originDir, worktreeDir string) (string, error) {
+	cloneCtx := worktree.WithNetworkTimeout(ctx, worktree.MaxNetworkTimeout)
+	cloneArgs := buildRemoteCloneArgs(req, originDir)
+	if _, err := worktree.Output(cloneCtx, "git", cloneArgs); err != nil {
+		return "", fmt.Errorf("git clone %s: %w", req.RepoURL, err)
+	}
+
+	// Defense-in-depth: disable pushing to origin inside the container checkout.
+	_, _ = worktree.Output(ctx, "git", []string{"-C", originDir, "remote", "set-url", "--push", "origin", "no_push"})
+
+	var baseSHA string
+	if reqBase := strings.TrimSpace(req.BaseSHA); reqBase != "" {
+		out, err := worktree.Output(ctx, "git", []string{"-C", originDir, "-c", "core.fsmonitor=false", "rev-parse", "--verify", reqBase + "^{commit}"})
+		if err != nil {
+			return "", fmt.Errorf("verify base_sha %q: %w", reqBase, err)
+		}
+		baseSHA = strings.TrimSpace(out)
+	} else {
+		out, err := worktree.Output(ctx, "git", []string{"-C", originDir, "-c", "core.fsmonitor=false", "rev-parse", "--verify", "HEAD^{commit}"})
+		if err != nil {
+			return "", fmt.Errorf("resolve cloned HEAD: %w", err)
+		}
+		baseSHA = strings.TrimSpace(out)
+	}
+
+	// Detach originDir's HEAD so worktree add can check out req.TargetBranch
+	// even if req.TargetBranch equals the cloned default branch.
+	_, _ = worktree.Output(ctx, "git", []string{"-C", originDir, "-c", "core.fsmonitor=false", "checkout", "--detach", baseSHA})
+
+	if _, err := worktree.Output(ctx, "git", []string{
+		"-C", originDir,
+		"-c", "core.fsmonitor=false",
+		"worktree", "add", "-B", req.TargetBranch, worktreeDir, baseSHA,
+	}); err != nil {
+		return "", fmt.Errorf("git worktree add %s at %s: %w", req.TargetBranch, baseSHA, err)
 	}
 	return baseSHA, nil
 }

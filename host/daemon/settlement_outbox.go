@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -14,18 +16,20 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/assistantail"
+	"github.com/sunholo-data/ailang-world/host/cloudrunner"
 	"github.com/sunholo-data/ailang-world/host/connector"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/toolprobe"
 )
 
 const (
-	outboxSendTimeout     = 10 * time.Second
-	outboxMaxBodyLen      = 2000
-	outboxMaxTitleLen     = 160
-	outboxMaxDedupEntries = 4096
-	outboxMaxStdoutBytes  = 64 << 10
-	outboxMaxStderrBytes  = 8 << 10
+	outboxSendTimeout           = 10 * time.Second
+	outboxMaxBodyLen            = 2000
+	outboxMaxTitleLen           = 160
+	outboxMaxStructuredMessages = 16
+	outboxMaxDedupEntries       = 4096
+	outboxMaxStdoutBytes        = 64 << 10
+	outboxMaxStderrBytes        = 8 << 10
 )
 
 var (
@@ -41,11 +45,12 @@ var (
 )
 
 type settlementOutboxInput struct {
-	EpisodeID    string
-	SummaryMD    string
-	DeliveryNote string
-	PRURL        string
-	OriginInbox  string
+	EpisodeID          string
+	SummaryMD          string
+	DeliveryNote       string
+	PRURL              string
+	OriginInbox        string
+	StructuredMessages []cloudrunner.OutboxMessageWire
 }
 
 type outboxMessage struct {
@@ -60,7 +65,22 @@ type outboxMessage struct {
 type outboxSendFunc func(ctx context.Context, msg outboxMessage) error
 
 func isValidOutboxInbox(inbox string) bool {
-	return outboxInboxRe.MatchString(inbox)
+	return assistantail.OutboxInboxIdentOk(inbox) && outboxInboxRe.MatchString(inbox)
+}
+
+// validateOutboxTarget enforces the Z3-verified AILANG outbox admission law:
+// target must be non-empty, trimmed, a valid inbox identifier, present in the
+// bounded non-empty allowlist (1..16 entries).
+func validateOutboxTarget(inbox string, allowlist []string) bool {
+	trimmed := strings.TrimSpace(inbox)
+	inAllowlist := assistantail.OutboxInboxAllowed(inbox, allowlist)
+	return assistantail.OutboxTargetAdmitted(
+		trimmed != "",
+		trimmed == inbox,
+		assistantail.OutboxInboxIdentOk(inbox),
+		inAllowlist,
+		len(allowlist),
+	)
 }
 
 // outboxOriginInbox extracts an explicit repo/origin inbox name when a schedule's
@@ -198,15 +218,16 @@ func (b *outboxBucket) addLine(line string) {
 }
 
 // extractOutboxMessages extracts policy-governed outbound messages from an
-// episode's summary and delivery note, enforcing spec.OutboxInboxes allowlisting,
-// secret redaction, and length bounds.
+// episode's summary, delivery note, and structured .world-outbox.jsonl messages,
+// enforcing spec.OutboxInboxes allowlisting via Z3-verified AILANG laws, secret
+// redaction, and length/count bounds.
 func extractOutboxMessages(spec approval.ScheduleSpec, input settlementOutboxInput, extraSecrets ...[]byte) []outboxMessage {
-	if len(spec.OutboxInboxes) == 0 {
+	if !assistantail.OutboxAllowlistCountOk(len(spec.OutboxInboxes)) {
 		return nil
 	}
 
 	feedbackInbox := strings.TrimSpace(spec.FeedbackInbox)
-	if feedbackInbox == "" && assistantail.OutboxInboxAllowed("user", spec.OutboxInboxes) {
+	if feedbackInbox == "" && validateOutboxTarget("user", spec.OutboxInboxes) {
 		feedbackInbox = "user"
 	}
 
@@ -231,10 +252,6 @@ func extractOutboxMessages(spec approval.ScheduleSpec, input settlementOutboxInp
 	}
 	addSource(input.SummaryMD)
 	addSource(input.DeliveryNote)
-
-	if len(rawLines) == 0 {
-		return nil
-	}
 
 	bucketOrder := []string{}
 	buckets := map[string]*outboxBucket{}
@@ -268,14 +285,14 @@ func extractOutboxMessages(spec approval.ScheduleSpec, input settlementOutboxInp
 		sig := assistantail.ClassifySummarySignal(clean)
 		switch sig {
 		case "decision", "needs_design", "roadmap_gap", "question":
-			if isValidOutboxInbox(feedbackInbox) && assistantail.OutboxInboxAllowed(feedbackInbox, spec.OutboxInboxes) {
+			if validateOutboxTarget(feedbackInbox, spec.OutboxInboxes) {
 				b := getBucket(feedbackInbox)
 				b.addKind("escalation")
 				b.addLine(clean)
 			}
 		case "handoff":
 			inbox, rest, ok := parseBracketTagInbox(clean, "[HANDOFF:")
-			if ok && assistantail.OutboxInboxAllowed(inbox, spec.OutboxInboxes) {
+			if ok && validateOutboxTarget(inbox, spec.OutboxInboxes) {
 				b := getBucket(inbox)
 				b.addKind("handoff")
 				if rest != "" {
@@ -304,7 +321,7 @@ func extractOutboxMessages(spec approval.ScheduleSpec, input settlementOutboxInp
 		addNotify(input.OriginInbox)
 		prURL := strings.TrimSpace(input.PRURL)
 		for _, inbox := range notifyInboxes {
-			if !assistantail.OutboxInboxAllowed(inbox, spec.OutboxInboxes) {
+			if !validateOutboxTarget(inbox, spec.OutboxInboxes) {
 				continue
 			}
 			b := getBucket(inbox)
@@ -322,12 +339,9 @@ func extractOutboxMessages(spec approval.ScheduleSpec, input settlementOutboxInp
 		}
 	}
 
-	if len(bucketOrder) == 0 {
-		return nil
-	}
-
 	from := "ailang-world:" + spec.ID
-	msgs := make([]outboxMessage, 0, len(bucketOrder))
+	ep := strings.TrimSpace(input.EpisodeID)
+	msgs := make([]outboxMessage, 0, len(bucketOrder)+len(input.StructuredMessages))
 	for _, inbox := range bucketOrder {
 		b := buckets[inbox]
 		if len(b.lines) == 0 {
@@ -344,7 +358,7 @@ func extractOutboxMessages(spec approval.ScheduleSpec, input settlementOutboxInp
 			kindLabel = "update"
 		}
 		rawTitle := fmt.Sprintf("[%s] %s", spec.ID, kindLabel)
-		if ep := strings.TrimSpace(input.EpisodeID); ep != "" {
+		if ep != "" {
 			rawTitle = fmt.Sprintf("[%s] %s (%s)", spec.ID, kindLabel, ep)
 		}
 		title := sanitizeOutboxTitle(redactOutboxText(rawTitle, extraSecrets...))
@@ -354,31 +368,76 @@ func extractOutboxMessages(spec approval.ScheduleSpec, input settlementOutboxInp
 			Body:       boundedBody,
 			From:       from,
 			ScheduleID: spec.ID,
-			EpisodeID:  strings.TrimSpace(input.EpisodeID),
+			EpisodeID:  ep,
 		})
+	}
+
+	// Process structured .world-outbox.jsonl messages (e.g. from Cloud Run
+	// result.json.outbox_messages), gated by the Z3-verified allowlist and
+	// batch bounds.
+	emittedStructured := 0
+	for _, sm := range input.StructuredMessages {
+		if emittedStructured >= outboxMaxStructuredMessages {
+			break
+		}
+		if !validateOutboxTarget(sm.Inbox, spec.OutboxInboxes) {
+			continue
+		}
+		boundedBody := boundOutboxBody(redactOutboxText(sm.Body, extraSecrets...))
+		rawTitle := strings.TrimSpace(sm.Title)
+		if rawTitle == "" {
+			if ep != "" {
+				rawTitle = fmt.Sprintf("[%s] message (%s)", spec.ID, ep)
+			} else {
+				rawTitle = fmt.Sprintf("[%s] message", spec.ID)
+			}
+		}
+		title := sanitizeOutboxTitle(redactOutboxText(rawTitle, extraSecrets...))
+		if !assistantail.OutboxBatchAdmitted(
+			emittedStructured,
+			outboxMaxStructuredMessages,
+			utf8.RuneCountInString(boundedBody),
+			utf8.RuneCountInString(title),
+		) {
+			continue
+		}
+		msgs = append(msgs, outboxMessage{
+			Inbox:      sm.Inbox,
+			Title:      title,
+			Body:       boundedBody,
+			From:       from,
+			ScheduleID: spec.ID,
+			EpisodeID:  ep,
+		})
+		emittedStructured++
+	}
+
+	if len(msgs) == 0 {
+		return nil
 	}
 	return msgs
 }
 
-func outboxDedupKey(episodeID, inbox string) string {
-	return episodeID + "\x00" + inbox
+func outboxDedupKey(msg outboxMessage) string {
+	sum := sha256.Sum256([]byte(msg.Title + "\x00" + msg.Body))
+	return msg.EpisodeID + "\x00" + msg.Inbox + "\x00" + hex.EncodeToString(sum[:8])
 }
 
-func (d *Daemon) outboxAlreadySent(episodeID, inbox string) bool {
-	if episodeID == "" || inbox == "" {
+func (d *Daemon) outboxAlreadySent(msg outboxMessage) bool {
+	if msg.EpisodeID == "" || msg.Inbox == "" {
 		return false
 	}
 	d.outboxMu.Lock()
 	defer d.outboxMu.Unlock()
-	_, ok := d.outboxSent[outboxDedupKey(episodeID, inbox)]
+	_, ok := d.outboxSent[outboxDedupKey(msg)]
 	return ok
 }
 
-func (d *Daemon) markOutboxSent(episodeID, inbox string) {
-	if episodeID == "" || inbox == "" {
+func (d *Daemon) markOutboxSent(msg outboxMessage) {
+	if msg.EpisodeID == "" || msg.Inbox == "" {
 		return
 	}
-	key := outboxDedupKey(episodeID, inbox)
+	key := outboxDedupKey(msg)
 	d.outboxMu.Lock()
 	defer d.outboxMu.Unlock()
 	if d.outboxSent == nil {
@@ -486,7 +545,7 @@ func (d *Daemon) emitSettlementOutbox(ctx context.Context, rec schedule.Schedule
 		sender = d.defaultOutboxSend
 	}
 	for _, msg := range msgs {
-		if d.outboxAlreadySent(msg.EpisodeID, msg.Inbox) {
+		if d.outboxAlreadySent(msg) {
 			continue
 		}
 		if err := sender(ctx, msg); err != nil {
@@ -496,6 +555,6 @@ func (d *Daemon) emitSettlementOutbox(ctx context.Context, rec schedule.Schedule
 			}
 			continue
 		}
-		d.markOutboxSent(msg.EpisodeID, msg.Inbox)
+		d.markOutboxSent(msg)
 	}
 }

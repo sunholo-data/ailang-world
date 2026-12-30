@@ -177,6 +177,11 @@ func TestPolicySettlementOutboxDrift(t *testing.T) {
 	allLaws := sketchtest.Load(t, "policy.ail", "assistantail/policy")
 	subset := map[string][]sketchtest.Row{}
 	for _, name := range []string{
+		"outboxInboxLenOk",
+		"outboxInboxByteOk",
+		"outboxAllowlistCountOk",
+		"outboxTargetAdmitted",
+		"outboxBatchAdmitted",
 		"outboxInboxAllowed",
 		"classifySummarySignal",
 	} {
@@ -186,8 +191,34 @@ func TestPolicySettlementOutboxDrift(t *testing.T) {
 		}
 		subset[name] = rows
 	}
-	const wantRows = 7 + 15 // 22 inline test rows
+	const wantRows = 5 + 10 + 5 + 9 + 8 + 7 + 15 // 59 inline test rows
 	count := sketchtest.Replay(t, subset, map[string]sketchtest.Mirror{
+		"outboxInboxLenOk": func(t testing.TB, a []any) any {
+			return OutboxInboxLenOk(int(sketchtest.Int(t, a, 0)))
+		},
+		"outboxInboxByteOk": func(t testing.TB, a []any) any {
+			return OutboxInboxByteOk(int(sketchtest.Int(t, a, 0)), sketchtest.Bool(t, a, 1))
+		},
+		"outboxAllowlistCountOk": func(t testing.TB, a []any) any {
+			return OutboxAllowlistCountOk(int(sketchtest.Int(t, a, 0)))
+		},
+		"outboxTargetAdmitted": func(t testing.TB, a []any) any {
+			return OutboxTargetAdmitted(
+				sketchtest.Bool(t, a, 0),
+				sketchtest.Bool(t, a, 1),
+				sketchtest.Bool(t, a, 2),
+				sketchtest.Bool(t, a, 3),
+				int(sketchtest.Int(t, a, 4)),
+			)
+		},
+		"outboxBatchAdmitted": func(t testing.TB, a []any) any {
+			return OutboxBatchAdmitted(
+				int(sketchtest.Int(t, a, 0)),
+				int(sketchtest.Int(t, a, 1)),
+				int(sketchtest.Int(t, a, 2)),
+				int(sketchtest.Int(t, a, 3)),
+			)
+		},
 		"outboxInboxAllowed": func(t testing.TB, a []any) any {
 			rawList, ok := a[1].([]any)
 			if !ok {

@@ -26,6 +26,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/transitionreg"
+	setools "github.com/sunholo-data/ailang-world/packages/se-tools"
 )
 
 const initSeedHelp = `usage: ailang-worldd init-seed --out <dir> [--manifest <file>] [--ailang-bin <path>] [--replace]
@@ -179,6 +180,14 @@ func runInitSeed(args []string, stdout, stderr io.Writer) int {
 				return exitFatal
 			}
 			publishedCount, publishedRev = n, rev
+		} else {
+			n, rev, perr := publishEmbeddedSeTools(ctx, db, arch, interpRef)
+			if perr != nil {
+				_ = db.Close()
+				fmt.Fprintf(stderr, "ailang-worldd init-seed: publish embedded se-tools: %v\n", perr)
+				return exitFatal
+			}
+			publishedCount, publishedRev = n, rev
 		}
 	}
 
@@ -312,4 +321,93 @@ func resolveSeedTransitionFn(ctx context.Context, db *store.Store, arch *archive
 	default:
 		return hashref.HashRef{}, errors.New("transitionFn or transitionFnFile is required")
 	}
+}
+
+// publishEmbeddedSeTools publishes the canonical embedded packages/se-tools
+// transitions into db using the archived interpreter. Used by init-seed when
+// run outside the repo checkout and by Cloud Run's ephemeral sidecar when no
+// pre-baked /opt/harness/world-seed is present.
+func publishEmbeddedSeTools(ctx context.Context, db *store.Store, arch *archive.Archive, interpreter hashref.HashRef) (int, int64, error) {
+	raw, err := setools.FS.ReadFile("transitions.json")
+	if err != nil {
+		return 0, 0, fmt.Errorf("read embedded transitions.json: %w", err)
+	}
+	var entries []seedManifestEntry
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return 0, 0, fmt.Errorf("parse embedded transitions.json: %w", err)
+	}
+	if len(entries) == 0 {
+		return 0, 0, errors.New("embedded transitions.json holds no descriptors")
+	}
+	pub := transitionreg.NewPublisher(db, arch)
+	epochs, release, err := pub.EpochsForInterpreter(ctx, interpreter)
+	if err != nil {
+		return 0, 0, err
+	}
+	if len(epochs) == 0 {
+		return 0, 0, fmt.Errorf("interpreter release %q is nominated by no epoch", release)
+	}
+
+	changes := make([]transitionreg.Change, 0, len(entries))
+	for _, e := range entries {
+		epoch := e.SemanticsEpoch
+		if epoch == 0 {
+			if len(epochs) > 1 {
+				return 0, 0, fmt.Errorf("entry %q: semanticsEpoch is required (ambiguous epochs %v)", e.ID, epochs)
+			}
+			epoch = epochs[0]
+		}
+		relPath := strings.TrimPrefix(e.TransitionFnFile, "packages/se-tools/")
+		srcRaw, err := setools.FS.ReadFile(relPath)
+		if err != nil {
+			return 0, 0, fmt.Errorf("entry %q: read embedded %s: %w", e.ID, relPath, err)
+		}
+		source, err := canon.Source(srcRaw)
+		if err != nil {
+			return 0, 0, fmt.Errorf("entry %q: canonicalise transition source: %w", e.ID, err)
+		}
+		if err := transitionreg.EnsureSourceLoadable(ctx, arch, interpreter, source); err != nil {
+			return 0, 0, fmt.Errorf("entry %q: %w", e.ID, err)
+		}
+		obj := store.Object{
+			Hash:          hashref.SumSHA256(source),
+			InterfaceHash: hashref.SumSHA256([]byte(initSeedSourceSemanticID)),
+			SemanticID:    initSeedSourceSemanticID,
+			Provenance:    "cmd/ailang-worldd embedded-se-tools",
+			Payload:       source,
+		}
+		if err := db.PutObject(ctx, obj); err != nil {
+			return 0, 0, fmt.Errorf("entry %q: store transition source: %w", e.ID, err)
+		}
+		input, err := transitionreg.CanonicalSchema(e.InputSchema)
+		if err != nil {
+			return 0, 0, fmt.Errorf("entry %q: input schema: %w", e.ID, err)
+		}
+		output, err := transitionreg.CanonicalSchema(e.OutputSchema)
+		if err != nil {
+			return 0, 0, fmt.Errorf("entry %q: output schema: %w", e.ID, err)
+		}
+		reqs := make([]transitionreg.EffectRequirement, len(e.DeclaredEffects))
+		for i, r := range e.DeclaredEffects {
+			reqs[i] = transitionreg.EffectRequirement{Effect: r.Effect, Scope: r.Scope, Cost: r.Cost}
+		}
+		d := transitionreg.Descriptor{
+			ID:              e.ID,
+			TransitionFn:    obj.Hash,
+			Interpreter:     interpreter,
+			SemanticsEpoch:  epoch,
+			InputSchema:     input,
+			OutputSchema:    output,
+			Access:          transitionreg.EffectRequirement{Effect: e.Access.Effect, Scope: e.Access.Scope, Cost: e.Access.Cost},
+			DeclaredEffects: reqs,
+			Title:           e.Title,
+			Description:     e.Description,
+		}
+		changes = append(changes, transitionreg.Change{ID: e.ID, Descriptor: &d})
+	}
+	res, err := pub.PublishSet(ctx, changes)
+	if err != nil {
+		return 0, 0, err
+	}
+	return len(changes), res.Revision, nil
 }

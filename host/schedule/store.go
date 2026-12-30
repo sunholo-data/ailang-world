@@ -48,6 +48,33 @@ var (
 	ErrNotFound = errors.New("schedule: not found")
 )
 
+// WorldReportSummary stores compact World MCP tool-call telemetry reported by
+// an ephemeral in-container ailang-worldd sidecar (e.g. Cloud Run executor).
+type WorldReportSummary struct {
+	TotalCalls      int            `json:"total_calls"`
+	CallsByTool     map[string]int `json:"calls_by_tool,omitempty"`
+	CheckCalls      int            `json:"check_calls,omitempty"`
+	VerifyCalls     int            `json:"verify_calls,omitempty"`
+	PlanRefusals    int            `json:"plan_refusals,omitempty"`
+	HandlerRefusals int            `json:"handler_refusals,omitempty"`
+	FirstAt         string         `json:"first_at,omitempty"`
+	LastAt          string         `json:"last_at,omitempty"`
+}
+
+func cloneWorldReport(r *WorldReportSummary) *WorldReportSummary {
+	if r == nil {
+		return nil
+	}
+	cp := *r
+	if len(r.CallsByTool) > 0 {
+		cp.CallsByTool = make(map[string]int, len(r.CallsByTool))
+		for k, v := range r.CallsByTool {
+			cp.CallsByTool[k] = v
+		}
+	}
+	return &cp
+}
+
 // ScheduleRecord combines a validated ScheduleSpec with its runtime state.
 type ScheduleRecord struct {
 	Blocked               BlockState                   `json:"blocked,omitzero"`
@@ -68,29 +95,31 @@ type ScheduleRecord struct {
 	LastPRNumber          int                          `json:"last_pr_number,omitempty"`
 	LastPRURL             string                       `json:"last_pr_url,omitempty"`
 	LastDeliveryNote      string                       `json:"last_delivery_note,omitempty"`
+	LastWorldReport       *WorldReportSummary          `json:"last_world_report,omitempty"`
 	CreatedAtUnix         int64                        `json:"created_at_unix"`
 	UpdatedAtUnix         int64                        `json:"updated_at_unix"`
 }
 
 // RunRecord captures one scheduled run (or skipped trigger) for quota accounting.
 type RunRecord struct {
-	ScheduleID     string  `json:"schedule_id"`
-	EpisodeID      string  `json:"episode_id,omitempty"`
-	PresetUsed     string  `json:"preset_used,omitempty"`
-	StartedAtUnix  int64   `json:"started_at_unix"`
-	FinishedAtUnix int64   `json:"finished_at_unix,omitempty"`
-	Outcome        string  `json:"outcome"`
-	CostUSD        float64 `json:"cost_usd,omitempty"`
-	Reason         string  `json:"reason,omitempty"`
-	HarmGrade      string  `json:"harm_grade,omitempty"`
-	HarmReason     string  `json:"harm_reason,omitempty"`
-	Runner         string  `json:"runner,omitempty"`
-	CloudExecution string  `json:"cloud_execution,omitempty"`
-	Branch         string  `json:"branch,omitempty"`
-	PRNumber       int     `json:"pr_number,omitempty"`
-	PRURL          string  `json:"pr_url,omitempty"`
-	DeliveryStatus string  `json:"delivery_status,omitempty"`
-	DeliveryNote   string  `json:"delivery_note,omitempty"`
+	ScheduleID     string              `json:"schedule_id"`
+	EpisodeID      string              `json:"episode_id,omitempty"`
+	PresetUsed     string              `json:"preset_used,omitempty"`
+	StartedAtUnix  int64               `json:"started_at_unix"`
+	FinishedAtUnix int64               `json:"finished_at_unix,omitempty"`
+	Outcome        string              `json:"outcome"`
+	CostUSD        float64             `json:"cost_usd,omitempty"`
+	Reason         string              `json:"reason,omitempty"`
+	HarmGrade      string              `json:"harm_grade,omitempty"`
+	HarmReason     string              `json:"harm_reason,omitempty"`
+	Runner         string              `json:"runner,omitempty"`
+	CloudExecution string              `json:"cloud_execution,omitempty"`
+	Branch         string              `json:"branch,omitempty"`
+	PRNumber       int                 `json:"pr_number,omitempty"`
+	PRURL          string              `json:"pr_url,omitempty"`
+	DeliveryStatus string              `json:"delivery_status,omitempty"`
+	DeliveryNote   string              `json:"delivery_note,omitempty"`
+	WorldReport    *WorldReportSummary `json:"world_report,omitempty"`
 }
 
 // AutonomySummary aggregates rolling harm-grade evidence for a schedule's
@@ -460,6 +489,33 @@ func (s *Store) RecordDelivery(id, commitSHA, status string, prNumber int, prURL
 			if prURL != "" {
 				r.PRURL = prURL
 			}
+			break
+		}
+	}
+	return s.saveLocked()
+}
+
+// RecordWorldReport attaches World MCP tool-call telemetry from an episode
+// report to the schedule's latest summary and matching RunRecord.
+func (s *Store) RecordWorldReport(scheduleID, episodeID string, rep *WorldReportSummary) error {
+	if rep == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return err
+	}
+	rec, ok := s.data.Schedules[scheduleID]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
+	}
+	rec.LastWorldReport = cloneWorldReport(rep)
+	s.data.Schedules[scheduleID] = rec
+	for i := len(s.data.Runs) - 1; i >= 0; i-- {
+		r := &s.data.Runs[i]
+		if r.ScheduleID == scheduleID && (episodeID == "" || r.EpisodeID == episodeID) {
+			r.WorldReport = cloneWorldReport(rep)
 			break
 		}
 	}

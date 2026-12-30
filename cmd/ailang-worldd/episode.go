@@ -572,18 +572,20 @@ func checkDaemon(h daemon.HealthResponse, r *mintRequest, addr string, self daem
 			"(go build -o <bin> ./cmd/ailang-worldd), stop the daemon and start serve again with that binary, then run this again "+
 			"(the episodes it serves pause while it restarts)", addr, h.Build, self, why)
 	}
-	want, release, err := pinnedToolRef()
-	if err != nil {
-		return err
-	}
-	if h.ToolRef != want {
-		got := h.ToolRef
-		if got == "" {
-			got = "none"
+	if !r.ephemeralContainer {
+		want, release, err := pinnedToolRef()
+		if err != nil {
+			return err
 		}
-		return fmt.Errorf("the daemon on %s serves the tool binary %s; this build pins AILANG %s (%s). "+
-			"Rebuild the daemon or restart serve with --tool-ailang-bin naming the pinned binary (ailang-worldd setup installs it)",
-			addr, got, release, want)
+		if h.ToolRef != want {
+			got := h.ToolRef
+			if got == "" {
+				got = "none"
+			}
+			return fmt.Errorf("the daemon on %s serves the tool binary %s; this build pins AILANG %s (%s). "+
+				"Rebuild the daemon or restart serve with --tool-ailang-bin naming the pinned binary (ailang-worldd setup installs it)",
+				addr, got, release, want)
+		}
 	}
 	if same, _ := store.SameDatabase(h.CredentialsDB, r.credPath); h.CredentialsDB == "" || !same {
 		return fmt.Errorf("the daemon on %s reads session credentials from %q, but this mint would write %s, which it never reads; "+

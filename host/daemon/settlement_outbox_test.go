@@ -495,3 +495,112 @@ func TestSettlementOutboxDefaultMessagesBinCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestSettlementOutboxStructuredMessagesAndWorldReport(t *testing.T) {
+	a, _, _ := setupEpisodeLaunchRig(t)
+	now := time.Unix(a.d.approveNow(), 0).UTC()
+	hmacKey := []byte("0123456789abcdef0123456789abcdef")
+	a.d.SetCloudHMACKey(hmacKey)
+
+	cloudSHA := writeCloudPresetFile(t, a.d.presetsDir, "ailang-backlog-cloud", "ailang-agent-executor-codex-go", 4)
+	seedStandingAllowance(t, a, "ailang-backlog-cloud", cloudSHA, 10, now.Unix()+86400)
+
+	fake := newFakeCloudDispatcher()
+	a.d.SetCloudRunner(fake)
+
+	var sent []outboxMessage
+	a.d.outboxSender = func(_ context.Context, msg outboxMessage) error {
+		sent = append(sent, msg)
+		return nil
+	}
+
+	spec := approval.ScheduleSpec{
+		Schema:          approval.ScheduleSchema,
+		ID:              "ailang-structured-outbox",
+		Name:            "Structured Outbox",
+		Preset:          "ailang-backlog-cloud",
+		PresetSHA256:    cloudSHA,
+		Task:            "Resolve task and notify allowed inboxes",
+		TriggerKind:     approval.TriggerInterval,
+		EverySeconds:    3600,
+		AllowAutonomous: true,
+		OutboxInboxes:   []string{"user", "daneel", "aipla"},
+	}
+	if _, err := a.d.schedules.Upsert(spec, now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Tick 1: dispatch -> verify EpisodeRequest carries outbox_inboxes.
+	a.d.runSchedulerTick(context.Background(), now)
+	if len(fake.dispatched) != 1 {
+		t.Fatalf("dispatched = %d, want 1", len(fake.dispatched))
+	}
+	if len(fake.dispatched[0].OutboxInboxes) != 3 || fake.dispatched[0].OutboxInboxes[1] != "daneel" {
+		t.Fatalf("dispatched request missing OutboxInboxes: %+v", fake.dispatched[0].OutboxInboxes)
+	}
+
+	rec, _ := a.d.schedules.Get("ailang-structured-outbox")
+	res := &cloudrunner.EpisodeResult{
+		Schema:        cloudrunner.ResultSchema,
+		EpisodeID:     rec.ActiveEpisode,
+		ExecutionName: rec.ActiveCloudExecution,
+		ExitCode:      0,
+		Outcome:       "ok",
+		SummaryMD:     "Completed work cleanly.",
+		WorldReport: &cloudrunner.WorldReportSummary{
+			TotalCalls:   14,
+			CallsByTool:  map[string]int{"workspace-checkpoint": 2, "ailang-check": 3, "ailang-verify": 2, "ailang-read": 7},
+			CheckCalls:   3,
+			VerifyCalls:  2,
+			PlanRefusals: 1,
+		},
+		OutboxMessages: []cloudrunner.OutboxMessageWire{
+			{Inbox: "daneel", Title: "Roadmap follow-up", Body: "Added Z3 check; secret ghp_1234567890abcdef1234567890"},
+			{Inbox: "aipla", Title: "Auth realm ready", Body: "Please validate login flow"},
+			{Inbox: "evil-unapproved", Title: "Blocked", Body: "Must be dropped by Z3 allowlist"},
+			{Inbox: "USER", Title: "Case mismatch", Body: "Must be dropped"},
+		},
+	}
+	if _, err := cloudrunner.SignResult(res, hmacKey); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	fake.pollStates[rec.ActiveCloudExecution] = cloudrunner.ExecutionStatus{
+		Name:  rec.ActiveCloudExecution,
+		State: cloudrunner.StateSucceeded,
+	}
+	fake.results[rec.ActiveCloudResultURI] = res
+	fake.mu.Unlock()
+
+	// Tick 2: settle -> structured outbox validated + world_report persisted.
+	a.d.runSchedulerTick(context.Background(), now.Add(5*time.Minute))
+
+	if len(sent) != 2 {
+		t.Fatalf("sent = %d, want 2 (daneel, aipla); got %+v", len(sent), sent)
+	}
+	if sent[0].Inbox != "daneel" || strings.Contains(sent[0].Body, "ghp_1234567890abcdef1234567890") || !strings.Contains(sent[0].Body, "[REDACTED]") {
+		t.Fatalf("unexpected daneel message: %+v", sent[0])
+	}
+	if sent[1].Inbox != "aipla" || sent[1].Title != "Auth realm ready" {
+		t.Fatalf("unexpected aipla message: %+v", sent[1])
+	}
+
+	settled, ok := a.d.schedules.Get("ailang-structured-outbox")
+	if !ok || settled.LastWorldReport == nil {
+		t.Fatalf("expected LastWorldReport persisted on schedule record, got %+v", settled)
+	}
+	if settled.LastWorldReport.TotalCalls != 14 || settled.LastWorldReport.CheckCalls != 3 || settled.LastWorldReport.VerifyCalls != 2 || settled.LastWorldReport.PlanRefusals != 1 {
+		t.Fatalf("unexpected LastWorldReport: %+v", settled.LastWorldReport)
+	}
+
+	runs := a.d.schedules.Runs("ailang-structured-outbox")
+	if len(runs) == 0 || runs[len(runs)-1].WorldReport == nil || runs[len(runs)-1].WorldReport.TotalCalls != 14 {
+		t.Fatalf("expected WorldReport persisted on RunRecord, got %+v", runs)
+	}
+
+	// Verify formatCloudWorldReportNote formats the tool stats cleanly for Studio overlay.
+	note := formatCloudWorldReportNote(settled.LastWorldReport)
+	if !strings.Contains(note, "World MCP: 14 calls") || !strings.Contains(note, "check: 3") || !strings.Contains(note, "verify: 2") || !strings.Contains(note, "refusals: 1") {
+		t.Fatalf("unexpected world report summary note: %q", note)
+	}
+}

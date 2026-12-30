@@ -713,6 +713,122 @@ tests [
     && (earlyEndReason == "count_absent" || blockedKind == "overlap")
 }
 
+export func outboxInboxLenOk(n: int) -> bool ! {}
+ensures {
+  result == (n >= 1 && n <= 64)
+}
+tests [
+  (0, false),
+  (1, true),
+  (12, true),
+  (64, true),
+  (65, false)
+]
+{
+  n >= 1 && n <= 64
+}
+
+export func outboxInboxByteOk(b: int, isFirst: bool) -> bool ! {}
+ensures {
+  result == (
+    if isFirst then ((b >= 97 && b <= 122) || (b >= 48 && b <= 57))
+    else ((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 46 || b == 95 || b == 45)
+  )
+}
+tests [
+  ((97, true), true),
+  ((122, true), true),
+  ((48, true), true),
+  ((57, true), true),
+  ((45, true), false),
+  ((65, true), false),
+  ((45, false), true),
+  ((46, false), true),
+  ((95, false), true),
+  ((47, false), false)
+]
+{
+  if isFirst then ((b >= 97 && b <= 122) || (b >= 48 && b <= 57))
+  else ((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 46 || b == 95 || b == 45)
+}
+
+export func outboxAllowlistCountOk(n: int) -> bool ! {}
+ensures {
+  result == (n >= 1 && n <= 16)
+}
+tests [
+  (-1, false),
+  (0, false),
+  (1, true),
+  (16, true),
+  (17, false)
+]
+{
+  n >= 1 && n <= 16
+}
+
+export func outboxTargetAdmitted(
+  targetNonEmpty: bool,
+  targetTrimmed: bool,
+  targetIdentOk: bool,
+  inAllowlist: bool,
+  allowlistCount: int
+) -> bool ! {}
+requires { allowlistCount >= 0 }
+ensures {
+  result == (
+    targetNonEmpty
+    && targetTrimmed
+    && targetIdentOk
+    && inAllowlist
+    && allowlistCount >= 1
+    && allowlistCount <= 16
+  )
+}
+tests [
+  ((true, true, true, true, 1), true),
+  ((true, true, true, true, 16), true),
+  ((false, true, true, true, 2), false),
+  ((true, false, true, true, 2), false),
+  ((true, true, false, true, 2), false),
+  ((true, true, true, false, 2), false),
+  ((true, true, true, true, 0), false),
+  ((true, true, true, true, 17), false),
+  ((false, false, false, false, 0), false)
+]
+{
+  targetNonEmpty
+    && targetTrimmed
+    && targetIdentOk
+    && inAllowlist
+    && allowlistCount >= 1
+    && allowlistCount <= 16
+}
+
+export func outboxBatchAdmitted(
+  msgIndex: int,
+  maxMessages: int,
+  bodyLen: int,
+  titleLen: int
+) -> bool ! {}
+requires { msgIndex >= 0 && maxMessages >= 0 && bodyLen >= 0 && titleLen >= 0 }
+ensures {
+  result == (msgIndex < maxMessages && bodyLen >= 1 && bodyLen <= 2000 && titleLen <= 160)
+}
+tests [
+  ((0, 16, 1, 0), true),
+  ((15, 16, 2000, 160), true),
+  ((16, 16, 10, 10), false),
+  ((0, 0, 10, 10), false),
+  ((0, 16, 0, 10), false),
+  ((0, 16, 2001, 10), false),
+  ((0, 16, 10, 161), false),
+  ((3, 16, 120, 40), true)
+]
+{
+  msgIndex < maxMessages && bodyLen >= 1 && bodyLen <= 2000 && titleLen <= 160
+}
+
 export func outboxInboxAllowed(target: string, allowlist: [string]) -> bool ! {}
 tests [
   (("user", ["user", "ohmyailang"]), true),

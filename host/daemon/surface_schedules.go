@@ -65,6 +65,7 @@ type surfaceScheduleItem struct {
 	LastPRNumber          int                          `json:"last_pr_number,omitempty"`
 	LastPRURL             string                       `json:"last_pr_url,omitempty"`
 	LastDeliveryNote      string                       `json:"last_delivery_note,omitempty"`
+	LastWorldReport       *schedule.WorldReportSummary `json:"last_world_report,omitempty"`
 	RunnerKind            string                       `json:"runner_kind"`
 	CloudJob              string                       `json:"cloud_job,omitempty"`
 	CloudExecution        string                       `json:"cloud_execution,omitempty"`
@@ -1597,6 +1598,7 @@ func (d *Daemon) buildSurfaceScheduleItem(st *schedule.Store, rec schedule.Sched
 		LastPRNumber:          rec.LastPRNumber,
 		LastPRURL:             rec.LastPRURL,
 		LastDeliveryNote:      rec.LastDeliveryNote,
+		LastWorldReport:       rec.LastWorldReport,
 		RunnerKind:            runnerKind,
 		CloudJob:              cloudJob,
 		CloudExecution:        cloudExec,

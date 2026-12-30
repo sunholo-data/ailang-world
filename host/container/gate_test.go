@@ -58,6 +58,66 @@ func TestEphemeralContainerGate_Valid(t *testing.T) {
 	if err := CheckGate(e); err != nil {
 		t.Fatalf("matching sentinel sha256: digest refused: %v", err)
 	}
+
+	// 4. Cloud Run Job container (writable overlayfs rootfs + CLOUD_RUN_JOB + CLOUD_RUN_EXECUTION)
+	cr := validContainerEnv()
+	cr.RootReadOnly = false
+	cr.Addr = "127.0.0.1:0"
+	cr.CloudRunJob = "ailang-agent-executor-codex-go"
+	cr.CloudRunExecution = "ailang-agent-executor-codex-go-abc12"
+	if err := CheckGate(cr); err != nil {
+		t.Fatalf("valid Cloud Run Job container refused: %v", err)
+	}
+}
+
+func TestMutContainerFenceBypass_CloudRun(t *testing.T) {
+	validCloudRun := func() ContainerEnv {
+		return ContainerEnv{
+			GOOS:              "linux",
+			Addr:              "127.0.0.1:0",
+			RootReadOnly:      false,
+			CloudRunJob:       "ailang-agent-executor-codex-go",
+			CloudRunExecution: "ailang-agent-executor-codex-go-abc12",
+			DBPath:            "/tmp/world-remote-ep1/state/world.db",
+			CredentialsPath:   "/tmp/world-remote-ep1/state/credentials.db",
+			WorkspaceRoot:     "/tmp/world-remote-ep1/ws",
+		}
+	}
+	if err := CheckGate(validCloudRun()); err != nil {
+		t.Fatalf("baseline Cloud Run env refused: %v", err)
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(*ContainerEnv)
+	}{
+		{"macos_with_cloud_run_env", func(e *ContainerEnv) { e.GOOS = "darwin" }},
+		{"windows_with_cloud_run_env", func(e *ContainerEnv) { e.GOOS = "windows" }},
+		{"missing_cloud_run_execution", func(e *ContainerEnv) { e.CloudRunExecution = "" }},
+		{"missing_cloud_run_job", func(e *ContainerEnv) { e.CloudRunJob = "" }},
+		{"padded_cloud_run_job", func(e *ContainerEnv) { e.CloudRunJob = " job " }},
+		{"slash_cloud_run_execution", func(e *ContainerEnv) { e.CloudRunExecution = "exec/1" }},
+		{"uppercase_cloud_run_job", func(e *ContainerEnv) { e.CloudRunJob = "MyJob" }},
+		{"cloud_run_non_loopback_addr", func(e *ContainerEnv) { e.Addr = "0.0.0.0:7644" }},
+		{"cloud_run_localhost_addr", func(e *ContainerEnv) { e.Addr = "localhost:7644" }},
+		{"cloud_run_db_outside_tmp", func(e *ContainerEnv) { e.DBPath = "/home/ailang/world.db" }},
+		{"cloud_run_creds_outside_tmp", func(e *ContainerEnv) { e.CredentialsPath = "/var/tmp/credentials.db" }},
+		{"cloud_run_ws_outside_tmp", func(e *ContainerEnv) { e.WorkspaceRoot = "/workspace/repo" }},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := validCloudRun()
+			tc.mutate(&env)
+			err := CheckGate(env)
+			if err == nil {
+				t.Fatalf("MUT-CONTAINER-FENCE-BYPASS CloudRun (%s): gate admitted mutated env %+v", tc.name, env)
+			}
+			if !errors.Is(err, ErrContainerGateRefused) {
+				t.Fatalf("MUT-CONTAINER-FENCE-BYPASS CloudRun (%s): err %v does not wrap ErrContainerGateRefused", tc.name, err)
+			}
+		})
+	}
 }
 
 // TestMutContainerFenceBypass implements MUT-CONTAINER-FENCE-BYPASS:

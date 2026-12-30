@@ -465,6 +465,8 @@ REQUIRED_VERIFIED = {
         "a2uiCardCap", "quotaTier", "agentProviderBucket", "agentModelProviderBucket", "providerQuotaAllows",
         "normalizeRunnerKind", "cloudConcurrencyAllows", "cloudResultBoundsVerdict",
         "cloudEpisodeOverlayState", "cloudEpisodeRetained", "clearOrphanAllowed",
+        "outboxInboxLenOk", "outboxInboxByteOk", "outboxAllowlistCountOk",
+        "outboxTargetAdmitted", "outboxBatchAdmitted",
         "normalizeRoutingMode", "headroomCandidateBeats", "estimateCloudRunCostMicroUSD"},
     "host/connector/contract.ail": {
         "classifyLiveContractStatus", "contractPassed"},
@@ -1077,6 +1079,8 @@ rows = {"actionKindAllowed": 9, "cliCommandAllowed": 12, "finishOutcomeFailed": 
         "normalizeRunnerKind": 5, "cloudConcurrencyAllows": 9,
         "cloudResultBoundsVerdict": 9, "cloudEpisodeOverlayState": 8,
         "cloudEpisodeRetained": 7, "clearOrphanAllowed": 10,
+        "outboxInboxLenOk": 5, "outboxInboxByteOk": 10, "outboxAllowlistCountOk": 5,
+        "outboxTargetAdmitted": 9, "outboxBatchAdmitted": 8,
         "outboxInboxAllowed": 7, "classifySummarySignal": 15,
         "normalizeRoutingMode": 6, "headroomCandidateBeats": 16,
         "estimateCloudRunCostMicroUSD": 10}
