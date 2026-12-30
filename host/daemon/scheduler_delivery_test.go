@@ -2072,3 +2072,47 @@ func TestHandsFreeTickSelfHealsPreExistingAwaitingReview(t *testing.T) {
 		t.Fatalf("expected due hands-free schedule to launch immediately after self-heal, got %d launches", len(launched))
 	}
 }
+
+func TestScheduledPRTitleUsesCommitHeadlineAndBody(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	dir := t.TempDir()
+	runGit := func(args ...string) {
+		full := append([]string{"-C", dir, "-c", "user.name=Test", "-c", "user.email=test@invalid"}, args...)
+		if _, err := worktree.Output(ctx, "git", full); err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+	}
+	runGit("init", "-b", "dev")
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "-A")
+	runGit("commit", "-m", "fix(prompts): correct std/map costs (#3112)\n\nFixes #3112\nUpdated active prompt.")
+
+	spec := approval.ScheduleSpec{
+		ID:     "ailang-backlog",
+		Name:   "AILANG Core Backlog & Bug-Fix Mission (cloud)",
+		Preset: "ailang-backlog-cloud",
+	}
+	title, body := scheduledPRTitleAndBody(ctx, dir, spec, "sched-ep1", "dev")
+	if title != "fix(prompts): correct std/map costs (#3112)" {
+		t.Fatalf("title = %q, want commit headline", title)
+	}
+	if !strings.Contains(body, "Fixes #3112") || !strings.Contains(body, "World-Provenance: schedule=ailang-backlog episode=sched-ep1") {
+		t.Fatalf("body missing commit body or provenance: %q", body)
+	}
+
+	// Generic auto-commit falls back to schedule title.
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "-A")
+	runGit("commit", "-m", "mission(ailang-backlog): episode sched-ep2")
+	fallbackTitle, _ := scheduledPRTitleAndBody(ctx, dir, spec, "sched-ep2", "dev")
+	wantFallback := "mission(ailang-backlog): AILANG Core Backlog & Bug-Fix Mission (cloud)"
+	if fallbackTitle != wantFallback {
+		t.Fatalf("fallback title = %q, want %q", fallbackTitle, wantFallback)
+	}
+}

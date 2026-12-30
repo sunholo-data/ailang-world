@@ -187,7 +187,12 @@ func (d *Daemon) reconcileAwaitingCIPR(ctx context.Context, rec schedule.Schedul
 	state := missionPRState(ctx, repoDir, rec.LastPRNumber)
 	directMerged := false
 	if state == "OPEN" && rec.LastDeliveryStatus == "awaiting_ci" && effectiveDeliveryMode(rec.Spec) == approval.DeliveryModeAutoMergeOnGreen {
-		if classifyPRChecks(ctx, repoDir, rec.LastPRNumber) == "green" {
+		checks := classifyPRChecks(ctx, repoDir, rec.LastPRNumber)
+		noChecksClean := false
+		if checks == "pending" && rec.Spec.AllowAutonomous {
+			noChecksClean = prMergeStateCleanWithNoChecks(ctx, repoDir, rec.LastPRNumber, nowUTC)
+		}
+		if checks == "green" || noChecksClean {
 			if _, err := runGH(ctx, repoDir, "pr", "merge", strconv.Itoa(rec.LastPRNumber), "--squash", "--delete-branch"); err == nil {
 				state = "MERGED"
 				directMerged = true
@@ -507,10 +512,73 @@ func lookupScheduledPR(ctx context.Context, wtDir, pushBranch string, strict boo
 	return 0, "", nil
 }
 
-func createScheduledPR(ctx context.Context, wtDir string, spec approval.ScheduleSpec, episodeID, pushBranch, baseBranch string, draft bool) (int, string, error) {
-	title := fmt.Sprintf("mission(%s): %s", spec.ID, spec.Name)
-	body := fmt.Sprintf("Automated scheduled delivery for `%s` (episode `%s`, preset `%s`).\n\nWorld-Provenance: schedule=%s episode=%s\n",
+func scheduledPRTitleAndBody(ctx context.Context, wtDir string, spec approval.ScheduleSpec, episodeID, pushBranch string) (title, body string) {
+	title = fmt.Sprintf("mission(%s): %s", spec.ID, spec.Name)
+	var commitBody string
+	if wtDir != "" {
+		ref := strings.TrimSpace(pushBranch)
+		if ref == "" {
+			ref = "HEAD"
+		}
+		out, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "-c", "core.fsmonitor=false", "log", "-1", "--format=%s%x1e%b", ref})
+		if err != nil && ref != "HEAD" {
+			out, err = worktree.Output(ctx, "git", []string{"-C", wtDir, "-c", "core.fsmonitor=false", "log", "-1", "--format=%s%x1e%b", "HEAD"})
+		}
+		if err == nil {
+			subject, rest, _ := strings.Cut(out, "\x1e")
+			subject = strings.TrimSpace(subject)
+			genericPrefix := fmt.Sprintf("mission(%s): episode ", spec.ID)
+			if subject != "" && !strings.HasPrefix(subject, genericPrefix) {
+				if len(subject) > 160 {
+					subject = strings.TrimSpace(subject[:157]) + "..."
+				}
+				title = subject
+			}
+			commitBody = strings.TrimSpace(rest)
+			if len(commitBody) > 4000 {
+				commitBody = strings.TrimSpace(commitBody[:4000]) + "\n..."
+			}
+		}
+	}
+	var b strings.Builder
+	if commitBody != "" {
+		b.WriteString(commitBody)
+		b.WriteString("\n\n---\n")
+	}
+	fmt.Fprintf(&b, "Automated scheduled delivery for `%s` (episode `%s`, preset `%s`).\n\nWorld-Provenance: schedule=%s episode=%s\n",
 		spec.ID, episodeID, spec.Preset, spec.ID, episodeID)
+	return title, b.String()
+}
+
+func prMergeStateCleanWithNoChecks(ctx context.Context, wtDir string, prNum int, nowUTC time.Time) bool {
+	if prNum <= 0 {
+		return false
+	}
+	out, err := runGH(ctx, wtDir, "pr", "view", strconv.Itoa(prNum), "--json", "isDraft,mergeStateStatus,statusCheckRollup,updatedAt")
+	if err != nil {
+		return false
+	}
+	var parsed struct {
+		IsDraft           bool              `json:"isDraft"`
+		MergeStateStatus  string            `json:"mergeStateStatus"`
+		StatusCheckRollup []json.RawMessage `json:"statusCheckRollup"`
+		UpdatedAt         string            `json:"updatedAt"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		return false
+	}
+	if parsed.IsDraft || len(parsed.StatusCheckRollup) != 0 || !strings.EqualFold(strings.TrimSpace(parsed.MergeStateStatus), "CLEAN") {
+		return false
+	}
+	updated, err := time.Parse(time.RFC3339, strings.TrimSpace(parsed.UpdatedAt))
+	if err != nil {
+		return false
+	}
+	return nowUTC.Sub(updated) >= 3*time.Minute
+}
+
+func createScheduledPR(ctx context.Context, wtDir string, spec approval.ScheduleSpec, episodeID, pushBranch, baseBranch string, draft bool) (int, string, error) {
+	title, body := scheduledPRTitleAndBody(ctx, wtDir, spec, episodeID, pushBranch)
 	args := []string{"pr", "create", "--head", pushBranch, "--title", title, "--body", body}
 	if baseBranch != "" {
 		args = append(args, "--base", baseBranch)
