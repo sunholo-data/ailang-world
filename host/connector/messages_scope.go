@@ -27,11 +27,16 @@ func messagesStoreUnset(cfg *Config, tool string) bool {
 }
 
 func (g *Gateway) toolProjectedLocked(name, tool, mode string) (bool, []string) {
-	if prefix := namedMessagesPrefix(g.connectors[name], tool, mode); prefix != "" {
+	cfg := g.connectors[name]
+	if prefix := namedMessagesPrefix(cfg, tool, mode); prefix != "" {
+		// Discovery has no episode context. Only literal pins constrain the
+		// advertised grants here. ResolveArgs expands templates at call time.
+		pin, pinned := cfg.Tools[tool].PinArgs["inbox"]
+		literal := pinned && !strings.Contains(pin, "${")
 		var inboxes []string
 		for scope := range g.budgets {
 			inbox, ok := strings.CutPrefix(scope, prefix)
-			if !ok {
+			if !ok || (literal && !InboxGranted(inbox, pin)) {
 				continue
 			}
 			if mode == ModeDraft {
