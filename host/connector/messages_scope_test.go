@@ -22,6 +22,7 @@ func TestMessagesDraftUsesNamedScope(t *testing.T) {
 	}{
 		{"exact", inbox, "", draft + inbox, "hi", 1, 1, nil},
 		{"effective pin", "", inbox, draft + inbox, "hi", 1, 1, nil},
+		{"ungranted pin", "", inbox, draft + "other", "hi", 1, 0, MessagesScopeRefused},
 		{"pin contradiction", "other", inbox, draft + inbox, "hi", 1, 1, &PinMismatchError{Connector: "ailang-messages", Tool: "send_message", Arg: "inbox", Want: inbox, Got: "other"}},
 		{"wrong kind", inbox, "", messagesScopePrefix + "inbox-read:" + inbox, "hi", 1, 2, MessagesScopeRefused},
 		{"case mismatch", inbox, "", draft + "Mission-world", "hi", 1, 1, MessagesScopeRefused},
@@ -58,6 +59,42 @@ func TestMessagesDraftUsesNamedScope(t *testing.T) {
 			}
 			checkMessagesDraftScope(t, gw, calls, tc.scope, args, tc.want)
 		})
+	}
+}
+
+func TestMessagesReadProjectionRespectsInboxPins(t *testing.T) {
+	const inbox = "pkg:sunholo/ailang_parse"
+	cfg := messagesTestConfig(t)
+	cfg.Tools["list_messages"] = ToolSpec{Mode: ModeRead, PinArgs: map[string]string{"inbox": inbox}}
+	cfg.Tools["read_message"] = ToolSpec{Mode: ModeRead, PinArgs: map[string]string{"inbox": "Other"}}
+	gw, calls := newMessagesTestGateway(t, cfg,
+		Grant{Scope: messagesReadScopePrefix + "other", Budget: 1},
+		Grant{Scope: messagesReadScopePrefix + inbox, Budget: 1},
+	)
+	tools := gw.ProjectedTools()
+	if len(tools) != 1 || tools[0].Tool != "list_messages" {
+		t.Fatalf("want only list_messages, got %+v", tools)
+	}
+	if desc := tools[0].Description; !strings.Contains(desc, `"pkg:sunholo/ailang_parse"`) || strings.Contains(desc, `"other"`) {
+		t.Errorf("description must name only the pinned inbox: %s", desc)
+	}
+	if _, err := gw.Call(t.Context(), EpisodeContext{}, cfg.Name, "list_messages", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(*calls) != 1 || !slices.Equal((*calls)[0], []string{"messages", "list", "--inbox", inbox, "--limit", "20", "--json"}) {
+		t.Errorf("unexpected pinned list calls: %v", *calls)
+	}
+}
+
+func TestMessagesProjectionDefersEpisodeInboxPin(t *testing.T) {
+	cfg := messagesTestConfig(t)
+	cfg.Tools["list_messages"] = ToolSpec{Mode: ModeRead, PinArgs: map[string]string{"inbox": "${episode.repo_name}"}}
+	gw, _ := newMessagesTestGateway(t, cfg, Grant{Scope: messagesReadScopePrefix + "world", Budget: 1})
+	if tools := gw.ProjectedTools(); len(tools) != 2 {
+		t.Fatalf("want both read tools before episode expansion, got %+v", tools)
+	}
+	if _, err := gw.Call(t.Context(), EpisodeContext{RepoName: "world"}, cfg.Name, "list_messages", nil); err != nil {
+		t.Fatal(err)
 	}
 }
 
