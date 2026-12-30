@@ -1469,7 +1469,7 @@ case "$1" in
  rev-parse) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;;
  symbolic-ref) echo mission;;
  diff) printf '1\t1\tfile\n';;
- add|commit|checkout|update-ref|push|fetch|merge) ;;
+ add|commit|checkout|update-ref|push|fetch|merge|log) ;;
  *) exit 2;;
 esac
 `
@@ -1556,7 +1556,7 @@ func TestFailedDeliveryDoesNotPushWhenDraftFails(t *testing.T) {
 func TestFailedDeliveryCreatesDraftPR(t *testing.T) {
 	res, err, trace := tracedDelivery(t, "failed", approval.DeliveryModeAutoMergeOnGreen, "[]", false)
 	scheduleTestOK(t, err)
-	if trace != tracedLocal+"\n"+tracedList+"\ngit push\npr create --head mission --draft" ||
+	if trace != tracedLocal+"\n"+tracedList+"\ngit push\ngit log\npr create --head mission --draft" ||
 		res.CommitSHA != tracedHEAD || res.PRNumber != 42 || res.PRURL != "https://example.test/pull/42" || res.Status != "downgraded_to_draft" || !res.NeedsReview || res.Note != "episode failed, review required" {
 		t.Fatalf("delivery=%+v trace=%s", res, trace)
 	}
@@ -1566,8 +1566,8 @@ func TestFailedDeliveryOtherModes(t *testing.T) {
 	for _, tc := range []struct{ outcome, mode, list, status, suffix string }{
 		{"failed", approval.DeliveryModeWorktreeOnly, "error", "chained", ""},
 		{"failed", approval.DeliveryModeAutoDraftPR, tracedOpenPR, "draft_pr", "\ngit push\n" + tracedList},
-		{"failed", approval.DeliveryModeAutoDraftPR, "error", "draft_pr", "\ngit push\n" + tracedList + "\npr create --head mission --draft"},
-		{"ok", approval.DeliveryModeAutoMergeOnGreen, "error", "merged", "\ngit push\n" + tracedList + "\npr create --head mission\ngit rev-parse\ngit diff\npr view 42 --json statusCheckRollup\npr merge 42 --squash --delete-branch\ngit fetch\ngit merge"},
+		{"failed", approval.DeliveryModeAutoDraftPR, "error", "draft_pr", "\ngit push\n" + tracedList + "\ngit log\npr create --head mission --draft"},
+		{"ok", approval.DeliveryModeAutoMergeOnGreen, "error", "merged", "\ngit push\n" + tracedList + "\ngit log\npr create --head mission\ngit rev-parse\ngit diff\npr view 42 --json statusCheckRollup\npr merge 42 --squash --delete-branch\ngit fetch\ngit merge"},
 	} {
 		t.Run(tc.mode+tc.list, func(t *testing.T) {
 			res, err, trace := tracedDelivery(t, tc.outcome, tc.mode, tc.list, false)
@@ -1641,7 +1641,7 @@ func TestTickFailedDeliveryReview(t *testing.T) {
 						t.Fatalf("unsafe or missing lookup: %s", trace)
 					}
 				case "create":
-					if trace != tracedLocal+"\n"+tracedList+"\ngit push\npr create --head mission --draft" || rec.LastPRNumber != 42 {
+					if trace != tracedLocal+"\n"+tracedList+"\ngit push\ngit log\npr create --head mission --draft" || rec.LastPRNumber != 42 {
 						t.Fatalf("draft trace: %s", trace)
 					}
 				}
