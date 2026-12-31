@@ -2868,6 +2868,10 @@ ailang-worldd schedule add --file apps/world-assistant/heartbeat.schedule.json -
 ailang-worldd schedule list --schedules-file "$dir/schedules.json"
 ailang-worldd schedule list --schedules-file "$dir/schedules.json" --json
 ```
+When a schedule is waiting for review, `schedule list` shows the episode ID even before the next run is due. A manually paused schedule keeps its `paused` label. If the last delivery was downgraded to a draft, the listing also shows `downgraded_to_draft` and the PR number when available. A downgrade alone does not mean the schedule is parked.
+
+The JSON listing exposes these details as `awaiting_review_episode`, `last_delivery_status` and `last_pr_number`. Empty fields are omitted.
+
 An overdue schedule may report awaiting_review, overlap, cooldown, quota, breaker_limit, allowance, exec_profile, claude_token, duplicate or ui_notes. Illustrative text: `  blocked since 2026-12-22T09:00:00Z: quota daily`.
 
 claude_token means the daemon needs CLAUDE_CODE_OAUTH_TOKEN. Run claude setup-token and save the export in ~/.config/ailang/secrets.env with mode 600.

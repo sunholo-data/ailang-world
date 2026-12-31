@@ -444,3 +444,55 @@ func TestScheduleCLIRunNowDelegatesCloudPresetToDaemon(t *testing.T) {
 		t.Fatalf("custom --addr request = %s (Origin=%q)", gotURL, gotOrigin)
 	}
 }
+
+func TestScheduleCLIListReviewAndDelivery(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	// Parking happens before the next due tick can record a blocked reason.
+	const parked = `"awaiting_review_episode":"ep-1",`
+	const downgrade = `"last_delivery_status":"downgraded_to_draft",`
+	const pr = `"last_pr_number":42,`
+	const reviewLine = "  review episode: ep-1\n"
+	const draftLine = "  last delivery: downgraded_to_draft (PR #42)\n"
+	for _, tc := range []struct {
+		name, fields, state, details string
+	}{
+		{"parked", parked, "awaiting_review", reviewLine},
+		{"downgrade alone", downgrade + pr, "active", draftLine},
+		{"paused and parked", `"paused":true,` + parked + downgrade + pr, "paused", reviewLine + draftLine},
+		{"no PR number", downgrade, "active", "  last delivery: downgraded_to_draft\n"},
+		{"merged", `"last_delivery_status":"merged",` + pr, "active", ""},
+		{"cleared", "", "active", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := `{` + tc.fields + `"spec":{"id":"s","preset":"agent"}}`
+			if err := os.WriteFile(path, []byte(`{"schema":"world/schedules-store/v1","schedules":{"s":`+record+`}}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			list := func(flags ...string) string {
+				t.Helper()
+				var out, stderr bytes.Buffer
+				if rc := runSchedule(append([]string{"list", "--schedules-file", path}, flags...), &out, &stderr, testScheduleEnv(100)); rc != exitOK {
+					t.Fatalf("list exit=%d: %s", rc, stderr.String())
+				}
+				return out.String()
+			}
+			header, details, _ := strings.Cut(list(), "\n")
+			if fields := strings.Fields(header); len(fields) < 3 || fields[2] != tc.state || details != tc.details {
+				t.Errorf("want state %q and details %q, got:\n%s\n%s", tc.state, tc.details, header, details)
+			}
+			var want map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(record), &want); err != nil {
+				t.Fatal(err)
+			}
+			var rows []map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(list("--json")), &rows); err != nil || len(rows) != 1 {
+				t.Fatalf("list JSON: %v, %v", rows, err)
+			}
+			for _, key := range []string{"awaiting_review_episode", "last_delivery_status", "last_pr_number"} {
+				if !bytes.Equal(rows[0][key], want[key]) {
+					t.Errorf("%s = %s, want %s", key, rows[0][key], want[key])
+				}
+			}
+		})
+	}
+}
