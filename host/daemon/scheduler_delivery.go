@@ -536,6 +536,7 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 	if err != nil {
 		return schedulerDeliveryResult{}, fmt.Errorf("git status: %w", err)
 	}
+	committedDirty := false
 	if strings.TrimSpace(statusOut) != "" {
 		if _, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "-c", "core.fsmonitor=false", "add", "-A", "--", ".", excludeResults}); err != nil {
 			return schedulerDeliveryResult{}, fmt.Errorf("git add: %w", err)
@@ -554,6 +555,7 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 		}); err != nil {
 			return schedulerDeliveryResult{}, fmt.Errorf("git commit: %w", err)
 		}
+		committedDirty = true
 	}
 
 	headOut, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "rev-parse", "HEAD"})
@@ -593,6 +595,16 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 			Status:    approval.DeliveryModeWorktreeOnly,
 			Note:      "changes retained in episode worktree",
 		}, nil
+	}
+
+	if !committedDirty {
+		if ahead, ok := cloudCommitsAheadOfBase(ctx, wtDir, baseBranch, headSHA); ok && ahead == 0 {
+			return schedulerDeliveryResult{
+				CommitSHA: headSHA,
+				Status:    "no_changes",
+				Note:      fmt.Sprintf("no commits ahead of %s", baseBranch),
+			}, nil
+		}
 	}
 
 	if pushBranch == "" {
@@ -976,11 +988,31 @@ func classifyPRChecks(ctx context.Context, wtDir string, prNum int) string {
 	return "green"
 }
 
-// runGH invokes the GitHub CLI via toolprobe.OutputEnv using a resolved `gh`
-// path and an enriched PATH so launchd daemons (whose default PATH is
+// runGH invokes the GitHub CLI via toolprobe.OutputEnvBounded using a resolved
+// `gh` path and an enriched PATH so launchd daemons (whose default PATH is
 // /usr/bin:/bin:/usr/sbin:/sbin) find Homebrew/local `gh` installations.
+// Non-zero exits include trimmed stderr so callers surface the underlying
+// GitHub error instead of an opaque "exit status 1".
 func runGH(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	return toolprobe.OutputEnv(ctx, resolveGHBinary(os.Getenv("PATH"), ghFallbackDirs()), dir, ghEnvWithAuth(ctx, enrichedGHEnv(os.Environ(), ghFallbackDirs())), args...)
+	stdout, stderr, err := toolprobe.OutputEnvBounded(
+		ctx,
+		resolveGHBinary(os.Getenv("PATH"), ghFallbackDirs()),
+		dir,
+		ghEnvWithAuth(ctx, enrichedGHEnv(os.Environ(), ghFallbackDirs())),
+		4<<20,
+		64<<10,
+		args...,
+	)
+	if err != nil {
+		if msg := strings.TrimSpace(string(stderr)); msg != "" {
+			if len(msg) > 240 {
+				msg = strings.TrimSpace(msg[:240]) + "..."
+			}
+			return stdout, fmt.Errorf("%w: %s", err, msg)
+		}
+		return stdout, err
+	}
+	return stdout, nil
 }
 
 func ghFallbackDirs() []string {

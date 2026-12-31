@@ -2634,3 +2634,81 @@ func TestSchedulerRecheckDowngradedPROnAllowedPathsChange(t *testing.T) {
 		}
 	})
 }
+
+func TestDefaultSchedulerDeliveryNoCommitsAheadReturnsNoChanges(t *testing.T) {
+	a, presetsDir, _ := setupEpisodeLaunchRig(t)
+	ctx := boundedTestContext(t)
+	repoDir := initTestGitRepoWithOriginForDelivery(t)
+
+	presetBytes, err := json.Marshal(map[string]any{
+		"name": "noop-preset",
+		"repo": repoDir,
+		"base": "main",
+	})
+	scheduleTestOK(t, err)
+	scheduleTestOK(t, os.WriteFile(filepath.Join(presetsDir, "noop-preset.json"), presetBytes, 0o600))
+	sum := sha256.Sum256(presetBytes)
+	presetSHA := hex.EncodeToString(sum[:])
+
+	wsRoot := filepath.Join(t.TempDir(), "workspaces")
+	scheduleTestOK(t, os.MkdirAll(wsRoot, 0o755))
+	a.d.cfg.WorkspaceRoot = wsRoot
+	a.d.workspace.root = wsRoot
+
+	ep := "sched-20261231t220000z-noop0001"
+	wtDir := a.d.episodeWorktreeDir(ep)
+	_, err = worktree.Output(ctx, "git", []string{"-C", repoDir, "worktree", "add", "--detach", wtDir, "origin/main"})
+	scheduleTestOK(t, err)
+	t.Cleanup(func() {
+		_, _ = worktree.Output(context.Background(), "git", []string{"-C", repoDir, "worktree", "remove", "--force", wtDir})
+	})
+
+	// Verifier artifacts alone must not create a commit or attempt a push/PR.
+	scheduleTestOK(t, os.MkdirAll(filepath.Join(wtDir, "tests", "results"), 0o755))
+	scheduleTestOK(t, os.WriteFile(filepath.Join(wtDir, "tests", "results", "report.json"), []byte("{}\n"), 0o644))
+
+	logPath := installFakeGH(t, fakeGHConfig{prURL: "https://github.com/org/repo/pull/999"})
+	rec := schedule.ScheduleRecord{
+		Spec: approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              "local-noop",
+			Name:            "Local Noop",
+			Preset:          "noop-preset",
+			PresetSHA256:    presetSHA,
+			AllowAutonomous: true,
+			DeliveryMode:    approval.DeliveryModeAutoMergeOnGreen,
+		},
+	}
+
+	res, err := a.d.defaultSchedulerDeliveryRunner(ctx, rec, ep, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("defaultSchedulerDeliveryRunner(0 commits ahead) error = %v, want nil", err)
+	}
+	if res.Status != "no_changes" || res.PRNumber != 0 || res.PRURL != "" {
+		t.Fatalf("defaultSchedulerDeliveryRunner(0 commits ahead) = %+v, want Status=no_changes PRNumber=0", res)
+	}
+	if cmds := readFakeGHLog(t, logPath); len(cmds) != 0 {
+		t.Fatalf("expected zero gh invocations on 0-commit episode, got %v", cmds)
+	}
+	refs, err := worktree.Output(ctx, "git", []string{"-C", repoDir, "ls-remote", "--heads", "origin", "world/" + ep})
+	scheduleTestOK(t, err)
+	if strings.TrimSpace(refs) != "" {
+		t.Fatalf("expected no remote branch pushed for 0-commit episode, got %q", refs)
+	}
+}
+
+func TestRunGHSurfacesStderrOnFailure(t *testing.T) {
+	ctx := boundedTestContext(t)
+	binDir := t.TempDir()
+	script := "#!/bin/sh\necho 'GraphQL: No commits between dev and world/sched-1' >&2\nexit 1\n"
+	scheduleTestOK(t, os.WriteFile(filepath.Join(binDir, "gh"), []byte(script), 0o755))
+	t.Setenv("PATH", binDir)
+
+	_, err := runGH(ctx, t.TempDir(), "pr", "create")
+	if err == nil {
+		t.Fatal("expected error from failing gh")
+	}
+	if !strings.Contains(err.Error(), "No commits between dev and world/sched-1") {
+		t.Fatalf("runGH error = %q, want stderr diagnostic included", err.Error())
+	}
+}
