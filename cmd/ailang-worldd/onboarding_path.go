@@ -78,16 +78,22 @@ func onboardingCleanAbsSegments(raw string) ([]string, bool) {
 	return segs, true
 }
 
+// Open "." relative to the held directory so the scan has its own offset
+// and close-on-exec flag. Dup would share the offset and clear CLOEXEC.
+func openOnboardingScan(dir *os.File) (*os.File, error) {
+	fd, err := unix.Openat(int(dir.Fd()), ".", onboardingDirFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), dir.Name()), nil
+}
+
 func dirHasExactEntry(dir *os.File, want string) (bool, error) {
-	dup, err := unix.Dup(int(dir.Fd()))
+	f, err := openOnboardingScan(dir)
 	if err != nil {
 		return false, err
 	}
-	f := os.NewFile(uintptr(dup), dir.Name())
 	defer f.Close()
-	if _, err := unix.Seek(dup, 0, 0); err != nil {
-		return false, err
-	}
 	for {
 		names, err := f.Readdirnames(256)
 		if slices.Contains(names, want) {
@@ -100,6 +106,34 @@ func dirHasExactEntry(dir *os.File, want string) (bool, error) {
 			return false, err
 		}
 	}
+}
+
+var errOnboardingCaseAlias = errors.New("directory case alias")
+
+// Open the leaf and check its spelling through the same held parent.
+// An inaccessible parent cannot establish the exact spelling.
+func openOnboardingLeaf(path string) (*os.File, error) {
+	parent, name := filepath.Dir(path), filepath.Base(path)
+	pfd, err := unix.Open(parent, onboardingDirFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	pf := os.NewFile(uintptr(pfd), parent)
+	defer pf.Close()
+	fd, err := unix.Openat(pfd, name, onboardingDirFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	exact, err := dirHasExactEntry(pf, name)
+	if err != nil || !exact {
+		_ = f.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, errOnboardingCaseAlias
+	}
+	return f, nil
 }
 
 func walkOnboardingCheckout(roots []onboardingRoot, raw string, wantChain []approval.OnboardingFileID) (*onboardingWalk, error) {
@@ -131,22 +165,17 @@ func walkOnboardingCheckoutAt(roots []onboardingRoot, raw string, wantChain []ap
 	if chainLen = 1 + len(rel); chainLen < 1 || chainLen > 64 {
 		return fail(true, true, false, false, false, "chain depth outside 1..64")
 	}
-	rootFD, err := unix.Open(best.Path, onboardingDirFlags, 0)
-	var st unix.Stat_t
+	root, err := openOnboardingLeaf(best.Path)
+	if errors.Is(err, errOnboardingCaseAlias) {
+		return fail(true, true, true, false, false, "root case alias")
+	}
 	if err != nil {
 		return fail(true, true, false, false, false, err.Error())
 	}
-	w = &onboardingWalk{RootName: best.Name, RootPath: best.Path, Checkout: raw, Dirs: []*os.File{os.NewFile(uintptr(rootFD), best.Path)}}
-	if unix.Fstat(rootFD, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
+	w = &onboardingWalk{RootName: best.Name, RootPath: best.Path, Checkout: raw, Dirs: []*os.File{root}}
+	var st unix.Stat_t
+	if unix.Fstat(int(root.Fd()), &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
 		return fail(true, true, false, false, false, "root not a directory")
-	}
-	if pfd, perr := unix.Open(filepath.Dir(best.Path), onboardingDirFlags, 0); perr == nil {
-		pf := os.NewFile(uintptr(pfd), filepath.Dir(best.Path))
-		exact, eerr := dirHasExactEntry(pf, filepath.Base(best.Path))
-		_ = pf.Close()
-		if eerr == nil && !exact {
-			return fail(true, true, true, false, false, "root case alias")
-		}
 	}
 	if rootID := onboardingStatID(st); best.ID.Ino == 0 || rootID.Ino == 0 || rootID != best.ID {
 		return fail(true, true, true, true, false, "root identity drifted")

@@ -155,3 +155,64 @@ func testOnboardingPathsWalk(t *testing.T) {
 	_, err = walkOnboardingCheckout([]onboardingRoot{{Name: "z", Path: rootDir}}, repoDir, nil)
 	assertPathClass(t, err, "identity")
 }
+
+func TestOnboardingDirectoryScansPreserveHeldDirectory(t *testing.T) {
+	for _, scan := range []string{"exact", "list"} {
+		t.Run(scan, func(t *testing.T) {
+			path := filepath.Join(evalTempDir(t), "checkout")
+			if err := os.MkdirAll(filepath.Join(path, "original"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			dir, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dir.Close()
+			// A scan must stay anchored to the held directory even after a rename.
+			if err := os.Rename(path, path+".moved"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(path, "replacement"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if scan == "exact" {
+				if ok, err := dirHasExactEntry(dir, "original"); err != nil || !ok {
+					t.Fatalf("held entry found = %v, err = %v", ok, err)
+				}
+			} else {
+				names, err := readOnboardingDirEntries(dir)
+				if err != nil || !reflect.DeepEqual(names, []string{"original"}) {
+					t.Fatalf("scan = %v, err = %v", names, err)
+				}
+			}
+			names, err := dir.Readdirnames(-1)
+			if err != nil || !reflect.DeepEqual(names, []string{"original"}) {
+				t.Fatalf("scan consumed caller's directory stream: %v, err = %v", names, err)
+			}
+		})
+	}
+}
+
+func TestOnboardingDirectoryRejectsReplacedParent(t *testing.T) {
+	parent := filepath.Join(evalTempDir(t), "parent")
+	root := filepath.Join(parent, "checkout")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	roots := []onboardingRoot{{Name: "main", Path: root, ID: mustOnboardingID(t, root)}}
+	// The root still resolves to its pinned inode, but its parent no longer
+	// opens with O_NOFOLLOW. Neither path may skip the spelling check.
+	if err := os.Rename(parent, parent+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(parent+".moved", parent); err != nil {
+		t.Fatal(err)
+	}
+	if dir, _, err := openOnboardingDirExact(root); err == nil {
+		dir.Close()
+		t.Error("exact open accepted a replaced parent")
+	}
+	w, err := walkOnboardingCheckout(roots, root, nil)
+	defer w.Close()
+	assertPathClass(t, err, "entry")
+}

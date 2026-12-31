@@ -9,7 +9,6 @@ import (
 	"go/version"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/sunholo-data/ailang-world/host/approval"
@@ -53,38 +52,24 @@ func openOnboardingDirExact(path string) (*os.File, approval.OnboardingFileID, e
 	if _, ok := onboardingCleanAbsSegments(path); !ok {
 		return nil, approval.OnboardingFileID{}, fmt.Errorf("unclean directory %q", path)
 	}
-	fd, err := unix.Open(path, onboardingDirFlags, 0)
+	f, err := openOnboardingLeaf(path)
 	if err != nil {
 		return nil, approval.OnboardingFileID{}, err
 	}
-	f := os.NewFile(uintptr(fd), path)
 	var st unix.Stat_t
-	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Ino == 0 {
+	if unix.Fstat(int(f.Fd()), &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Ino == 0 {
 		_ = f.Close()
 		return nil, approval.OnboardingFileID{}, fmt.Errorf("%s invalid directory", path)
-	}
-	if pfd, perr := unix.Open(filepath.Dir(path), onboardingDirFlags, 0); perr == nil {
-		pf := os.NewFile(uintptr(pfd), filepath.Dir(path))
-		exact, eerr := dirHasExactEntry(pf, filepath.Base(path))
-		_ = pf.Close()
-		if eerr != nil || !exact {
-			_ = f.Close()
-			return nil, approval.OnboardingFileID{}, fmt.Errorf("%s case alias", path)
-		}
 	}
 	return f, onboardingStatID(st), nil
 }
 
 func readOnboardingDirEntries(dir *os.File) ([]string, error) {
-	dup, err := unix.Dup(int(dir.Fd()))
+	f, err := openOnboardingScan(dir)
 	if err != nil {
 		return nil, err
 	}
-	f := os.NewFile(uintptr(dup), dir.Name())
 	defer f.Close()
-	if _, err := unix.Seek(dup, 0, 0); err != nil {
-		return nil, err
-	}
 	names, err := f.Readdirnames(4097)
 	if err != nil && !errors.Is(err, io.EOF) || len(names) > 4096 {
 		return nil, fmt.Errorf("readdir %s failed or exceeded 4096 entries", dir.Name())
