@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/daemon"
+	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
 )
 
@@ -85,6 +86,7 @@ func runEpisodeGC(args []string, stdout, stderr io.Writer) int {
 	cacheDir := fs.String("exec-cache-dir", defaultExecCacheDir(), "per-episode exec cache directory")
 	creds := fs.String("credentials-db", "", "credentials store for the scanned workspace")
 	olderThan := fs.Duration("older-than", 72*time.Hour, "minimum age before removing clean merged worktrees")
+	schedOlderThan := fs.Duration("scheduled-older-than", 6*time.Hour, "minimum age before removing settled scheduled worktrees")
 	dryRun := fs.Bool("dry-run", false, "preview without deleting")
 	asJSON := fs.Bool("json", false, "emit JSON")
 	if err := fs.Parse(args); err != nil {
@@ -104,16 +106,27 @@ func runEpisodeGC(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	credentials := episodeGCCredentialsPath(*wsRoot, *creds)
+	var schedLookup func(string) (bool, bool)
+	if credentials != "" {
+		schedPath := filepath.Join(filepath.Dir(credentials), "schedules.json")
+		if st, err := schedule.Open(schedPath); err == nil {
+			schedLookup = func(episode string) (bool, bool) {
+				return daemon.ScheduleEpisodeGCStatus(st, episode)
+			}
+		}
+	}
 	rep := daemon.RunEpisodeGC(ctx, daemon.EpisodeGCOptions{
-		WorkspaceRoot:   *wsRoot,
-		ExecCacheDir:    *cacheDir,
-		OlderThan:       *olderThan,
-		DryRun:          *dryRun,
-		Now:             time.Now(),
-		CredentialsPath: credentials,
+		WorkspaceRoot:      *wsRoot,
+		ExecCacheDir:       *cacheDir,
+		OlderThan:          *olderThan,
+		ScheduledOlderThan: *schedOlderThan,
+		DryRun:             *dryRun,
+		Now:                time.Now(),
+		IsSettledScheduled: schedLookup,
+		CredentialsPath:    credentials,
 	})
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
