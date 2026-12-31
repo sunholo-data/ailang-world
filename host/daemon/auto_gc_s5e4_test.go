@@ -167,7 +167,7 @@ func TestEpisodeGCOperatorSteps(t *testing.T) {
 	})
 	t.Run("invalid_episode", func(t *testing.T) {
 		before := git(root, "worktree", "list", "--porcelain")
-		reason := collectEpisodeWorktree(boundedTestContext(t), opts, opts.Now, "INVALID", wt, info)
+		reason, _, _ := collectEpisodeWorktree(boundedTestContext(t), opts, opts.Now, "INVALID", wt, info)
 		if reason != "operator episode lock unavailable" || !bytes.Equal(before, git(root, "worktree", "list", "--porcelain")) ||
 			!bytes.Equal(refs, git(root, "show-ref")) || !bytes.Equal(originalContents, contents()) {
 			t.Fatalf("malformed episode modified Git or returned wrong reason: %q", reason)

@@ -155,6 +155,32 @@ func RemoveRegistered(ctx context.Context, git, commonDir, dir string, held *os.
 	return runGit(ctx, git, []string{"--git-dir", commonDir, "worktree", "remove", dir}, nil, held)
 }
 
+// RemoveRegisteredForce removes a verified registered linked worktree with
+// --force (for settled scheduled episodes whose PRs were squash-merged or left
+// untracked runtime/build files). Makes read-only entries (e.g. Go module
+// caches) owner-writable first so git does not fail mid-delete.
+func RemoveRegisteredForce(ctx context.Context, git, commonDir, dir string, held *os.File) error {
+	_ = makeTreeWritable(dir)
+	return runGit(ctx, git, []string{"--git-dir", commonDir, "worktree", "remove", "--force", dir}, nil, held)
+}
+
+func makeTreeWritable(root string) error {
+	return filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if d.IsDir() {
+			_ = os.Chmod(p, 0o700)
+		} else {
+			_ = os.Chmod(p, 0o600)
+		}
+		return nil
+	})
+}
+
 // capped keeps the first max bytes written to it and notes any beyond, which
 // it discards so the child never blocks on a full pipe.
 type capped struct {

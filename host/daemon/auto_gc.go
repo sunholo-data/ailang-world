@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/verbs"
 	"github.com/sunholo-data/ailang-world/host/worktree"
@@ -35,24 +36,32 @@ type EpisodeGCReport struct {
 
 // EpisodeGCOptions configures a fail-safe disk claw-back pass.
 type EpisodeGCOptions struct {
-	WorkspaceRoot string
-	ExecCacheDir  string
-	OlderThan     time.Duration
-	DryRun        bool
-	Now           time.Time
-	IsActive      func(episode string) bool
+	WorkspaceRoot      string
+	ExecCacheDir       string
+	OlderThan          time.Duration
+	ScheduledOlderThan time.Duration
+	DryRun             bool
+	Now                time.Time
+	IsActive           func(episode string) bool
+	// IsSettledScheduled classifies a scheduled episode (sched-*):
+	// pinned=true means currently active or awaiting review on a schedule
+	// (never reap); settled=true means the schedule run finished terminally so
+	// squash-merged commits and untracked build/session files do not pin disk.
+	IsSettledScheduled func(episode string) (settled bool, pinned bool)
 	// CredentialsPath is the store paired with WorkspaceRoot. An unavailable
 	// lock or ledger bars worktree removal.
-	CredentialsPath    string
-	lookupOperatorStep func(context.Context, string, string) (bool, error)
-	removeRegistered   func(context.Context, string, string, string, *os.File) error
+	CredentialsPath       string
+	lookupOperatorStep    func(context.Context, string, string) (bool, error)
+	removeRegistered      func(context.Context, string, string, string, *os.File) error
+	removeRegisteredForce func(context.Context, string, string, string, *os.File) error
 }
 
 const (
-	autoGCInitialDelay = 2 * time.Minute
-	autoGCInterval     = 6 * time.Hour
-	autoGCOlderThan    = 72 * time.Hour
-	autoGCPassBudget   = 2 * time.Minute
+	autoGCInitialDelay       = 2 * time.Minute
+	autoGCInterval           = 6 * time.Hour
+	autoGCOlderThan          = 72 * time.Hour
+	autoGCScheduledOlderThan = 6 * time.Hour
+	autoGCPassBudget         = 5 * time.Minute
 )
 
 // startAutoGC runs periodic fail-safe disk claw-back inside the daemon when
@@ -81,19 +90,52 @@ func (d *Daemon) startAutoGC(dbPath string) {
 func (d *Daemon) runAutoGCPass(wsRoot, cacheDir string, now time.Time) EpisodeGCReport {
 	ctx, cancel := context.WithTimeout(context.Background(), autoGCPassBudget)
 	defer cancel()
+	var schedLookup func(string) (bool, bool)
+	if d.schedules != nil {
+		schedLookup = func(episode string) (bool, bool) {
+			return ScheduleEpisodeGCStatus(d.schedules, episode)
+		}
+	}
 	rep := RunEpisodeGC(ctx, EpisodeGCOptions{
-		WorkspaceRoot:   wsRoot,
-		ExecCacheDir:    cacheDir,
-		OlderThan:       autoGCOlderThan,
-		Now:             now,
-		IsActive:        func(episode string) bool { return d.isEpisodeActive(episode, now.Unix()) },
-		CredentialsPath: d.credentialsPath,
+		WorkspaceRoot:      wsRoot,
+		ExecCacheDir:       cacheDir,
+		OlderThan:          autoGCOlderThan,
+		ScheduledOlderThan: autoGCScheduledOlderThan,
+		Now:                now,
+		IsActive:           func(episode string) bool { return d.isEpisodeActive(episode, now.Unix()) },
+		IsSettledScheduled: schedLookup,
+		CredentialsPath:    d.credentialsPath,
 	})
 	if len(rep.Removed) > 0 && d.errLog != nil {
 		fmt.Fprintf(d.errLog, "ailang-worldd: auto-gc reclaimed %s (%d removed, %d skipped)\n",
 			FormatGCBytes(rep.ReclaimedBytes), len(rep.Removed), len(rep.Skipped))
 	}
 	return rep
+}
+
+// ScheduleEpisodeGCStatus inspects the schedule store for episode.
+// It returns pinned=true if any schedule currently holds episode as its
+// ActiveEpisode or AwaitingReviewEpisode, and settled=true if a terminal
+// (non-running, finished) run record exists for episode.
+func ScheduleEpisodeGCStatus(st *schedule.Store, episode string) (settled bool, pinned bool) {
+	if st == nil || !strings.HasPrefix(episode, "sched-") {
+		return false, false
+	}
+	for _, rec := range st.List() {
+		if rec.ActiveEpisode == episode || rec.AwaitingReviewEpisode == episode {
+			return false, true
+		}
+	}
+	for _, run := range st.Runs("") {
+		if run.EpisodeID != episode {
+			continue
+		}
+		if run.Outcome == schedule.OutcomeRunning || run.FinishedAtUnix <= 0 {
+			return false, true
+		}
+		return true, false
+	}
+	return false, false
 }
 
 func (d *Daemon) isEpisodeActive(episode string, now int64) bool {
@@ -134,17 +176,17 @@ func RunEpisodeGC(ctx context.Context, opts EpisodeGCOptions) EpisodeGCReport {
 				if err != nil {
 					continue
 				}
-				size := gcDirSizeBytes(wtPath)
-				if reason := collectEpisodeWorktree(ctx, opts, now, name, wtPath, info); reason != "" {
+				skipReason, removeReason, size := collectEpisodeWorktree(ctx, opts, now, name, wtPath, info)
+				if skipReason != "" {
 					rep.Skipped = append(rep.Skipped, EpisodeGCItem{
-						Kind: "worktree", Name: name, Path: wtPath, Bytes: size, Reason: reason,
+						Kind: "worktree", Name: name, Path: wtPath, Bytes: 0, Reason: skipReason,
 					})
 					continue
 				}
 				removedWorktrees[name] = true
 				rep.ReclaimedBytes += size
 				rep.Removed = append(rep.Removed, EpisodeGCItem{
-					Kind: "worktree", Name: name, Path: wtPath, Bytes: size, Reason: "clean & merged",
+					Kind: "worktree", Name: name, Path: wtPath, Bytes: size, Reason: removeReason,
 				})
 			}
 		}
@@ -204,16 +246,16 @@ func RunEpisodeGC(ctx context.Context, opts EpisodeGCOptions) EpisodeGCReport {
 				if err != nil {
 					continue
 				}
-				size := gcDirSizeBytes(full)
 				if strings.HasPrefix(name, "wep-") {
 					if now.Sub(info.ModTime()) < time.Hour {
 						rep.Skipped = append(rep.Skipped, EpisodeGCItem{
-							Kind: "probe-cache", Name: name, Path: full, Bytes: size, Reason: "recent probe (<1h)",
+							Kind: "probe-cache", Name: name, Path: full, Bytes: 0, Reason: "recent probe (<1h)",
 						})
 						continue
 					}
+					size := gcDirSizeBytes(full)
 					if !opts.DryRun {
-						if err := os.RemoveAll(full); err != nil {
+						if err := removeAllWritable(full); err != nil {
 							rep.Skipped = append(rep.Skipped, EpisodeGCItem{
 								Kind: "probe-cache", Name: name, Path: full, Bytes: size, Reason: err.Error(),
 							})
@@ -228,7 +270,7 @@ func RunEpisodeGC(ctx context.Context, opts EpisodeGCOptions) EpisodeGCReport {
 				}
 				if opts.IsActive != nil && opts.IsActive(name) {
 					rep.Skipped = append(rep.Skipped, EpisodeGCItem{
-						Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: "active session",
+						Kind: "exec-cache", Name: name, Path: full, Bytes: 0, Reason: "active session",
 					})
 					continue
 				}
@@ -236,13 +278,13 @@ func RunEpisodeGC(ctx context.Context, opts EpisodeGCOptions) EpisodeGCReport {
 					live, err := hasLiveSession(name)
 					if err != nil {
 						rep.Skipped = append(rep.Skipped, EpisodeGCItem{
-							Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: "live session lookup unavailable",
+							Kind: "exec-cache", Name: name, Path: full, Bytes: 0, Reason: "live session lookup unavailable",
 						})
 						continue
 					}
 					if live {
 						rep.Skipped = append(rep.Skipped, EpisodeGCItem{
-							Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: "active session",
+							Kind: "exec-cache", Name: name, Path: full, Bytes: 0, Reason: "active session",
 						})
 						continue
 					}
@@ -257,20 +299,21 @@ func RunEpisodeGC(ctx context.Context, opts EpisodeGCOptions) EpisodeGCReport {
 				if wtExists {
 					if opts.CredentialsPath == "" {
 						rep.Skipped = append(rep.Skipped, EpisodeGCItem{
-							Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: "live session lookup unavailable",
+							Kind: "exec-cache", Name: name, Path: full, Bytes: 0, Reason: "live session lookup unavailable",
 						})
 						continue
 					}
 					if age := now.Sub(info.ModTime()); age < cacheGrace {
 						rep.Skipped = append(rep.Skipped, EpisodeGCItem{
-							Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: fmt.Sprintf("recent exec-cache (%s < %s)", age.Round(time.Minute), cacheGrace),
+							Kind: "exec-cache", Name: name, Path: full, Bytes: 0, Reason: fmt.Sprintf("recent exec-cache (%s < %s)", age.Round(time.Minute), cacheGrace),
 						})
 						continue
 					}
 					reason = "finished episode exec-cache"
 				}
+				size := gcDirSizeBytes(full)
 				if !opts.DryRun {
-					if err := os.RemoveAll(full); err != nil {
+					if err := removeAllWritable(full); err != nil {
 						rep.Skipped = append(rep.Skipped, EpisodeGCItem{
 							Kind: "exec-cache", Name: name, Path: full, Bytes: size, Reason: err.Error(),
 						})
@@ -300,20 +343,20 @@ func execCacheGracePeriod(olderThan time.Duration) time.Duration {
 	return time.Hour
 }
 
-func collectEpisodeWorktree(ctx context.Context, opts EpisodeGCOptions, now time.Time, name, path string, scanned os.FileInfo) string {
+func collectEpisodeWorktree(ctx context.Context, opts EpisodeGCOptions, now time.Time, name, path string, scanned os.FileInfo) (skipReason, removeReason string, size int64) {
 	if opts.CredentialsPath == "" {
-		return "operator step lookup unavailable"
+		return "operator step lookup unavailable", "", 0
 	}
 	if !verbs.EpisodeIDPattern.MatchString(name) {
-		return "operator episode lock unavailable"
+		return "operator episode lock unavailable", "", 0
 	}
 	canonical, err := store.CanonicalPath(opts.CredentialsPath)
 	if err != nil {
-		return "operator episode lock unavailable"
+		return "operator episode lock unavailable", "", 0
 	}
 	lock, err := store.OpenOperatorEpisodeLock(canonical, name)
 	if err != nil {
-		return "operator episode lock unavailable"
+		return "operator episode lock unavailable", "", 0
 	}
 	defer lock.Close()
 	lookup := opts.lookupOperatorStep
@@ -322,43 +365,98 @@ func collectEpisodeWorktree(ctx context.Context, opts EpisodeGCOptions, now time
 	}
 	unresolved, err := lookup(ctx, canonical, name)
 	if err != nil || ctx.Err() != nil {
-		return "operator step lookup unavailable"
+		return "operator step lookup unavailable", "", 0
 	}
 	if unresolved {
-		return "non-terminal operator step"
+		return "non-terminal operator step", "", 0
 	}
 
 	info, err := os.Lstat(path)
 	if err != nil || !info.IsDir() || !os.SameFile(info, scanned) {
-		return "worktree changed during scan"
+		return "worktree changed during scan", "", 0
 	}
 	if opts.IsActive != nil && opts.IsActive(name) {
-		return "active session"
+		return "active session", "", 0
 	}
-	if age := now.Sub(info.ModTime()); age < opts.OlderThan {
-		return fmt.Sprintf("too recent (%s < %s)", age.Round(time.Minute), opts.OlderThan)
+
+	age := now.Sub(info.ModTime())
+	settledScheduled := false
+	minAge := opts.OlderThan
+	if strings.HasPrefix(name, "sched-") && opts.IsSettledScheduled != nil {
+		settled, pinned := opts.IsSettledScheduled(name)
+		if pinned {
+			return "schedule active or awaiting review", "", 0
+		}
+		if settled {
+			settledScheduled = true
+			if opts.ScheduledOlderThan > 0 {
+				minAge = opts.ScheduledOlderThan
+			}
+		} else if age >= opts.OlderThan {
+			settledScheduled = true
+		}
+	}
+	if age < minAge {
+		return fmt.Sprintf("too recent (%s < %s)", age.Round(time.Minute), minAge), "", 0
 	}
 	repo, registered, err := registeredGCWorktree(ctx, path)
 	if err != nil {
-		return err.Error()
+		return err.Error(), "", 0
 	}
-	if reason := checkWorktreeUnsafe(ctx, registered); reason != "" {
-		return reason
+	if !settledScheduled {
+		if reason := checkWorktreeUnsafe(ctx, registered); reason != "" {
+			return reason, "", 0
+		}
 	}
 	fd, err := lock.Verify(canonical, name)
 	if err != nil {
-		return "operator episode lock unavailable"
+		return "operator episode lock unavailable", "", 0
 	}
+	size = gcDirSizeBytes(registered)
 	if !opts.DryRun {
-		remove := opts.removeRegistered
-		if remove == nil {
-			remove = worktree.RemoveRegistered
-		}
-		if err := remove(ctx, "git", repo, registered, fd); err != nil {
-			return "remove failed: " + err.Error()
+		if settledScheduled {
+			remove := opts.removeRegisteredForce
+			if remove == nil {
+				remove = worktree.RemoveRegisteredForce
+			}
+			if err := remove(ctx, "git", repo, registered, fd); err != nil {
+				return "remove failed: " + err.Error(), "", 0
+			}
+		} else {
+			remove := opts.removeRegistered
+			if remove == nil {
+				remove = worktree.RemoveRegistered
+			}
+			if err := remove(ctx, "git", repo, registered, fd); err != nil {
+				return "remove failed: " + err.Error(), "", 0
+			}
 		}
 	}
-	return ""
+	if settledScheduled {
+		return "", "settled schedule episode", size
+	}
+	return "", "clean & merged", size
+}
+
+func removeAllWritable(root string) error {
+	if err := os.RemoveAll(root); err == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if d.IsDir() {
+			_ = os.Chmod(p, 0o700)
+		} else {
+			_ = os.Chmod(p, 0o600)
+		}
+		return nil
+	})
+	return os.RemoveAll(root)
 }
 
 func registeredGCWorktree(ctx context.Context, path string) (string, string, error) {
