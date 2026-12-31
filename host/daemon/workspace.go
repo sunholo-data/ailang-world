@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"strings"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -764,7 +765,7 @@ func canonicalStateDir(dbPath string) (string, error) {
 // archived (content-addressed, read-only, version probed from the archived
 // bytes) and refuses any release but ToolBinaryRelease. It returns the
 // archived path: the handler never runs the configured path or a PATH lookup.
-func archiveToolBinary(a *archive.Archive, bin string) (string, hashref.HashRef, error) {
+func archiveToolBinary(a *archive.Archive, bin string, ephemeralContainer bool) (string, hashref.HashRef, error) {
 	ref, err := a.Archive(bin)
 	if err != nil {
 		return "", hashref.HashRef{}, err
@@ -773,7 +774,12 @@ func archiveToolBinary(a *archive.Archive, bin string) (string, hashref.HashRef,
 	if err != nil {
 		return "", hashref.HashRef{}, err
 	}
-	if got := releaseFromVersion(m.Version); got != ToolBinaryRelease {
+	got := releaseFromVersion(m.Version)
+	if ephemeralContainer {
+		if !strings.HasPrefix(got, "AILANG v") {
+			return "", hashref.HashRef{}, fmt.Errorf("ephemeral container tool binary is %q; expected an AILANG v* release", got)
+		}
+	} else if got != ToolBinaryRelease {
 		return "", hashref.HashRef{}, fmt.Errorf("tool binary is %q; only %q is measured for the workspace tools", got, ToolBinaryRelease)
 	}
 	path, err := a.Resolve(ref)
