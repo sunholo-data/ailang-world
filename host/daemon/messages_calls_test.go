@@ -249,6 +249,24 @@ func TestMessagesLedgerFailureRefusesCall(t *testing.T) {
 		},
 	}
 
+	t.Run("cancelled_before_intent", func(t *testing.T) {
+		st := newMessagesTestStore(t)
+		dc, cfg := newMessagesTestDaemonConnectors(t, st, nil)
+		dc.gatewayFor(binding).SetMessagesRunner(func(context.Context, string, []string) (string, error) {
+			t.Fatal("dispatched after cancellation")
+			return "", nil
+		})
+		req, cancel := context.WithCancel(ctx)
+		cancel()
+		rec, err := dc.Call(req, binding, cfg.Name, "list_inboxes", nil)
+		if rec != nil || !errors.Is(err, connector.MessagesLedgerUnavailable) {
+			t.Fatalf("cancelled intent: rec=%v err=%v", rec, err)
+		}
+		if _, ok, err := st.GetRegistryHead(ctx, messagesCallsHead(ep)); err != nil || ok {
+			t.Fatalf("unexpected head after pre-dispatch cancellation: ok=%v err=%v", ok, err)
+		}
+	})
+
 	t.Run("nil_store_refuses_before_runner", func(t *testing.T) {
 		dc, cfg := newMessagesTestDaemonConnectors(t, nil, nil)
 		runnerCalls := 0
@@ -779,5 +797,71 @@ func TestMessageDraftIndexCASAppend(t *testing.T) {
 		if seenDrafts[ep] != refs[ep] {
 			t.Fatalf("index chain missing %s: chain=%v want=%v", ep, seenDrafts, refs)
 		}
+	}
+}
+
+// Observe the actual store context after dispatch without relying on a slow
+// writer or a wall-clock timeout to exercise the cancellation race.
+type outcomeContextStore struct {
+	messagesLedgerStore
+	afterDispatch   bool
+	outcomeDeadline time.Time
+}
+
+func (s *outcomeContextStore) GetRegistryHead(ctx context.Context, name string) (hashref.HashRef, bool, error) {
+	if s.afterDispatch {
+		s.outcomeDeadline, _ = ctx.Deadline()
+	}
+	return s.messagesLedgerStore.GetRegistryHead(ctx, name)
+}
+
+func TestMessagesCancelledReadRecordsOutcome(t *testing.T) {
+	st := newMessagesTestStore(t)
+	probe := &outcomeContextStore{messagesLedgerStore: st}
+	dc, cfg := newMessagesTestDaemonConnectors(t, probe, nil)
+	dc.commitBudget = 15 * time.Second
+	const ep = "ep-cancelled-read"
+	binding := &authority.SessionBinding{
+		EpisodeID: ep,
+		Caps: []broker.Capability{
+			{Effect: EffectMcpCall, Scope: "connector:ailang-messages:inbox-read:mission-world", Budget: 1},
+		},
+	}
+	ctx := boundedTestContext(t)
+	req, cancel := context.WithCancel(ctx)
+	defer cancel()
+	dc.gatewayFor(binding).SetMessagesRunner(func(runCtx context.Context, _ string, _ []string) (string, error) {
+		probe.afterDispatch = true
+		cancel()
+		if runCtx.Err() == nil {
+			t.Fatal("runner lost caller cancellation")
+		}
+		return "[]", nil
+	})
+	rec, err := dc.Call(req, binding, cfg.Name, "list_messages", map[string]any{"inbox": "mission-world"})
+	if rec != nil || !errors.Is(err, connector.MessagesStoreUnavailable) {
+		t.Fatalf("late result should be refused, got rec=%v err=%v", rec, err)
+	}
+	head, ok, readErr := st.GetRegistryHead(ctx, messagesCallsHead(ep))
+	if readErr != nil || !ok {
+		t.Fatalf("read head: ok=%v err=%v", ok, readErr)
+	}
+	obj, ok, readErr := st.GetObject(ctx, head)
+	if readErr != nil || !ok || obj.SemanticID != MessagesCallOutcomeV1 {
+		t.Fatalf("expected refusal outcome, got %q ok=%v err=%v (call error %v)", obj.SemanticID, ok, readErr, err)
+	}
+	var out MessagesCallOutcome
+	if err := json.Unmarshal(obj.Payload, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.IntentRef == "" || out.Previous != out.IntentRef || out.Status != "refused" ||
+		out.RefusalCode != "MessagesStoreUnavailable" || out.ResponseSHA256 != "" {
+		t.Fatalf("unexpected cancelled outcome: %+v", out)
+	}
+	if errors.Is(err, connector.MessagesLedgerUnavailable) {
+		t.Fatalf("successful outcome write reported ledger failure: %v", err)
+	}
+	if probe.outcomeDeadline.IsZero() || probe.outcomeDeadline.After(time.Now().Add(dc.commitBudget)) {
+		t.Fatalf("outcome write outside commit budget: %v", probe.outcomeDeadline)
 	}
 }

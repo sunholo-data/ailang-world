@@ -134,6 +134,12 @@ func (dc *daemonConnectors) appendMessagesRegistryChain(
 	if dc == nil || dc.store == nil {
 		return hashref.HashRef{}, connector.MessagesLedgerUnavailable
 	}
+	// A dispatched call needs an outcome even if the client disconnected.
+	// Keep intents and draft publication cancellable. One commit budget
+	// covers the outcome write including all CAS retries.
+	if semanticID == MessagesCallOutcomeV1 {
+		ctx = context.WithoutCancel(ctx)
+	}
 	lctx, cancel := dc.ledgerContext(ctx)
 	defer cancel()
 

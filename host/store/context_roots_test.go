@@ -73,6 +73,9 @@ var contextRootPins = map[string]int{
 	// budgets), so an executed effect is never stranded unrecorded.
 	"host/broker/broker.go|postDispatchContext|WithoutCancel": 1,
 	"host/coordinator/effectful.go|detached|WithoutCancel":    1,
+	// Row 273 S3: post-dispatch messages outcomes only. ledgerContext
+	// immediately bounds the entire CAS loop by commitBudget (3 s).
+	"host/daemon/messages_calls.go|appendMessagesRegistryChain|WithoutCancel": 1,
 	// Row 184 D2: the after-call worktree snapshot is detached from the
 	// caller's cancellation (the toolchain call already ran) and feeds
 	// context.WithTimeout directly (worktreeAfterBudget, 60 s); no Store call.
