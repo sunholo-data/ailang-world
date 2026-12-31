@@ -268,13 +268,16 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 	deliveryMode := effectiveDeliveryMode(rec.Spec)
 	repoDir, baseBranch := d.presetRepoAndBase(rec.Spec.Preset)
 
-	// Stage and commit any dirty worktree changes with a World-Provenance trailer.
-	statusOut, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "status", "--porcelain"})
+	// Use the same pathspec for all three operations. Verifier output alone
+	// must not trigger a commit, and an episode may already have staged it.
+	// A partial commit leaves those index entries and working files intact.
+	const excludeResults = ":(top,exclude)tests/results/"
+	statusOut, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "status", "--porcelain", "--", ".", excludeResults})
 	if err != nil {
 		return schedulerDeliveryResult{}, fmt.Errorf("git status: %w", err)
 	}
 	if strings.TrimSpace(statusOut) != "" {
-		if _, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "-c", "core.fsmonitor=false", "add", "-A"}); err != nil {
+		if _, err := worktree.Output(ctx, "git", []string{"-C", wtDir, "-c", "core.fsmonitor=false", "add", "-A", "--", ".", excludeResults}); err != nil {
 			return schedulerDeliveryResult{}, fmt.Errorf("git add: %w", err)
 		}
 		commitMsg := fmt.Sprintf(
@@ -287,7 +290,7 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 			"-c", "core.hooksPath=/dev/null",
 			"-c", "user.name=AILANG World Scheduler",
 			"-c", "user.email=ailang-world@invalid",
-			"commit", "-m", commitMsg,
+			"commit", "-m", commitMsg, "--only", "--", ".", excludeResults,
 		}); err != nil {
 			return schedulerDeliveryResult{}, fmt.Errorf("git commit: %w", err)
 		}
