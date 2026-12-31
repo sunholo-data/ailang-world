@@ -57,7 +57,7 @@
   }
 
   function isHighSignalCall(c) {
-    return Boolean(c && ((c.status && c.status !== 'ok') || /write|edit|delete|exec|run|cli/i.test(c.tool || '')));
+    return Boolean(c && ((c.status && c.status !== 'ok') || /write|edit|delete|exec|run|cli|workspace-checkpoint(?!-diff)|workspace-restore/i.test(c.tool || '')));
   }
 
   function looksLikeFilePath(s) {
@@ -65,8 +65,9 @@
   }
 
   function renderCallRow(list, item) {
-    const li = append(list, 'li', undefined, 'trajectory-row');
-    append(li, 'span', item.tool, 'trajectory-tool');
+    const cpCls = item.tool === 'workspace-checkpoint' ? ' is-checkpoint' : (item.tool === 'workspace-restore' ? ' is-restore' : '');
+    const li = append(list, 'li', undefined, 'trajectory-row' + cpCls);
+    append(li, 'span', item.tool, 'trajectory-tool' + cpCls);
     if (item.target) {
       li.append(' ');
       const cleanPath = baseTarget(item.target);
