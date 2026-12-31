@@ -236,6 +236,12 @@ func fetchPRDiffSummary(ctx context.Context, repoDir string, prNum int) (prDiffS
 // because of an allowed_paths refusal after delivery_guardrails.allowed_paths
 // changed. It follows the Z3-verified DowngradedPRPromotionAction law.
 func (d *Daemon) reconcileDowngradedPR(ctx context.Context, rec schedule.ScheduleRecord, repoDir, baseBranch string, nowUTC time.Time) (schedule.ScheduleRecord, bool) {
+	if authCtx, err := d.withRepoGitHubAuth(ctx, repoDir, "origin", true); err != nil {
+		fmt.Fprintf(d.errLog, "ailang-worldd: scheduler reconcile %s github app auth failed: %v\n", rec.Spec.ID, err)
+		return rec, false
+	} else {
+		ctx = authCtx
+	}
 	diff, err := fetchPRDiffSummary(ctx, repoDir, rec.LastPRNumber)
 	if err != nil {
 		return rec, false
@@ -312,7 +318,7 @@ func (d *Daemon) reconcileDowngradedPR(ctx context.Context, rec schedule.Schedul
 			return rec, false
 		}
 		if baseBranch != "" {
-			_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "fetch", "origin", baseBranch})
+			_, _ = gitOutputWithAuth(ctx, []string{"-C", repoDir, "fetch", "origin", baseBranch})
 			_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "merge", "--ff-only", "origin/" + baseBranch})
 		}
 		_ = d.schedules.RecordDelivery(
@@ -429,6 +435,12 @@ func (d *Daemon) reconcileAwaitingCIPR(ctx context.Context, rec schedule.Schedul
 	if _, err := os.Stat(repoDir); err != nil {
 		return rec, false
 	}
+	if authCtx, err := d.withRepoGitHubAuth(ctx, repoDir, "origin", true); err != nil {
+		fmt.Fprintf(d.errLog, "ailang-worldd: scheduler reconcile %s github app auth failed: %v\n", rec.Spec.ID, err)
+		return rec, false
+	} else {
+		ctx = authCtx
+	}
 	state := missionPRState(ctx, repoDir, rec.LastPRNumber)
 	if state == "OPEN" && recheckDowngraded {
 		return d.reconcileDowngradedPR(ctx, rec, repoDir, baseBranch, nowUTC)
@@ -445,7 +457,7 @@ func (d *Daemon) reconcileAwaitingCIPR(ctx context.Context, rec schedule.Schedul
 				state = "MERGED"
 				directMerged = true
 				if baseBranch != "" {
-					_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "fetch", "origin", baseBranch})
+					_, _ = gitOutputWithAuth(ctx, []string{"-C", repoDir, "fetch", "origin", baseBranch})
 					_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "merge", "--ff-only", "origin/" + baseBranch})
 				}
 			}
@@ -591,6 +603,12 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 		}
 	}
 
+	authCtx, err := d.withRepoGitHubAuth(ctx, wtDir, "origin", true)
+	if err != nil {
+		return schedulerDeliveryResult{CommitSHA: headSHA}, err
+	}
+	ctx = authCtx
+
 	forceDraft := deliveryMode == approval.DeliveryModeAutoMergeOnGreen && !schedule.DeliveryAutoMergeAllowed(rec.LastOutcome, deliveryMode)
 	var prNum int
 	var prURL string
@@ -606,8 +624,8 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 		}
 	}
 
-	// Push commit to origin via the scrubbed worktree.Output site.
-	if _, err := worktree.Output(ctx, "git", []string{
+	// Push commit to origin via the scrubbed worktree seam.
+	if _, err := gitOutputWithAuth(ctx, []string{
 		"-C", wtDir,
 		"-c", "core.hooksPath=/dev/null",
 		"push", "-u", "origin", headSHA + ":refs/heads/" + pushBranch,
@@ -707,7 +725,7 @@ func (d *Daemon) defaultSchedulerDeliveryRunner(ctx context.Context, rec schedul
 
 		// Best-effort fast-forward local base branch after squash-merge.
 		if repoDir != "" && baseBranch != "" {
-			_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "fetch", "origin", baseBranch})
+			_, _ = gitOutputWithAuth(ctx, []string{"-C", repoDir, "fetch", "origin", baseBranch})
 			_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "merge", "--ff-only", "origin/" + baseBranch})
 		}
 
@@ -962,7 +980,7 @@ func classifyPRChecks(ctx context.Context, wtDir string, prNum int) string {
 // path and an enriched PATH so launchd daemons (whose default PATH is
 // /usr/bin:/bin:/usr/sbin:/sbin) find Homebrew/local `gh` installations.
 func runGH(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	return toolprobe.OutputEnv(ctx, resolveGHBinary(os.Getenv("PATH"), ghFallbackDirs()), dir, enrichedGHEnv(os.Environ(), ghFallbackDirs()), args...)
+	return toolprobe.OutputEnv(ctx, resolveGHBinary(os.Getenv("PATH"), ghFallbackDirs()), dir, ghEnvWithAuth(ctx, enrichedGHEnv(os.Environ(), ghFallbackDirs())), args...)
 }
 
 func ghFallbackDirs() []string {

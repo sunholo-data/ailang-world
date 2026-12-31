@@ -527,7 +527,13 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 											presetRemote = r
 										}
 									}
-									if fetchBaseErr := ensureCloudBaseCommit(ctx, localRepoDir, presetRemote, baseBranch, res.BaseSHA); fetchBaseErr != nil {
+									fetchAuthCtx, fetchAuthErr := d.withRepoGitHubAuth(ctx, localRepoDir, presetRemote, false)
+									if fetchAuthErr != nil {
+										succeeded = false
+										reason = fmt.Sprintf("cloud bundle base fetch auth failed: %v", fetchAuthErr)
+										refusalStatus = "delivery_refused"
+										refusalNote = reason
+									} else if fetchBaseErr := ensureCloudBaseCommit(fetchAuthCtx, localRepoDir, presetRemote, baseBranch, res.BaseSHA); fetchBaseErr != nil {
 										succeeded = false
 										reason = fmt.Sprintf("cloud bundle base fetch failed: %v", fetchBaseErr)
 										refusalStatus = "delivery_refused"
@@ -716,8 +722,14 @@ func (d *Daemon) defaultCloudDeliver(
 		}, nil
 	}
 
+	authCtx, err := d.withRepoGitHubAuth(ctx, localRepoDir, "origin", true)
+	if err != nil {
+		return schedulerDeliveryResult{CommitSHA: headSHA}, err
+	}
+	ctx = authCtx
+
 	// Push unbundled commit ref directly from the control plane (zero push creds in containers).
-	if _, err := worktree.Output(ctx, "git", []string{
+	if _, err := gitOutputWithAuth(ctx, []string{
 		"-C", localRepoDir,
 		"-c", "core.hooksPath=/dev/null",
 		"push", "-u", "origin", headSHA + ":refs/heads/" + targetBranch,
@@ -891,7 +903,7 @@ func ensureCloudBaseCommit(ctx context.Context, localRepoDir, remote, baseBranch
 	if baseBranch != "" {
 		args = append(args, baseBranch)
 	}
-	if _, err := worktree.Output(fetchCtx, "git", args); err != nil {
+	if _, err := gitOutputWithAuth(fetchCtx, args); err != nil {
 		return fmt.Errorf("git fetch %s %s for base %s: %w", remote, baseBranch, shortCommitSHA(baseSHA), err)
 	}
 	if _, err := worktree.Output(ctx, "git", []string{
@@ -900,7 +912,7 @@ func ensureCloudBaseCommit(ctx context.Context, localRepoDir, remote, baseBranch
 		"cat-file", "-e", baseSHA + "^{commit}",
 	}); err != nil {
 		// Fall back to fetching the exact commit object (e.g. if baseBranch moved or was force-pushed).
-		if _, exactErr := worktree.Output(fetchCtx, "git", []string{
+		if _, exactErr := gitOutputWithAuth(fetchCtx, []string{
 			"-C", localRepoDir,
 			"-c", "core.fsmonitor=false",
 			"fetch", "--no-tags", remote, baseSHA,
