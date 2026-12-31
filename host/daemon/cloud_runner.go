@@ -562,6 +562,12 @@ func (d *Daemon) reconcileCloudActiveEpisode(
 													reason = "delivery_guardrail_refused: " + guardReason
 													refusalStatus = "delivery_refused"
 													refusalNote = guardReason
+												} else if unbundled.HeadSHA == res.BaseSHA || (len(unbundled.ChangedFiles) == 0 && unbundled.DiffLines == 0) {
+													settleNoChanges = true
+													noChangesHead = unbundled.HeadSHA
+													if summary := strings.TrimSpace(res.SummaryMD); summary != "" {
+														reason = clipCloudSummary(summary)
+													}
 												} else {
 													readyToDeliver = true
 													if summary := strings.TrimSpace(res.SummaryMD); summary != "" {
@@ -701,6 +707,14 @@ func (d *Daemon) defaultCloudDeliver(
 	_ time.Time,
 ) (schedulerDeliveryResult, error) {
 	deliveryMode := effectiveDeliveryMode(rec.Spec)
+
+	if ahead, ok := cloudCommitsAheadOfBase(ctx, localRepoDir, baseBranch, headSHA); ok && ahead == 0 {
+		return schedulerDeliveryResult{
+			CommitSHA: headSHA,
+			Status:    "no_changes",
+			Note:      fmt.Sprintf("no commits ahead of %s", baseBranch),
+		}, nil
+	}
 
 	// Push unbundled commit ref directly from the control plane (zero push creds in containers).
 	if _, err := worktree.Output(ctx, "git", []string{
@@ -895,6 +909,27 @@ func ensureCloudBaseCommit(ctx context.Context, localRepoDir, remote, baseBranch
 		}
 	}
 	return nil
+}
+
+func cloudCommitsAheadOfBase(ctx context.Context, localRepoDir, baseBranch, headSHA string) (int, bool) {
+	if strings.TrimSpace(localRepoDir) == "" || strings.TrimSpace(baseBranch) == "" || strings.TrimSpace(headSHA) == "" {
+		return 0, false
+	}
+	for _, baseRef := range []string{"origin/" + baseBranch, baseBranch} {
+		out, err := worktree.Output(ctx, "git", []string{
+			"-C", localRepoDir,
+			"-c", "core.fsmonitor=false",
+			"rev-list", "--count", baseRef + ".." + headSHA,
+		})
+		if err != nil {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(out))
+		if err == nil {
+			return n, true
+		}
+	}
+	return 0, false
 }
 
 func clipCloudSummary(s string) string {
