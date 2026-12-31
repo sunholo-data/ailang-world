@@ -1885,9 +1885,99 @@
     return slash > 0 ? clean.slice(0, slash) : '(worktree root)';
   }
 
-  function filesTabHTML(F, activity) {
+  const LIVE_READ_TOOLS = /^(?:ailang-read|workspace-read|workspace-read-image|workspace-list|workspace-search|workspace-glob|workspace-grep|workspace-stat|workspace-checkpoint-diff|read|read_file|list_dir|find_by_name|grep|grep_search|glob|search|ls|cat|stat|episode-summary)$/i;
+
+  function liveCheckpointKind(item) {
+    if (!item || typeof item !== 'object') return '';
+    const kind = String(item.kind || '').toLowerCase();
+    if (kind === 'checkpoint' || kind === 'workspace-checkpoint') return 'checkpoint';
+    if (kind === 'restore' || kind === 'workspace-restore') return 'restore';
+    const tool = String(item.tool || '').toLowerCase();
+    if (tool === 'workspace-checkpoint') return 'checkpoint';
+    if (tool === 'workspace-restore') return 'restore';
+    const title = String(item.title || '');
+    if (/\bworkspace-restore\b/i.test(title)) return 'restore';
+    if (/\bworkspace-checkpoint\b(?!-diff)/i.test(title)) return 'checkpoint';
+    return '';
+  }
+
+  function checkpointIdOf(item) {
+    if (!item || typeof item !== 'object') return '';
+    const direct = String(item.checkpointId || item.checkpoint_id || '').trim();
+    if (direct) return direct;
+    for (const field of [item.target, item.title, item.summary, item.detail, item.ref]) {
+      const m = /\b(cp-\d{2,}-[a-z0-9]{4,32})\b/i.exec(String(field || ''));
+      if (m) return m[1];
+    }
+    return '';
+  }
+
+  function checkpointLabelOf(item, cpKind, cpId) {
+    const direct = String(item?.label || '').trim();
+    if (direct) return direct;
+    let raw = String(item?.title || '').trim();
+    raw = raw.replace(/\bworkspace-(?:checkpoint|restore)\b/gi, '').trim();
+    if (cpId) raw = raw.replace(cpId, '').trim();
+    raw = raw.replace(/^[:\-·–—\s]+|[:\-·–—\s]+$/g, '');
+    if (raw) return raw;
+    const failed = ['denied', 'failed', 'refused'].includes(String(item?.status || '').toLowerCase());
+    if (cpKind === 'restore') return failed ? 'Restore workspace checkpoint' : 'Restored workspace checkpoint';
+    return failed ? 'Workspace checkpoint' : 'Saved workspace checkpoint';
+  }
+
+  function checkpointEventsOf(F, activity, liveFeed) {
+    const out = [], seen = new Set();
+    const push = (item, fallbackKind = '') => {
+      if (!item || typeof item !== 'object') return;
+      const cpKind = liveCheckpointKind(item) || (fallbackKind === 'restore' ? 'restore' : (fallbackKind === 'checkpoint' ? 'checkpoint' : ''));
+      if (!cpKind) return;
+      const cpId = checkpointIdOf(item);
+      const label = checkpointLabelOf(item, cpKind, cpId);
+      const entry = Number.isSafeInteger(item.entry) && item.entry > 0 ? item.entry : 0;
+      const at = String(item.at || item.created_at || item.createdAt || '');
+      const status = String(item.status || '');
+      const key = cpId ? `${cpKind}\0${cpId}\0${entry || at}` : `${cpKind}\0${entry}\0${at}\0${label}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const summaryBits = [];
+      if (item.summary) summaryBits.push(String(item.summary));
+      else {
+        if (Number.isSafeInteger(item.files_changed)) summaryBits.push(`${item.files_changed} file${item.files_changed === 1 ? '' : 's'} changed`);
+        if (Number.isSafeInteger(item.total_reverted)) summaryBits.push(`${item.total_reverted} file${item.total_reverted === 1 ? '' : 's'} reverted`);
+      }
+      out.push({ kind: cpKind, cpId, label, summary: summaryBits.join(' · '), status, entry, at });
+    };
+    for (const cp of (Array.isArray(activity?.checkpoints) ? activity.checkpoints : [])) push(cp, 'checkpoint');
+    for (const cp of (Array.isArray(F?.checkpoints) ? F.checkpoints : [])) push(cp, 'checkpoint');
+    for (const item of (Array.isArray(liveFeed?.entries) ? liveFeed.entries : [])) push(item);
+    return out;
+  }
+
+  function filesTabHTML(F, activity, liveFeed = null) {
     const groups = [], options = [];
     const episode = F.trajectoryEpisode || F.run?.episode;
+    const checkpoints = checkpointEventsOf(F, activity, liveFeed);
+    if (checkpoints.length) {
+      const cpRows = checkpoints.map(ev => {
+        const failed = ['denied', 'failed', 'refused'].includes(ev.status.toLowerCase());
+        const pill = ev.kind === 'restore'
+          ? `<span class="live-checkpoint-pill is-restore">${failed ? '↺ Restore' : '↺ Restored'}</span>`
+          : `<span class="live-checkpoint-pill is-checkpoint">◆ Checkpoint</span>`;
+        const idChip = ev.cpId ? `<code class="live-checkpoint-id">${esc(ev.cpId)}</code>` : '';
+        const statusChip = liveEntryStatusHTML(ev.status);
+        const summary = ev.summary ? `<span class="file-checkpoint-summary">${esc(ev.summary)}</span>` : '';
+        const tm = convTimeOf(ev.at);
+        const meta = [ev.entry ? `#${ev.entry}` : '', tm].filter(Boolean).join(' · ');
+        const searchKey = [ev.kind === 'restore' ? 'workspace-restore' : 'workspace-checkpoint', ev.cpId, ev.label, ev.summary].filter(Boolean).join(' ');
+        return `<li class="file-change file-checkpoint-row is-${ev.kind}" data-file-row="${pathAttribute(searchKey)}" data-file-checkpoint="${ev.kind}">
+          <span class="file-checkpoint-lead">${pill}</span>
+          <span class="file-checkpoint-main">${idChip}<span class="file-checkpoint-label">${esc(ev.label)}</span>${statusChip}${summary}</span>
+          ${meta ? `<span class="file-activity-meta file-checkpoint-meta">${esc(meta)}</span>` : ''}
+        </li>`;
+      }).join('');
+      options.push('<option value="checkpoints">Checkpoints &amp; restores</option>');
+      groups.push(`<section class="file-activity-group file-checkpoints-group" data-file-group="checkpoints" data-files-checkpoints="1"><h3>Checkpoints &amp; restores <span>${checkpoints.length}</span></h3><ul class="file-list">${cpRows}</ul></section>`);
+    }
     const addGroup = (kind, title, rows, describe, source = '', groupByDir = false) => {
       if (!rows.length) return;
       const renderRow = (row, index) => {
@@ -2486,10 +2576,19 @@
     const calls = Number(liveData?.callCount || 0);
     const notes = Number(liveData?.noteCount || 0);
     const pending = Number(liveData?.pendingCount || 0);
+    const liveEntries = Array.isArray(liveData?.entries) ? liveData.entries : [];
+    let checkpointCount = 0, restoreCount = 0;
+    for (const item of liveEntries) {
+      const k = liveCheckpointKind(item);
+      if (k === 'checkpoint') checkpointCount++;
+      else if (k === 'restore') restoreCount++;
+    }
     const elapsed = liveElapsedText(liveData?.startedAt || F?.at, liveData?.updatedAt);
     const meta = [
       whoMeta ? `<span class="live-meta">${esc(whoMeta)}</span>` : '',
       liveData && !liveData.unavailable ? `<span class="live-meta" data-live-calls>${calls} call${calls === 1 ? '' : 's'}</span>` : '',
+      checkpointCount > 0 ? `<span class="live-meta is-checkpoint" data-live-checkpoints>${checkpointCount} checkpoint${checkpointCount === 1 ? '' : 's'}</span>` : '',
+      restoreCount > 0 ? `<span class="live-meta is-restore" data-live-restores>${restoreCount} restore${restoreCount === 1 ? '' : 's'}</span>` : '',
       notes > 0 ? `<span class="live-meta" data-live-notes>${notes} note${notes === 1 ? '' : 's'}</span>` : '',
       pending > 0 ? `<span class="live-meta is-alert" data-live-pending>${pending} pending approval${pending === 1 ? '' : 's'}</span>` : '',
       elapsed ? `<span class="live-meta">${esc(elapsed)}</span>` : '',
@@ -2520,6 +2619,91 @@
     return `<span class="live-entry-status is-${safe}">${esc(status)}</span>`;
   }
 
+  function isCollapsibleLiveRead(item) {
+    if (!item || item.kind !== 'tool') return false;
+    if (liveCheckpointKind(item)) return false;
+    if (item.status && item.status !== 'ok') return false;
+    if (item.summary) return false;
+    return LIVE_READ_TOOLS.test(String(item.tool || '').trim());
+  }
+
+  function liveBaseTarget(target) {
+    return typeof target === 'string' ? target.replace(/:\d+-\d+$/, '').trim() : '';
+  }
+
+  function groupLiveFeedEntries(entries) {
+    const out = [];
+    let burst = null;
+    const flush = () => {
+      if (!burst) return;
+      if (burst.items.length >= 2) out.push(burst);
+      else out.push({ kind: 'entry', item: burst.items[0] });
+      burst = null;
+    };
+    for (const item of entries) {
+      if (isCollapsibleLiveRead(item)) {
+        const actor = item.actor === 'human' || item.actor === 'agent' ? item.actor : 'world';
+        if (burst && burst.actor === actor) burst.items.push(item);
+        else {
+          flush();
+          burst = { kind: 'read-burst', actor, items: [item] };
+        }
+      } else {
+        flush();
+        out.push({ kind: 'entry', item });
+      }
+    }
+    flush();
+    return out;
+  }
+
+  function liveReadBurstHTML(burst, actorFilter, index) {
+    const { actor, items } = burst;
+    const hidden = actorFilter && actor !== actorFilter ? ' hidden' : '';
+    const first = items[0], last = items[items.length - 1];
+    const burstKey = first.id || first.entry || String(index);
+    const targets = [], seenTargets = new Set();
+    const tools = [], seenTools = new Set();
+    for (const it of items) {
+      const base = liveBaseTarget(it.target);
+      if (base && !seenTargets.has(base)) { seenTargets.add(base); targets.push(base); }
+      const tool = String(it.tool || '').trim();
+      if (tool && !seenTools.has(tool)) { seenTools.add(tool); tools.push(tool); }
+    }
+    let headline = '';
+    if (targets.length === 1) {
+      headline = `<span class="live-entry-title">Read ${esc(targets[0])}</span><span class="live-burst-count">×${items.length}</span>`;
+    } else if (targets.length > 1) {
+      const preview = targets.slice(0, 2).map(p => p.split('/').pop() || p).join(', ');
+      const extra = targets.length > 2 ? ` +${targets.length - 2}` : '';
+      headline = `<span class="live-entry-title">Read burst</span><span class="live-burst-count">${items.length} calls · ${targets.length} files</span><span class="live-burst-preview">${esc(preview + extra)}</span>`;
+    } else {
+      const toolPreview = tools.slice(0, 2).join(', ');
+      headline = `<span class="live-entry-title">Inspect burst</span><span class="live-burst-count">×${items.length}</span>${toolPreview ? `<span class="live-burst-preview">${esc(toolPreview)}</span>` : ''}`;
+    }
+    const nums = items.map(x => Number(x.entry)).filter(n => Number.isSafeInteger(n) && n > 0);
+    const entryRange = nums.length
+      ? `<span class="live-entry-num">#${nums[0]}${nums[nums.length - 1] !== nums[0] ? `–#${nums[nums.length - 1]}` : ''}</span>`
+      : '';
+    const tm = convTimeOf(last.at || first.at);
+    const innerRows = items.map(it => {
+      const itTm = convTimeOf(it.at);
+      const itNum = it.entry ? `<span class="live-entry-num">#${esc(it.entry)}</span>` : '';
+      const label = it.tool ? `<code class="live-burst-tool">${esc(it.tool)}</code>` : '';
+      const target = it.target ? `<code class="live-burst-target">${esc(it.target)}</code>` : `<span class="live-burst-target">${esc(it.title || 'read')}</span>`;
+      return `<li class="live-burst-row">${label}${target}${itNum}${itTm ? `<span class="live-entry-time">${esc(itTm)}</span>` : ''}</li>`;
+    }).join('');
+    return `<details class="live-entry live-read-burst is-${actor}" data-live-read-burst="1" data-live-burst-count="${items.length}" data-live-entry-actor="${actor}" data-detail="burst:${esc(burstKey)}"${hidden}>
+      <summary class="live-entry-head live-burst-summary">
+        ${liveActorBadge(actor)}
+        ${headline}
+        ${entryRange}
+        ${tm ? `<span class="live-entry-time">${esc(tm)}</span>` : ''}
+      </summary>
+      <ol class="live-burst-list">${innerRows}</ol>
+    </details>`;
+  }
+
   function liveFeedEntriesHTML(liveData, opts = {}) {
     if (!liveData) {
       return '<div class="live-empty muted">Loading live episode feed from World records…</div>';
@@ -2532,9 +2716,13 @@
     if (!entries.length) {
       return '<div class="live-empty muted">No committed World steps recorded for this episode yet.</div>';
     }
-    const rows = entries.map(item => {
+    const grouped = groupLiveFeedEntries(entries);
+    const rows = grouped.map((node, index) => {
+      if (node.kind === 'read-burst') return liveReadBurstHTML(node, actorFilter, index);
+      const item = node.item;
       const actor = item.actor === 'human' || item.actor === 'agent' ? item.actor : 'world';
       const kind = item.kind || 'step';
+      const cpKind = liveCheckpointKind(item);
       const hidden = actorFilter && actor !== actorFilter ? ' hidden' : '';
       const tm = convTimeOf(item.at);
       const entryNo = item.entry ? `<span class="live-entry-num">#${esc(item.entry)}</span>` : '';
@@ -2556,10 +2744,23 @@
       const detailHTML = detailBits
         ? `<details class="live-detail" data-detail="live:${esc(item.id || '')}"><summary>Step details</summary><div class="live-detail-body">${detailBits}</div></details>`
         : '';
-      return `<article class="live-entry is-${actor} is-kind-${esc(kind)}" data-live-entry-actor="${actor}"${hidden}>
+      const cpId = cpKind ? checkpointIdOf(item) : '';
+      const cpFailed = cpKind && ['denied', 'failed', 'refused'].includes(String(item.status || '').toLowerCase());
+      const cpPill = cpKind === 'restore'
+        ? `<span class="live-checkpoint-pill is-restore">${cpFailed ? '↺ Restore' : '↺ Restored'}</span>`
+        : cpKind === 'checkpoint'
+        ? '<span class="live-checkpoint-pill is-checkpoint">◆ Checkpoint</span>'
+        : '';
+      const cpIdChip = cpId ? `<code class="live-checkpoint-id">${esc(cpId)}</code>` : '';
+      const titleText = cpKind ? checkpointLabelOf(item, cpKind, cpId) : (item.title || kind);
+      const cpClasses = cpKind ? ` is-checkpoint-event is-kind-${cpKind}` : '';
+      const cpAttr = cpKind ? ` data-live-checkpoint="${cpKind}"` : '';
+      return `<article class="live-entry is-${actor} is-kind-${esc(kind)}${cpClasses}" data-live-entry-actor="${actor}"${cpAttr}${hidden}>
         <header class="live-entry-head">
           ${liveActorBadge(actor)}
-          <span class="live-entry-title">${esc(item.title || kind)}</span>
+          ${cpPill}
+          <span class="live-entry-title">${esc(titleText)}</span>
+          ${cpIdChip}
           ${liveEntryStatusHTML(item.status)}
           ${entryNo}
           ${tm ? `<span class="live-entry-time">${esc(tm)}</span>` : ''}
@@ -2568,7 +2769,7 @@
       </article>`;
     }).join('');
     const trunc = liveData.truncated ? `<div class="live-trunc muted">Showing latest ${entries.length} committed entries.</div>` : '';
-    const emptyFilter = `<p class="muted" data-live-filter-empty${!actorFilter || entries.some(e => (e.actor || 'world') === actorFilter) ? ' hidden' : ''}>No steps match this actor filter.</p>`;
+    const emptyFilter = `<p class="muted" data-live-filter-empty${!actorFilter || entries.some(e => (e.actor === 'human' || e.actor === 'agent' ? e.actor : 'world') === actorFilter) ? ' hidden' : ''}>No steps match this actor filter.</p>`;
     return `<div class="live-feed" data-live-feed>${rows}</div>${emptyFilter}${trunc}`;
   }
 
@@ -2683,7 +2884,7 @@
       const convLabel = count > 0 ? `Conversation · ${count}` : 'Conversation';
       sections.push(['conversation', convLabel, conversationTabHTML(F, conv, convNewest)]);
     }
-    sections.push(['files', filesLabel, filesTabHTML(F, activity)]);
+    sections.push(['files', filesLabel, filesTabHTML(F, activity, liveFeed)]);
     if (run || hasTraj) {
       const pureChecks = Boolean(run && !F.run && !hasTraj);
       const tabId = pureChecks ? 'checks' : 'audit';
@@ -3530,7 +3731,7 @@
     }
 
     // Files & Diff tab content
-    const filesPanelBody = `<div class="review-files-wrap">${commitHTML(F)}${filesTabHTML(F, activity)}</div>`;
+    const filesPanelBody = `<div class="review-files-wrap">${commitHTML(F)}${filesTabHTML(F, activity, liveData)}</div>`;
 
     // Conversation & Tools tab content
     const convPanelBody = `<div class="review-conv-wrap">${conversationTabHTML(F, conv, true)}</div>`;
@@ -7861,6 +8062,22 @@
       const dot = isLive ? '<span class="tab-live-dot" aria-hidden="true"></span>' : '';
       tabBtn.innerHTML = `${dot}Live${count > 0 ? ` · ${count}` : ''}`;
     }
+    const filesPanel = front.querySelector('[data-node-panel="files"]');
+    if (filesPanel && F) {
+      const prevHasCp = Boolean(filesPanel.querySelector('[data-files-checkpoints]'));
+      const nextHasCp = checkpointEventsOf(F, episodeFiles?.data, data).length > 0;
+      if (prevHasCp || nextHasCp) {
+        const focused = document.activeElement;
+        const pathControl = focused?.matches?.('[data-file-filter]'), kindControl = focused?.matches?.('[data-file-kind]');
+        const focusedFile = filesPanel.contains(focused) && focused?.matches?.('[data-file-path]') ? fileSelection(focused) : null;
+        const filters = fileFilters(filesPanel);
+        if (filePreview && filesPanel.contains(filePreview.button)) dismissFilePreview();
+        filesPanel.innerHTML = filesTabHTML(F, episodeFiles?.data, data);
+        restoreFilters(filesPanel, filters);
+        if (focusedFile) focusFileSource(fileButton(front, focusedFile) || filesPanel);
+        else if (pathControl || kindControl) filesPanel.querySelector(pathControl ? '[data-file-filter]' : '[data-file-kind]')?.focus({preventScroll:true});
+      }
+    }
     const panel = front.querySelector('[data-node-panel="live"]');
     if (!panel) return;
     const opts = { actor: liveActorFilter, autoFollow: liveAutoFollow };
@@ -7885,7 +8102,7 @@
 
   async function loadEpisodeLive(front, force = false, scrollToEnd = false) {
     const episode = F?.episode || F?.trajectoryEpisode || F?.run?.episode;
-    if (!episode || selectedNodeTab !== 'live') return;
+    if (!episode || (selectedNodeTab !== 'live' && selectedNodeTab !== 'files')) return;
     if (!episodeLive) episodeLive = { id: F.id, brane: F.brane, episode, checked: 0 };
     const state = episodeLive;
     const cooldown = force ? 800 : 3000;
@@ -8101,7 +8318,7 @@
     const focusedFile = panel.contains(focused) && focused.matches?.('[data-file-path]') ? fileSelection(focused) : null;
     const filters = fileFilters(panel);
     if (filePreview && panel.contains(filePreview.button)) dismissFilePreview();
-    panel.innerHTML = filesTabHTML(F, data);
+    panel.innerHTML = filesTabHTML(F, data, episodeLive?.data);
     restoreFilters(panel, filters);
     if (focusedFile) focusFileSource(fileButton(front, focusedFile) || panel);
     else if (pathControl || kindControl) panel.querySelector(pathControl ? '[data-file-filter]' : '[data-file-kind]')?.focus({preventScroll:true});

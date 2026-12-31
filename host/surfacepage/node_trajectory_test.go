@@ -107,13 +107,24 @@ function disclosure() {
   refreshTrajectory();
   assert.equal(requests.length, 2, 'live refresh triggers background reload');
   requests[1].resolve({ok:true, body:{schema:'world/surface-trajectory/v1', episode:'verified',
-    world:{available:true, total:2, calls:[
-      {tool:'read_checkpoint', surface:'mcp', target:'docs/a.md', entry:7},
-      {tool:'ailang-edit', surface:'mcp', target:'docs/a.md', status:'ok', entry:8}
+    world:{available:true, total:8, calls:[
+      {tool:'read_checkpoint', surface:'mcp', target:'docs/a.md', entry:1},
+      {tool:'ailang-read', surface:'mcp', target:'docs/a.md', status:'ok', entry:2},
+      {tool:'ailang-read', surface:'mcp', target:'docs/b.md', status:'ok', entry:3},
+      {tool:'ailang-read', surface:'mcp', target:'docs/c.md', status:'ok', entry:4},
+      {tool:'workspace-checkpoint-diff', surface:'mcp', target:'cp-001-a1b2c3', status:'ok', entry:5},
+      {tool:'workspace-checkpoint', surface:'mcp', target:'cp-001-a1b2c3', status:'ok', entry:6},
+      {tool:'ailang-edit', surface:'mcp', target:'docs/a.md', status:'ok', entry:7},
+      {tool:'workspace-restore', surface:'mcp', target:'cp-001-a1b2c3', status:'ok', entry:8}
     ]},
     harness:{available:true, events:[{launch:1, kind:'turn-completed'}]}, rawTranscript:receipt}});
   await new Promise(setImmediate);
-  assert.match(localRefresh.body.text(), /ailang-edit.*docs\/a\.md.*entry 8/);
+  const sigText = localRefresh.body.text();
+  assert.match(sigText, /workspace-checkpoint.*cp-001-a1b2c3.*entry 6/, 'workspace-checkpoint stays visible in high-signal filter');
+  assert.match(sigText, /ailang-edit.*docs\/a\.md.*entry 7/);
+  assert.match(sigText, /workspace-restore.*cp-001-a1b2c3.*entry 8/, 'workspace-restore stays visible in high-signal filter');
+  assert(!sigText.includes('read_checkpoint'), 'read_checkpoint remains filtered as low-signal read');
+  assert(!sigText.includes('workspace-checkpoint-diff'), 'workspace-checkpoint-diff remains filtered as read-only');
 
   const second = disclosure();
   mount(second.front, {...config, id:'world:episode:next', run:{episode:'next'}}, getJSON, true);

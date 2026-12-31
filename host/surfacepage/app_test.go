@@ -661,6 +661,53 @@ assert.equal(app.episodeLivePath('', 'world:brane:shared', 'world:episode:w1'), 
   hollow(selectedLive);
   assert(selectedLive.includes('id="node-tab-live" aria-controls="node-panel-live" aria-selected="true"'));
   assert(selectedLive.includes('Live · 4') && !selectedLive.includes('id="node-panel-live" aria-labelledby="node-tab-live" hidden'));
+
+  // Episode Detail & Live tab clarity: collapse consecutive read bursts and surface workspace-checkpoint / workspace-restore in Live & Files tabs.
+  const burstAndCpFeed = {
+    schema: 'world/surface-episode-live/v1',
+    episode: 'w-live',
+    agent: 'claude',
+    agentState: 'working',
+    live: true,
+    callCount: 9,
+    noteCount: 0,
+    pendingCount: 0,
+    entries: [
+      {id: 'call:10', kind: 'tool', actor: 'agent', at: '2026-12-01T10:01:00Z', entry: 10, title: 'ailang-read app.js:1-100', tool: 'ailang-read', target: 'app.js:1-100', status: 'ok'},
+      {id: 'call:11', kind: 'tool', actor: 'agent', at: '2026-12-01T10:01:02Z', entry: 11, title: 'ailang-read app.js:101-200', tool: 'ailang-read', target: 'app.js:101-200', status: 'ok'},
+      {id: 'call:12', kind: 'tool', actor: 'agent', at: '2026-12-01T10:01:04Z', entry: 12, title: 'ailang-read app.js:201-300', tool: 'ailang-read', target: 'app.js:201-300', status: 'ok'},
+      {id: 'call:13', kind: 'tool', actor: 'agent', at: '2026-12-01T10:01:10Z', entry: 13, title: 'workspace-checkpoint', tool: 'workspace-checkpoint', target: 'cp-001-a1b2c3', status: 'ok', summary: 'before <refactor>'},
+      {id: 'call:14', kind: 'tool', actor: 'agent', at: '2026-12-01T10:01:20Z', entry: 14, title: 'workspace-read host/a.go', tool: 'workspace-read', target: 'host/a.go', status: 'ok'},
+      {id: 'call:15', kind: 'tool', actor: 'agent', at: '2026-12-01T10:01:21Z', entry: 15, title: 'workspace-grep host/b.go', tool: 'workspace-grep', target: 'host/b.go', status: 'ok'},
+      {id: 'call:16', kind: 'tool', actor: 'world', at: '2026-12-01T10:01:25Z', entry: 16, title: 'workspace-read secret.env', tool: 'workspace-read', target: 'secret.env', status: 'denied'},
+      {id: 'call:17', kind: 'tool', actor: 'agent', at: '2026-12-01T10:01:30Z', entry: 17, title: 'workspace-restore cp-001-a1b2c3', tool: 'workspace-restore', target: 'cp-001-a1b2c3', status: 'ok'},
+      {id: 'call:18', kind: 'tool', actor: 'world', at: '2026-12-01T10:01:35Z', entry: 18, title: 'workspace-restore cp-002-deadbe', tool: 'workspace-restore', target: 'cp-002-deadbe', status: 'refused'},
+    ],
+  };
+  const burstLiveHTML = app.liveTabHTML({episode: 'w-live', open: {sessionLive: true}}, burstAndCpFeed);
+  hollow(burstLiveHTML);
+  assert(burstLiveHTML.includes('data-live-checkpoints>1 checkpoint</span>'), 'header surfaces checkpoint count');
+  assert(burstLiveHTML.includes('data-live-restores>2 restores</span>'), 'header surfaces restore count');
+  assert(burstLiveHTML.includes('data-live-read-burst="1" data-live-burst-count="3" data-live-entry-actor="agent" data-detail="burst:call:10"'), 'ranged reads collapse into one burst with detail key');
+  assert(burstLiveHTML.includes('Read app.js') && burstLiveHTML.includes('×3') && burstLiveHTML.includes('#10–#12'), 'same-file burst shows compact count and entry range');
+  assert(burstLiveHTML.includes('data-live-read-burst="1" data-live-burst-count="2"') && burstLiveHTML.includes('2 calls · 2 files') && burstLiveHTML.includes('a.go, b.go'), 'multi-file read burst shows call/file counts and preview');
+  assert(burstLiveHTML.includes('data-live-checkpoint="checkpoint"') && burstLiveHTML.includes('◆ Checkpoint') && burstLiveHTML.includes('Saved workspace checkpoint') && burstLiveHTML.includes('cp-001-a1b2c3'), 'workspace-checkpoint renders clearly');
+  assert(burstLiveHTML.includes('before &lt;refactor&gt;') && !burstLiveHTML.includes('before <refactor>'), 'checkpoint summary escapes HTML');
+  assert(burstLiveHTML.includes('data-live-checkpoint="restore"') && burstLiveHTML.includes('↺ Restored') && burstLiveHTML.includes('Restored workspace checkpoint'), 'ok workspace-restore renders Restored pill');
+  assert(burstLiveHTML.includes('↺ Restore<') && burstLiveHTML.includes('Restore workspace checkpoint') && burstLiveHTML.includes('is-refused">refused<'), 'refused restore never claims Restored');
+  assert(burstLiveHTML.includes('workspace-read secret.env') && burstLiveHTML.includes('is-denied">denied<'), 'denied reads are never collapsed into bursts');
+
+  const filesWithCheckpoints = app.filesTabHTML(
+    {...bare.front, trajectoryEpisode: 'w-live'},
+    {status: 'complete', reads: [{path: 'app.js', count: 3}], writes: [{path: 'app.js', op: 'workspace-edit', count: 1}], produced: [], checkpoints: [{checkpoint_id: 'cp-001-a1b2c3', label: 'before <script>', files_changed: 2, at: '2026-12-01T10:01:10Z', entry: 13}]},
+    burstAndCpFeed
+  );
+  hollow(filesWithCheckpoints);
+  assert(filesWithCheckpoints.includes('data-file-group="checkpoints" data-files-checkpoints="1"'), 'Files tab renders checkpoints group');
+  assert(filesWithCheckpoints.includes('<option value="checkpoints">Checkpoints &amp; restores</option>'), 'Activity dropdown includes Checkpoints & restores');
+  assert(filesWithCheckpoints.includes('cp-001-a1b2c3') && filesWithCheckpoints.includes('before &lt;script&gt;') && !filesWithCheckpoints.includes('<script>'), 'Files tab escapes checkpoint labels');
+  assert(filesWithCheckpoints.includes('2 files changed') && filesWithCheckpoints.includes('data-file-checkpoint="restore"'), 'Files tab surfaces both checkpoints and restores');
+  assert.equal((filesWithCheckpoints.match(/data-file-checkpoint="checkpoint"/g) || []).length, 1, 'Files tab deduplicates checkpoint present in both activity and live feed');
 }
 const linkedTrace = detailWith({kind:'shared',trajectoryEpisode:'ep-1'});
 assert(linkedTrace.includes('Linked episode tool log</h2>') && !linkedTrace.includes('Session &amp; harness</h2>') && !linkedTrace.includes('data-node-tab="live"'));
