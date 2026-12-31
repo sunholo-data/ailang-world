@@ -411,6 +411,75 @@ func TestStoreRecordDelivery(t *testing.T) {
 	}
 }
 
+func TestAllowedPathsDigestAndDowngradeTracking(t *testing.T) {
+	emptyDigest := AllowedPathsDigest(nil)
+	if emptyDigest == "" || emptyDigest != AllowedPathsDigest([]string{}) {
+		t.Fatalf("empty allowed_paths must have stable non-empty digest, got %q", emptyDigest)
+	}
+	d1 := AllowedPathsDigest([]string{"docs/**", "design_docs/docs-mission-log.md"})
+	d2 := AllowedPathsDigest([]string{"design_docs/docs-mission-log.md", "docs/**", "docs/**"})
+	if d1 != d2 {
+		t.Fatalf("expected order/duplicate invariance, got %q vs %q", d1, d2)
+	}
+	d3 := AllowedPathsDigest([]string{"docs/**"})
+	if d1 == d3 || d3 == emptyDigest {
+		t.Fatalf("distinct allowed_paths sets must produce distinct digests: d1=%q d3=%q empty=%q", d1, d3, emptyDigest)
+	}
+
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	spec := testSpec("docs-mission")
+	spec.DeliveryMode = approval.DeliveryModeAutoMergeOnGreen
+	spec.AllowAutonomous = true
+	spec.DeliveryGuardrails = approval.DeliveryGuardrails{
+		AllowedPaths: []string{"docs/**"},
+	}
+	if _, err := st.Upsert(spec, base); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := st.RecordDelivery("docs-mission", strings.Repeat("a", 40), "downgraded_to_draft", 99, "https://github.com/org/repo/pull/99", `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`, base.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := st.Get("docs-mission")
+	if rec.LastDeliveryAllowedPathsSHA != d3 {
+		t.Fatalf("LastDeliveryAllowedPathsSHA = %q, want %q", rec.LastDeliveryAllowedPathsSHA, d3)
+	}
+	if AllowedPathsDigestChanged(rec.LastDeliveryAllowedPathsSHA, AllowedPathsDigest(rec.Spec.DeliveryGuardrails.AllowedPaths)) {
+		t.Fatal("unchanged allowed_paths must not report changed")
+	}
+
+	// Widening allowed_paths via Upsert preserves LastDeliveryAllowedPathsSHA so the daemon detects the change.
+	spec.DeliveryGuardrails.AllowedPaths = []string{"docs/**", "design_docs/docs-mission-log.md"}
+	if _, err := st.Upsert(spec, base.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ = reloaded.Get("docs-mission")
+	if rec.LastDeliveryAllowedPathsSHA != d3 {
+		t.Fatalf("Upsert must preserve LastDeliveryAllowedPathsSHA=%q, got %q", d3, rec.LastDeliveryAllowedPathsSHA)
+	}
+	if !AllowedPathsDigestChanged(rec.LastDeliveryAllowedPathsSHA, AllowedPathsDigest(rec.Spec.DeliveryGuardrails.AllowedPaths)) {
+		t.Fatal("widened allowed_paths must report changed")
+	}
+
+	// Recording a non-downgraded delivery clears LastDeliveryAllowedPathsSHA.
+	if err := reloaded.RecordDelivery("docs-mission", "", "merged", 99, "https://github.com/org/repo/pull/99", "merged", base.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ = reloaded.Get("docs-mission")
+	if rec.LastDeliveryAllowedPathsSHA != "" {
+		t.Fatalf("merged delivery must clear LastDeliveryAllowedPathsSHA, got %q", rec.LastDeliveryAllowedPathsSHA)
+	}
+}
+
 func requireStoreOK(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {

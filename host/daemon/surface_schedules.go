@@ -1385,6 +1385,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				if updated, cleared := d.reconcileAwaitingCIPR(ctx, rec, nowUTC); cleared {
 					rec = updated
 				} else {
+					rec = updated
 					d.recordScheduleBlock(ctx, rec, "awaiting_review", rec.AwaitingReviewEpisode, nowUTC)
 					continue
 				}
@@ -1394,7 +1395,7 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			}
 		}
 
-		if rec.AwaitingReviewEpisode == "" && !justDelivered && rec.LastDeliveryStatus == "awaiting_ci" && rec.LastPRNumber > 0 {
+		if rec.AwaitingReviewEpisode == "" && !justDelivered && (rec.LastDeliveryStatus == "awaiting_ci" || rec.LastDeliveryStatus == "downgraded_to_draft") && rec.LastPRNumber > 0 {
 			if updated, reconciled := d.reconcileAwaitingCIPR(ctx, rec, nowUTC); reconciled {
 				rec = updated
 			}

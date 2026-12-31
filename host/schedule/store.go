@@ -7,6 +7,8 @@
 package schedule
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,27 +79,28 @@ func cloneWorldReport(r *WorldReportSummary) *WorldReportSummary {
 
 // ScheduleRecord combines a validated ScheduleSpec with its runtime state.
 type ScheduleRecord struct {
-	Blocked               BlockState                   `json:"blocked,omitzero"`
-	Spec                  approval.ScheduleSpec        `json:"spec"`
-	Paused                bool                         `json:"paused,omitempty"`
-	PauseReason           string                       `json:"pause_reason,omitempty"`
-	Breaker               approval.CircuitBreakerState `json:"breaker,omitempty"`
-	ActiveEpisode         string                       `json:"active_episode,omitempty"`
-	ActiveCloudExecution  string                       `json:"active_cloud_execution,omitempty"`
-	ActiveCloudResultURI  string                       `json:"active_cloud_result_uri,omitempty"`
-	ActiveCloudPreset     string                       `json:"active_cloud_preset,omitempty"`
-	AwaitingReviewEpisode string                       `json:"awaiting_review_episode,omitempty"`
-	LastRunAtUnix         int64                        `json:"last_run_at_unix,omitempty"`
-	LastOutcome           string                       `json:"last_outcome,omitempty"`
-	NextRunAtUnix         int64                        `json:"next_run_at_unix,omitempty"`
-	LastMissionCommit     string                       `json:"last_mission_commit,omitempty"`
-	LastDeliveryStatus    string                       `json:"last_delivery_status,omitempty"`
-	LastPRNumber          int                          `json:"last_pr_number,omitempty"`
-	LastPRURL             string                       `json:"last_pr_url,omitempty"`
-	LastDeliveryNote      string                       `json:"last_delivery_note,omitempty"`
-	LastWorldReport       *WorldReportSummary          `json:"last_world_report,omitempty"`
-	CreatedAtUnix         int64                        `json:"created_at_unix"`
-	UpdatedAtUnix         int64                        `json:"updated_at_unix"`
+	Blocked                     BlockState                   `json:"blocked,omitzero"`
+	Spec                        approval.ScheduleSpec        `json:"spec"`
+	Paused                      bool                         `json:"paused,omitempty"`
+	PauseReason                 string                       `json:"pause_reason,omitempty"`
+	Breaker                     approval.CircuitBreakerState `json:"breaker,omitempty"`
+	ActiveEpisode               string                       `json:"active_episode,omitempty"`
+	ActiveCloudExecution        string                       `json:"active_cloud_execution,omitempty"`
+	ActiveCloudResultURI        string                       `json:"active_cloud_result_uri,omitempty"`
+	ActiveCloudPreset           string                       `json:"active_cloud_preset,omitempty"`
+	AwaitingReviewEpisode       string                       `json:"awaiting_review_episode,omitempty"`
+	LastRunAtUnix               int64                        `json:"last_run_at_unix,omitempty"`
+	LastOutcome                 string                       `json:"last_outcome,omitempty"`
+	NextRunAtUnix               int64                        `json:"next_run_at_unix,omitempty"`
+	LastMissionCommit           string                       `json:"last_mission_commit,omitempty"`
+	LastDeliveryStatus          string                       `json:"last_delivery_status,omitempty"`
+	LastPRNumber                int                          `json:"last_pr_number,omitempty"`
+	LastPRURL                   string                       `json:"last_pr_url,omitempty"`
+	LastDeliveryNote            string                       `json:"last_delivery_note,omitempty"`
+	LastDeliveryAllowedPathsSHA string                       `json:"last_delivery_allowed_paths_sha,omitempty"`
+	LastWorldReport             *WorldReportSummary          `json:"last_world_report,omitempty"`
+	CreatedAtUnix               int64                        `json:"created_at_unix"`
+	UpdatedAtUnix               int64                        `json:"updated_at_unix"`
 }
 
 // RunRecord captures one scheduled run (or skipped trigger) for quota accounting.
@@ -453,6 +456,27 @@ func (s *Store) SetAwaitingReview(id, episodeID string, now time.Time) (Schedule
 	return rec, nil
 }
 
+// AllowedPathsDigest returns a deterministic, order- and duplicate-insensitive
+// SHA-256 hex digest of a schedule's delivery_guardrails.allowed_paths list.
+// Even an empty list yields a non-empty digest so records stamped at downgrade
+// time are distinguishable from legacy records with no recorded digest.
+func AllowedPathsDigest(allowedPaths []string) string {
+	h := sha256.New()
+	if len(allowedPaths) > 0 {
+		sorted := append([]string(nil), allowedPaths...)
+		sort.Strings(sorted)
+		prev := ""
+		for i, p := range sorted {
+			if i > 0 && p == prev {
+				continue
+			}
+			prev = p
+			_, _ = fmt.Fprintf(h, "%d:%s\n", len(p), p)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // RecordDelivery records the host-side mission-branch commit and delivery outcome
 // (worktree_only, chained, draft_pr, merged, downgraded_to_draft, etc.) for schedule id.
 func (s *Store) RecordDelivery(id, commitSHA, status string, prNumber int, prURL, note string, now time.Time) error {
@@ -476,6 +500,11 @@ func (s *Store) RecordDelivery(id, commitSHA, status string, prNumber int, prURL
 		rec.LastPRURL = prURL
 	}
 	rec.LastDeliveryNote = note
+	if status == "downgraded_to_draft" {
+		rec.LastDeliveryAllowedPathsSHA = AllowedPathsDigest(rec.Spec.DeliveryGuardrails.AllowedPaths)
+	} else {
+		rec.LastDeliveryAllowedPathsSHA = ""
+	}
 	rec.UpdatedAtUnix = nowUnix
 	s.data.Schedules[id] = rec
 	for i := len(s.data.Runs) - 1; i >= 0; i-- {

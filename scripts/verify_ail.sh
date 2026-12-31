@@ -452,7 +452,9 @@ REQUIRED_VERIFIED = {
     # host/store/policylaw_drift_test.go. graderName, sessionGrantsText, outcomeRule and
     # effectInvocationShape carry no contract (string and list builders) and are gated by Leg 2h.
     "design_docs/sketches/scheduleblock.ail": {"scheduleOverdue", "blockChanged", "agentLaunchAdmitted"},
-    "design_docs/sketches/scheduleoutcome.ail": {"episodeOutcome", "deliveryAutoMergeAllowed", "episodeStartCount", "episodeEndsEarly"},
+    "design_docs/sketches/scheduleoutcome.ail": {
+        "episodeOutcome", "deliveryAutoMergeAllowed", "episodeStartCount", "episodeEndsEarly",
+        "allowedPathsDigestChanged", "downgradedPRRecheckAllowed", "downgradedPRPromotionAction"},
     "design_docs/sketches/appevolution.ail": {
         "evolutionBuiltinApp", "evolutionStatusOk", "evolutionTransitionOk",
         "evolutionNoteSizeOk", "evolutionContextSizeOk", "evolutionCommitLimit",
@@ -982,7 +984,15 @@ fi
 python3 - "$tmp_test_json" <<'PY' || exit 1
 import json, sys
 
-rows = {"episodeOutcome": 6, "deliveryAutoMergeAllowed": 5, "episodeStartCount": 6, "episodeEndsEarly": 8}
+rows = {
+    "episodeOutcome": 6,
+    "deliveryAutoMergeAllowed": 5,
+    "episodeStartCount": 6,
+    "episodeEndsEarly": 8,
+    "allowedPathsDigestChanged": 5,
+    "downgradedPRRecheckAllowed": 8,
+    "downgradedPRPromotionAction": 8,
+}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:
