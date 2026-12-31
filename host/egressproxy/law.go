@@ -237,3 +237,78 @@ func EgressBindingRefusal(
 		return "allow"
 	}
 }
+
+// EgressReplayModeOk mirrors sketches/egressproxy.egressReplayModeOk (Row 294 M3).
+func EgressReplayModeOk(mode string) bool {
+	return mode == "live" || mode == "replay"
+}
+
+// EgressReplayRecordEligible mirrors sketches/egressproxy.egressReplayRecordEligible (Row 294 M3).
+func EgressReplayRecordEligible(
+	schemaOk bool,
+	effectOk bool,
+	refusalEmpty bool,
+	requestDigestOk bool,
+	responseDigestOk bool,
+	statusOk bool,
+) bool {
+	return schemaOk && effectOk && refusalEmpty && requestDigestOk && responseDigestOk && statusOk
+}
+
+// EgressReplayLookupRefusal mirrors sketches/egressproxy.egressReplayLookupRefusal (Row 294 M3).
+func EgressReplayLookupRefusal(hasBucket bool, responseCount, nextIndex int) string {
+	switch {
+	case !hasBucket || responseCount <= 0:
+		return "replay_fixture_miss"
+	case responseCount == 1:
+		return "allow"
+	case nextIndex < 0 || nextIndex >= responseCount:
+		return "replay_fixture_exhausted"
+	default:
+		return "allow"
+	}
+}
+
+// EgressAuditRedactionBadge mirrors sketches/egressproxy.egressAuditRedactionBadge (Row 294 M3).
+func EgressAuditRedactionBadge(redactionCount int) string {
+	if redactionCount > 0 {
+		return "redacted"
+	}
+	return "clean"
+}
+
+// EgressAuditSummaryRefusal mirrors sketches/egressproxy.egressAuditSummaryRefusal (Row 294 M3).
+func EgressAuditSummaryRefusal(
+	schemaOk bool,
+	effectOk bool,
+	handleOk bool,
+	hostOk bool,
+	methodOk bool,
+	pathOk bool,
+	statusOk bool,
+	budgetOk bool,
+	redactionOk bool,
+) string {
+	switch {
+	case !schemaOk:
+		return "invalid_schema"
+	case !effectOk:
+		return "effect_denied"
+	case !handleOk:
+		return "invalid_handle"
+	case !hostOk:
+		return "invalid_host"
+	case !methodOk:
+		return "method_denied"
+	case !pathOk:
+		return "invalid_path"
+	case !statusOk:
+		return "invalid_status"
+	case !budgetOk:
+		return "invalid_budget"
+	case !redactionOk:
+		return "invalid_redaction_count"
+	default:
+		return "allow"
+	}
+}

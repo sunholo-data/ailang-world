@@ -34,6 +34,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +48,10 @@ const (
 	HandleHeader            = "X-World-Secret"      // explicit opaque handle header
 	SessionTokenHeader      = "X-World-Proxy-Token" // episode-scoped listener auth header
 	RecordSchema            = "world/egress-proxy-record/v1"
+	ModeLive                = "live"
+	ModeReplay              = "replay"
+	ErrReplayFixtureMiss    = "replay_fixture_miss"
+	ErrReplayFixtureExhaust = "replay_fixture_exhausted"
 	DefaultMaxRequestBytes  = int64(4 << 20)
 	DefaultMaxResponseBytes = int64(10 << 20)
 	DefaultUpstreamTimeout  = 30 * time.Second
@@ -70,22 +75,25 @@ type Grant struct {
 // refused request. It records handle names and post-redaction digests, never
 // secret bytes.
 type EffectRecord struct {
-	Schema          string `json:"schema"`
-	Effect          string `json:"effect"`
-	EpisodeID       string `json:"episode_id,omitempty"`
-	TimestampUnix   int64  `json:"timestamp_unix"`
-	Handle          string `json:"handle,omitempty"`
-	Host            string `json:"host,omitempty"`
-	Method          string `json:"method"`
-	Path            string `json:"path,omitempty"`
-	StatusCode      int    `json:"status_code"`
-	Refusal         string `json:"refusal,omitempty"`
-	RequestDigest   string `json:"request_digest,omitempty"`
-	ResponseDigest  string `json:"response_digest,omitempty"`
-	LatencyMS       int64  `json:"latency_ms"`
-	BudgetRemaining int    `json:"budget_remaining"`
-	RedactionCount  int    `json:"redaction_count"`
-	Error           string `json:"error,omitempty"`
+	Schema          string              `json:"schema"`
+	Effect          string              `json:"effect"`
+	EpisodeID       string              `json:"episode_id,omitempty"`
+	TimestampUnix   int64               `json:"timestamp_unix"`
+	Handle          string              `json:"handle,omitempty"`
+	Host            string              `json:"host,omitempty"`
+	Method          string              `json:"method"`
+	Path            string              `json:"path,omitempty"`
+	StatusCode      int                 `json:"status_code"`
+	Refusal         string              `json:"refusal,omitempty"`
+	RequestDigest   string              `json:"request_digest,omitempty"`
+	ResponseDigest  string              `json:"response_digest,omitempty"`
+	ResponseHeaders map[string][]string `json:"response_headers,omitempty"`
+	ResponseBody    []byte              `json:"response_body,omitempty"` // post-redaction bytes; sha256 == ResponseDigest
+	LatencyMS       int64               `json:"latency_ms"`
+	BudgetRemaining int                 `json:"budget_remaining"`
+	RedactionCount  int                 `json:"redaction_count"`
+	Replayed        bool                `json:"replayed,omitempty"`
+	Error           string              `json:"error,omitempty"`
 }
 
 // Recorder persists or collects egress EffectRecords.
@@ -120,8 +128,11 @@ func (m *MemoryRecorder) Records() []EffectRecord {
 type Config struct {
 	EpisodeID        string
 	SessionToken     string
+	Mode             string // "" or "live" (default), or "replay" (offline deterministic replay)
 	Grants           []Grant
 	Recorder         Recorder
+	ReplayRecords    []EffectRecord // fixtures for ModeReplay (when ReplayStore is nil)
+	ReplayStore      *ReplayStore   // pre-built replay fixture store for ModeReplay
 	Clock            func() time.Time
 	UpstreamTimeout  time.Duration
 	MaxRequestBytes  int64
@@ -160,7 +171,9 @@ type grantState struct {
 type Proxy struct {
 	episodeID        string
 	sessionToken     string
+	mode             string
 	recorder         Recorder
+	replay           *ReplayStore
 	clock            func() time.Time
 	maxRequestBytes  int64
 	maxResponseBytes int64
@@ -175,8 +188,15 @@ type Proxy struct {
 
 // New validates cfg and constructs a Proxy. All grants are validated up front
 // and fail closed on wildcard hosts, forbidden effects, invalid handles/headers,
-// missing providers, or non-positive budgets.
+// missing providers (in live mode), invalid replay fixtures, or non-positive budgets.
 func New(cfg Config) (*Proxy, error) {
+	mode := cfg.Mode
+	if mode == "" {
+		mode = ModeLive
+	}
+	if !EgressReplayModeOk(mode) {
+		return nil, fmt.Errorf("egressproxy: invalid mode %q (want %q or %q)", cfg.Mode, ModeLive, ModeReplay)
+	}
 	if len(cfg.Grants) == 0 {
 		return nil, errors.New("egressproxy: at least one grant is required")
 	}
@@ -195,7 +215,7 @@ func New(cfg Config) (*Proxy, error) {
 		if _, dup := grants[g.Handle]; dup {
 			return nil, fmt.Errorf("egressproxy: duplicate grant handle %q", g.Handle)
 		}
-		if g.Provider == nil {
+		if mode == ModeLive && g.Provider == nil {
 			return nil, fmt.Errorf("egressproxy: grant %q requires a CredentialProvider", g.Handle)
 		}
 		if g.Budget <= 0 {
@@ -275,48 +295,66 @@ func New(cfg Config) (*Proxy, error) {
 	if clock == nil {
 		clock = time.Now
 	}
-	resolveIP := cfg.ResolveIP
-	if resolveIP == nil {
-		resolveIP = func(ctx context.Context, host string) ([]net.IP, error) {
-			return net.DefaultResolver.LookupIP(ctx, "ip", host)
+	var replayStore *ReplayStore
+	var resolveIP func(ctx context.Context, host string) ([]net.IP, error)
+	var client *http.Client
+	if mode == ModeReplay {
+		if cfg.ReplayStore != nil {
+			replayStore = cfg.ReplayStore
+		} else {
+			var err error
+			replayStore, err = NewReplayStore(cfg.ReplayRecords)
+			if err != nil {
+				return nil, err
+			}
 		}
-	}
-	transport := cfg.UpstreamTransport
-	if transport == nil {
-		dialer := &net.Dialer{
-			Timeout:   10 * time.Second,
-			KeepAlive: 30 * time.Second,
+		// Structurally enforce zero network and zero DNS in replay mode:
+		// client and resolveIP stay nil.
+	} else {
+		resolveIP = cfg.ResolveIP
+		if resolveIP == nil {
+			resolveIP = func(ctx context.Context, host string) ([]net.IP, error) {
+				return net.DefaultResolver.LookupIP(ctx, "ip", host)
+			}
 		}
-		if !cfg.AllowLoopbackUpstreamForTest {
-			dialer.Control = ssrfSafeDialControl
+		transport := cfg.UpstreamTransport
+		if transport == nil {
+			dialer := &net.Dialer{
+				Timeout:   10 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}
+			if !cfg.AllowLoopbackUpstreamForTest {
+				dialer.Control = ssrfSafeDialControl
+			}
+			transport = &http.Transport{
+				DialContext:           dialer.DialContext,
+				ForceAttemptHTTP2:     true,
+				MaxIdleConns:          16,
+				IdleConnTimeout:       30 * time.Second,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ResponseHeaderTimeout: timeout,
+				TLSClientConfig: &tls.Config{
+					MinVersion: tls.VersionTLS12,
+				},
+			}
 		}
-		transport = &http.Transport{
-			DialContext:           dialer.DialContext,
-			ForceAttemptHTTP2:     true,
-			MaxIdleConns:          16,
-			IdleConnTimeout:       30 * time.Second,
-			TLSHandshakeTimeout:   10 * time.Second,
-			ResponseHeaderTimeout: timeout,
-			TLSClientConfig: &tls.Config{
-				MinVersion: tls.VersionTLS12,
+		client = &http.Client{
+			Transport: transport,
+			Timeout:   timeout,
+			// D-PROXY-4 = A: never auto-follow redirects; return 3xx to the child
+			// so every redirected destination is checked fresh against grants.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
 			},
 		}
-	}
-
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   timeout,
-		// D-PROXY-4 = A: never auto-follow redirects; return 3xx to the child
-		// so every redirected destination is checked fresh against grants.
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
 	}
 
 	return &Proxy{
 		episodeID:        cfg.EpisodeID,
 		sessionToken:     cfg.SessionToken,
+		mode:             mode,
 		recorder:         cfg.Recorder,
+		replay:           replayStore,
 		clock:            clock,
 		maxRequestBytes:  maxReq,
 		maxResponseBytes: maxResp,
@@ -468,7 +506,12 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 6. Post-DNS IP validation BEFORE debiting budget or loading credential.
-	ipPublic = p.checkTargetIPsPublic(ctx, targetHost)
+	//    In offline replay mode, zero DNS/network calls occur.
+	if p.mode == ModeReplay {
+		ipPublic = true
+	} else {
+		ipPublic = p.checkTargetIPsPublic(ctx, targetHost)
+	}
 
 	// 7. Re-check under lock and atomically debit budget BEFORE any secret load.
 	var (
@@ -497,17 +540,27 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 8. Buffer bounded request body (to compute post-strip request digest).
+	// 8. Buffer bounded request body and compute canonical post-redaction request digest
+	//    over (method, host, path, query, redacted-headers, body-sha256).
 	reqBody, err := readBounded(r.Body, p.maxRequestBytes)
 	if err != nil {
 		rec := p.newRecord(start, handle, targetHost, method, targetPath, http.StatusRequestEntityTooLarge, budgetRemaining)
 		rec.Refusal = "request_too_large"
+		rec.Replayed = p.mode == ModeReplay
 		rec.Error = err.Error()
 		p.emitRecord(ctx, rec)
 		writeJSONError(w, http.StatusRequestEntityTooLarge, "request_too_large", "request body exceeds proxy limit")
 		return
 	}
-	reqDigest := computeRequestDigest(method, targetHost, targetPath, targetQuery, reqBody)
+	canonHeaders := canonicalRequestHeaders(r.Header, handle, handleSources)
+	reqDigest := computeRequestDigest(method, targetHost, targetPath, targetQuery, canonHeaders, reqBody)
+
+	// 8b. Offline recorded replay path (Row 294 M3): zero network, zero credential loads.
+	//     A fixture miss or exhaustion is a hard error.
+	if p.mode == ModeReplay {
+		p.serveReplay(ctx, w, start, handle, targetHost, method, targetPath, reqDigest, budgetRemaining)
+		return
+	}
 
 	// 9. Load secret on demand (ONLY reached after all grant, SSRF, and budget checks pass).
 	var secret []byte
@@ -588,6 +641,7 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	totalRedactions := 0
 	outHeaders := w.Header()
+	recordedHeaders := make(map[string][]string)
 	for k, vals := range resp.Header {
 		ck := textproto.CanonicalMIMEHeaderKey(k)
 		if isHopByHopHeader(ck) || ck == "Content-Length" {
@@ -597,16 +651,21 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			rv, n := broker.RedactSecret(v, secret, marker)
 			totalRedactions += n
 			outHeaders.Add(ck, rv)
+			recordedHeaders[ck] = append(recordedHeaders[ck], rv)
 		}
 	}
 	redBodyStr, bodyRedactions := broker.RedactSecret(string(rawRespBody), secret, marker)
 	totalRedactions += bodyRedactions
 	redBody := []byte(redBodyStr)
 
-	// 13. Record provenance EffectRecord (post-redaction digests, handle name only).
+	// 13. Record provenance EffectRecord (post-redaction digests & replay payload, handle name only).
 	rec := p.newRecord(start, handle, targetHost, method, targetPath, resp.StatusCode, budgetRemaining)
 	rec.RequestDigest = reqDigest
 	rec.ResponseDigest = sha256Digest(redBody)
+	if len(recordedHeaders) > 0 {
+		rec.ResponseHeaders = recordedHeaders
+	}
+	rec.ResponseBody = append([]byte(nil), redBody...)
 	rec.RedactionCount = totalRedactions
 	p.emitRecord(ctx, rec)
 
@@ -669,6 +728,7 @@ func (p *Proxy) writeRefusal(
 	code := refusalHTTPStatus(refusal)
 	rec := p.newRecord(start, handle, host, method, path, code, budgetRemaining)
 	rec.Refusal = refusal
+	rec.Replayed = p.mode == ModeReplay
 	p.emitRecord(ctx, rec)
 	writeJSONError(w, code, refusal, "egress proxy refused request: "+refusal)
 }
@@ -826,17 +886,51 @@ func readBounded(rc io.ReadCloser, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-func computeRequestDigest(method, host, path, rawQuery string, body []byte) string {
+// canonicalRequestHeaders builds a deterministic sorted slice of safe,
+// post-redaction request headers (excluding hop-by-hop headers, framing/transport
+// headers, proxy auth headers, and secret-handle carrier headers), binding the
+// opaque handle name explicitly without ever containing secret bytes.
+func canonicalRequestHeaders(h http.Header, handle string, handleSources map[string]bool) [][2]string {
+	pairs := make([][2]string, 0, len(h)+1)
+	if handle != "" {
+		pairs = append(pairs, [2]string{HandleHeader, SecretHandlePrefix + handle})
+	}
+	for k, vals := range h {
+		ck := textproto.CanonicalMIMEHeaderKey(k)
+		if isHopByHopHeader(ck) || ck == HandleHeader || ck == SessionTokenHeader ||
+			handleSources[ck] || ck == "Host" || ck == "Content-Length" || ck == "Accept-Encoding" {
+			continue
+		}
+		for _, v := range vals {
+			pairs = append(pairs, [2]string{ck, v})
+		}
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		if pairs[i][0] != pairs[j][0] {
+			return pairs[i][0] < pairs[j][0]
+		}
+		return pairs[i][1] < pairs[j][1]
+	})
+	return pairs
+}
+
+// computeRequestDigest hashes the canonical tuple
+// (method, host, path, query, redacted-headers, body-sha256).
+func computeRequestDigest(method, host, path, rawQuery string, redactedHeaders [][2]string, body []byte) string {
 	h := sha256.New()
-	_, _ = h.Write([]byte(method))
-	_, _ = h.Write([]byte{'\n'})
-	_, _ = h.Write([]byte(host))
-	_, _ = h.Write([]byte{'\n'})
-	_, _ = h.Write([]byte(path))
-	_, _ = h.Write([]byte{'\n'})
-	_, _ = h.Write([]byte(rawQuery))
-	_, _ = h.Write([]byte{'\n'})
-	_, _ = h.Write(body)
+	writeField := func(s string) {
+		_, _ = fmt.Fprintf(h, "%d:%s\n", len(s), s)
+	}
+	writeField(method)
+	writeField(host)
+	writeField(path)
+	writeField(rawQuery)
+	_, _ = fmt.Fprintf(h, "headers:%d\n", len(redactedHeaders))
+	for _, kv := range redactedHeaders {
+		writeField(kv[0])
+		writeField(kv[1])
+	}
+	writeField(sha256Digest(body))
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 

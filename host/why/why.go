@@ -27,6 +27,7 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/coordinator"
+	"github.com/sunholo-data/ailang-world/host/egressproxy"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 )
 
@@ -532,6 +533,7 @@ type Link struct {
 	// the toolchain call created, modified or deleted in the worktree.
 	Worktree   *broker.WorktreeDelta `json:"worktree,omitempty"`
 	Protected  json.RawMessage       `json:"protected,omitempty"`
+	Egress     *EgressAudit          `json:"egress,omitempty"`
 	ExecResult bool                  `json:"-"`
 }
 
@@ -775,6 +777,9 @@ func (r Reader) buildChain(e Entry, result []byte, scan int) (Chain, error) {
 		ch.add("entry", true, e.EntryHash, "%s (a client-supplied entry hash: not recomputed)", entryLine)
 		ok := Sum(recObj.Payload) == e.TransitionRef
 		ch.add("object", ok, e.TransitionRef, "%s, %d bytes%s", recObj.SemanticID, len(recObj.Payload), failNote(ok, "payload does not hash to transitionRef"))
+		if ok && recObj.SemanticID == egressproxy.RecordSchema {
+			ch.Links[len(ch.Links)-1].Egress = parseEgressAudit(recObj.Payload, nil, nil)
+		}
 		return ch, nil
 	}
 	ch.Coordinator = true
@@ -869,6 +874,7 @@ func (r Reader) buildChain(e Entry, result []byte, scan int) (Chain, error) {
 			}
 			var delta *broker.WorktreeDelta
 			var protected json.RawMessage
+			var egressAudit *EgressAudit
 			execResult := false
 			if !d.ResultRef.IsZero() {
 				res, resOK, _ := r.CheckedObject(d.ResultRef.String(), broker.EffectResultV1)
@@ -876,6 +882,10 @@ func (r Reader) buildChain(e Entry, result []byte, scan int) (Chain, error) {
 				resText = fmt.Sprintf("result %d B", len(res.Payload))
 				if resOK {
 					delta, protected, execResult = effectResultDetails(d.Effect, res.Payload)
+					if d.Effect == egressproxy.EffectNetProxy {
+						bb, ba := d.BudgetBefore, d.BudgetAfter
+						egressAudit = parseEgressAudit(res.Payload, &bb, &ba)
+					}
 				}
 			}
 			ch.add("effect", okAll, ref, "%s %s %s@%s cost %d budget %d→%d request %d B %s%s", id, verdict, d.Effect, d.Scope, d.Cost,
@@ -883,6 +893,7 @@ func (r Reader) buildChain(e Entry, result []byte, scan int) (Chain, error) {
 				failNote(okAll, "the record is inconsistent or its request/result does not resolve to its hash"))
 			ch.Links[len(ch.Links)-1].Worktree = delta
 			ch.Links[len(ch.Links)-1].Protected = protected
+			ch.Links[len(ch.Links)-1].Egress = egressAudit
 			ch.Links[len(ch.Links)-1].ExecResult = execResult
 			if recOK && okAll && d.Allowed && !d.Failed && d.Effect == broker.EffectWorkspaceExecLong &&
 				d.Scope == broker.WorkspaceScope && d.Cost == 0 && rec.SkillID == "workspace-exec-collect" {
@@ -954,6 +965,9 @@ func printChain(w io.Writer, ch Chain) {
 		}
 		if line := protectedLine(l.Protected, l.ExecResult); line != "" {
 			fmt.Fprintf(w, "            %s\n", line)
+		}
+		if l.Egress != nil {
+			fmt.Fprintf(w, "            %s\n", egressLine(l.Egress))
 		}
 	}
 	if bad == 0 {

@@ -32,6 +32,7 @@
 
   // Collapse consecutive calls to the same tool, surface, status, and base file path
   // so ranged file reads or repeated searches scan as one high-signal row.
+  // Egress proxy calls carry per-call handle/budget/redaction metadata and stay unmerged.
   function collapseCalls(calls) {
     if (!Array.isArray(calls)) return [];
     const groups = [];
@@ -39,7 +40,7 @@
       const base = baseTarget(row.target);
       const status = row.status && row.status !== 'ok' ? row.status : '';
       const prev = groups.at(-1);
-      if (prev && prev.tool === row.tool && prev.surface === row.surface && prev.status === status && prev.base === base) {
+      if (!row.egress && prev && !prev.egress && prev.tool === row.tool && prev.surface === row.surface && prev.status === status && prev.base === base) {
         prev.contiguous = prev.contiguous !== false && row.entry === prev.lastEntry + 1;
         prev.count++;
         prev.lastEntry = row.entry;
@@ -49,7 +50,8 @@
         groups.push({
           tool: row.tool, surface: row.surface, status, base,
           target: row.target || '', count: 1, contiguous: true,
-          firstEntry: row.entry, lastEntry: row.entry, at: row.at || ''
+          firstEntry: row.entry, lastEntry: row.entry, at: row.at || '',
+          egress: row.egress || null
         });
       }
     }
@@ -57,29 +59,57 @@
   }
 
   function isHighSignalCall(c) {
-    return Boolean(c && ((c.status && c.status !== 'ok') || /write|edit|delete|exec|run|cli|workspace-checkpoint(?!-diff)|workspace-restore/i.test(c.tool || '')));
+    return Boolean(c && (c.egress || (c.status && c.status !== 'ok') || /write|edit|delete|exec|run|cli|egress|proxy|workspace-checkpoint(?!-diff)|workspace-restore/i.test(c.tool || '')));
   }
 
   function looksLikeFilePath(s) {
     return Boolean(s && !s.startsWith('-') && !/\s/.test(s) && (s.includes('/') || /\.[a-z0-9]{1,8}$/i.test(s)));
   }
 
+  function renderEgressBadges(li, eg) {
+    if (!eg || typeof eg !== 'object') return;
+    if (eg.handle) {
+      li.append(' ');
+      const badge = append(li, 'span', 'secret: ' + eg.handle, 'trajectory-secret-badge');
+      badge.setAttribute('title', 'Blind secret handle injected host-side (never exposed to episode)');
+    }
+    if (Number.isSafeInteger(eg.statusCode) && eg.statusCode > 0) {
+      li.append(' ');
+      append(li, 'span', 'HTTP ' + eg.statusCode, 'trajectory-http-status');
+    }
+    if (Number.isSafeInteger(eg.budgetRemaining) && eg.budgetRemaining >= 0) {
+      li.append(' ');
+      append(li, 'span', eg.budgetRemaining + ' left', 'trajectory-budget-badge');
+    }
+    if (Number.isSafeInteger(eg.redactionCount) && eg.redactionCount > 0) {
+      li.append(' ');
+      const red = append(li, 'span', 'redacted ×' + eg.redactionCount, 'trajectory-redacted-badge');
+      red.setAttribute('title', 'Echoed secret bytes were scrubbed before returning to the episode');
+    }
+    if (eg.replayed === true) {
+      li.append(' ');
+      append(li, 'span', 'replayed', 'trajectory-replay-badge');
+    }
+  }
+
   function renderCallRow(list, item) {
     const cpCls = item.tool === 'workspace-checkpoint' ? ' is-checkpoint' : (item.tool === 'workspace-restore' ? ' is-restore' : '');
     const li = append(list, 'li', undefined, 'trajectory-row' + cpCls);
     append(li, 'span', item.tool, 'trajectory-tool' + cpCls);
-    if (item.target) {
+    const targetText = item.target || (item.egress ? [item.egress.method, (item.egress.host || '') + (item.egress.path || '')].filter(Boolean).join(' ') : '');
+    if (targetText) {
       li.append(' ');
-      const cleanPath = baseTarget(item.target);
-      if (looksLikeFilePath(cleanPath)) {
-        const btn = append(li, 'button', item.target, 'trajectory-target trajectory-file-btn');
+      const cleanPath = baseTarget(targetText);
+      if (!item.egress && looksLikeFilePath(cleanPath)) {
+        const btn = append(li, 'button', targetText, 'trajectory-target trajectory-file-btn');
         btn.type = 'button';
         btn.setAttribute('data-file-path', cleanPath);
         btn.setAttribute('data-file-source', /write|edit|delete/i.test(item.tool) ? 'episode-write' : 'episode-read');
       } else {
-        append(li, 'code', item.target, 'trajectory-target');
+        append(li, 'code', targetText, 'trajectory-target');
       }
     }
+    if (item.egress) renderEgressBadges(li, item.egress);
     if (item.count > 1) {
       li.append(' ');
       append(li, 'span', '×' + item.count, 'trajectory-burst');
@@ -99,6 +129,34 @@
     }
     const tm = shortTime(item.at);
     if (tm) append(metaWrap, 'span', ' · ' + tm);
+  }
+
+  function renderEgressCalls(body, egress) {
+    const calls = Array.isArray(egress?.calls) ? egress.calls : [];
+    if (!egress?.available || !calls.length) return;
+    const section = append(body, 'section', undefined, 'trajectory-source');
+    section.setAttribute('aria-label', 'Egress proxy calls');
+    const head = append(section, 'div', undefined, 'trajectory-source-head');
+    append(head, 'h3', 'Egress proxy calls · ' + calls.length);
+    const list = append(section, 'ol', undefined, 'trajectory-list');
+    for (const eg of calls) {
+      const li = append(list, 'li', undefined, 'trajectory-row');
+      append(li, 'span', 'Net.Proxy', 'trajectory-tool');
+      li.append(' ');
+      append(li, 'code', [eg.method, (eg.host || '') + (eg.path || '')].filter(Boolean).join(' '), 'trajectory-target');
+      renderEgressBadges(li, eg);
+      if (eg.refusal) {
+        li.append(' ');
+        append(li, 'span', eg.refusal, 'trajectory-status');
+      }
+      const tm = shortTime(eg.at);
+      if (tm) {
+        li.append(' ');
+        const metaWrap = append(li, 'span', undefined, 'trajectory-meta');
+        append(metaWrap, 'span', tm);
+      }
+    }
+    if (egress.truncated) append(section, 'p', 'Only the first recorded egress proxy calls are shown.', 'muted');
   }
 
   function renderWorldCalls(body, state, source) {
@@ -139,7 +197,7 @@
       groupBtn.addEventListener('click', () => { state.ungrouped = !state.ungrouped; render(state); });
     }
     const rows = state.ungrouped
-      ? active.map(c => ({ tool: c.tool, surface: c.surface, status: c.status && c.status !== 'ok' ? c.status : '', target: c.target || '', count: 1, firstEntry: c.entry, lastEntry: c.entry, at: c.at || '' }))
+      ? active.map(c => ({ tool: c.tool, surface: c.surface, status: c.status && c.status !== 'ok' ? c.status : '', target: c.target || '', count: 1, firstEntry: c.entry, lastEntry: c.entry, at: c.at || '', egress: c.egress || null }))
       : collapseCalls(active);
     const ordered = state.oldestFirst ? rows : rows.slice().reverse();
     const list = append(section, 'ol', undefined, 'trajectory-list');
@@ -229,8 +287,9 @@
       append(body, 'p', 'Loading recorded trajectory…', 'muted').setAttribute('role', 'status');
       return;
     }
-    const { world, harness } = state.result;
+    const { world, harness, egress } = state.result;
     renderWorldCalls(body, state, world);
+    renderEgressCalls(body, egress);
     const harnessNote = !harness?.available
       ? 'Available once the interactive session closes and writes its verified transcript.'
       : 'No recorded harness events.';

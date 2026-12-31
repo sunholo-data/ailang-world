@@ -2153,6 +2153,7 @@
     'Ailang.Check': 'Check AILANG', 'Ailang.Run': 'Run AILANG',
     'Ailang.RunEnv': 'Run AILANG (env)', 'Ailang.RunNet': 'Run AILANG (net)',
     'Ailang.CLI': 'AILANG CLI', 'Ailang.Discover': 'Search AILANG docs',
+    'Net.Proxy': 'Egress proxy',
   };
   const effectLabel = effect => Object.hasOwn(EFFECT_LABELS, effect) ? EFFECT_LABELS[effect] : effect;
 

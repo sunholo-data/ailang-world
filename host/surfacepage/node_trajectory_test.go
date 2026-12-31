@@ -126,12 +126,45 @@ function disclosure() {
   assert(!sigText.includes('read_checkpoint'), 'read_checkpoint remains filtered as low-signal read');
   assert(!sigText.includes('workspace-checkpoint-diff'), 'workspace-checkpoint-diff remains filtered as read-only');
 
+  // Row 294 M3: proxied Net.Proxy calls render host, method/path, secret handle badge,
+  // budget remaining, redaction indicator, and replay badge via DOM-only nodes (never file buttons).
+  const egressView = disclosure();
+  mount(egressView.front, {...config, id:'world:episode:egress1', run:{episode:'egress1'}}, getJSON, true);
+  assert.equal(requests.length, 3);
+  requests[2].resolve({ok:true, body:{schema:'world/surface-trajectory/v1', episode:'egress1',
+    world:{available:true, total:7, calls:[
+      {tool:'ailang-read', surface:'mcp', target:'a.go', status:'ok', entry:1},
+      {tool:'ailang-read', surface:'mcp', target:'b.go', status:'ok', entry:2},
+      {tool:'ailang-read', surface:'mcp', target:'c.go', status:'ok', entry:3},
+      {tool:'ailang-read', surface:'mcp', target:'d.go', status:'ok', entry:4},
+      {tool:'ailang-read', surface:'mcp', target:'e.go', status:'ok', entry:5},
+      {tool:'ailang-read', surface:'mcp', target:'f.go', status:'ok', entry:6},
+      {tool:'egress-fetch', surface:'mcp', target:'GET api.github.com/repos/sunholo-data/ailang-world', status:'ok', entry:7, at:'2026-12-30T10:00:00Z',
+        egress:{handle:'github-ro', host:'api.github.com', method:'GET', path:'/repos/sunholo-data/ailang-world', statusCode:200, budgetRemaining:4, redactionCount:2, redactionBadge:'redacted', replayed:true}}
+    ]},
+    egress:{available:true, calls:[
+      {at:'2026-12-30T10:01:00Z', handle:'bq-ro', host:'bigquery.googleapis.com', method:'POST', path:'/bigquery/v2/queries', statusCode:200, budgetRemaining:9, redactionCount:0, redactionBadge:'clean', replayed:false}
+    ]},
+    harness:{available:false, events:[]}}});
+  await new Promise(setImmediate);
+  const egText = egressView.body.text();
+  assert.match(egText, /egress-fetch.*GET api\.github\.com\/repos\/sunholo-data\/ailang-world.*secret: github-ro.*HTTP 200.*4 left.*redacted ×2.*replayed.*entry 7/, 'brokered egress call shows handle, budget, redaction, and replay');
+  assert.match(egText, /Egress proxy calls · 1.*Net\.Proxy.*POST bigquery\.googleapis\.com\/bigquery\/v2\/queries.*secret: bq-ro.*HTTP 200.*9 left/, 'standalone egress section renders cleanly');
+  assert(!egText.includes('redacted ×0'), 'clean egress calls must not display a redaction badge');
+
+  // Identical consecutive egress calls must not be collapsed into one burst row.
+  const unmerged = collapseCalls([
+    {tool:'egress-fetch', surface:'mcp', target:'GET api.github.com/repos/a', status:'ok', entry:1, egress:{handle:'gh', host:'api.github.com', method:'GET', path:'/repos/a', budgetRemaining:4}},
+    {tool:'egress-fetch', surface:'mcp', target:'GET api.github.com/repos/a', status:'ok', entry:2, egress:{handle:'gh', host:'api.github.com', method:'GET', path:'/repos/a', budgetRemaining:3}}
+  ]);
+  assert.equal(unmerged.length, 2, 'egress calls remain unmerged so per-call budget and redaction stay visible');
+
   const second = disclosure();
   mount(second.front, {...config, id:'world:episode:next', run:{episode:'next'}}, getJSON, true);
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 4);
   clear();
-  assert(requests[2].signal.aborted, 'leaving a selection should cancel its request');
-  requests[2].resolve(result);
+  assert(requests[3].signal.aborted, 'leaving a selection should cancel its request');
+  requests[3].resolve(result);
   await new Promise(setImmediate);
   assert(!second.body.text().includes('read_checkpoint'), 'stale evidence must not render');
 })().catch(error => { console.error(error); process.exitCode = 1; });
