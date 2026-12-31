@@ -510,7 +510,12 @@ func (p *Proxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	reqDigest := computeRequestDigest(method, targetHost, targetPath, targetQuery, reqBody)
 
 	// 9. Load secret on demand (ONLY reached after all grant, SSRF, and budget checks pass).
-	secret, err := provider.Credential()
+	var secret []byte
+	if cp, ok := provider.(broker.ContextCredentialProvider); ok {
+		secret, err = cp.CredentialContext(ctx)
+	} else {
+		secret, err = provider.Credential()
+	}
 	if err != nil {
 		rec := p.newRecord(start, handle, targetHost, method, targetPath, http.StatusBadGateway, budgetRemaining)
 		rec.Refusal = "credential_unavailable"

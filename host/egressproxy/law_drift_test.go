@@ -54,6 +54,35 @@ func TestEgressProxyLawDrift(t *testing.T) {
 				sketchtest.Bool(tb, a, 10),
 			)
 		},
-	}, 106)
+		"egressProviderKindOk": func(tb testing.TB, a []any) any {
+			return EgressProviderKindOk(sketchtest.Str(tb, a, 0))
+		},
+		"egressOpRefOk": func(tb testing.TB, a []any) any {
+			return EgressOpRefOk(sketchtest.Str(tb, a, 0))
+		},
+		"egressOpAccountOk": func(tb testing.TB, a []any) any {
+			return EgressOpAccountOk(sketchtest.Str(tb, a, 0))
+		},
+		"egressBindingBudgetOk": func(tb testing.TB, a []any) any {
+			return EgressBindingBudgetOk(int(sketchtest.Int(tb, a, 0)))
+		},
+		"egressBindingCountOk": func(tb testing.TB, a []any) any {
+			return EgressBindingCountOk(int(sketchtest.Int(tb, a, 0)))
+		},
+		"egressBindingRefusal": func(tb testing.TB, a []any) any {
+			return EgressBindingRefusal(
+				sketchtest.Bool(tb, a, 0),
+				sketchtest.Bool(tb, a, 1),
+				sketchtest.Bool(tb, a, 2),
+				sketchtest.Bool(tb, a, 3),
+				sketchtest.Bool(tb, a, 4),
+				sketchtest.Bool(tb, a, 5),
+				sketchtest.Bool(tb, a, 6),
+				sketchtest.Bool(tb, a, 7),
+				sketchtest.Bool(tb, a, 8),
+				sketchtest.Bool(tb, a, 9),
+			)
+		},
+	}, 157)
 	t.Logf("evaluated %d egressproxy sketch rows", n)
 }

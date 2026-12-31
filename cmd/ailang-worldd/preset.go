@@ -19,6 +19,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/appregistry"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/cloudrunner"
+	"github.com/sunholo-data/ailang-world/host/egressproxy"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/verbs"
 	"github.com/sunholo-data/ailang-world/host/worktree"
@@ -26,7 +27,7 @@ import (
 
 const presetHelp = `usage: ailang-worldd preset list|show|check|init [name] [--presets-dir D]
   show name [--json]                file, digest and derived values
-  check name [--no-daemon] [--exec-profiles-dir D]
+  check name [--no-daemon] [--exec-profiles-dir D] [--secret-registry F]
                                    read-only validation; never runs checks
   init name --repo D --base B [--remote origin] [--agent codex|claude|agy]
                                    [--model M] [--profile P] [--se-tools]
@@ -61,22 +62,23 @@ type presetLaunch struct {
 	DeadlineS float64 `json:"deadline_s,omitempty"`
 }
 type launchPreset struct {
-	App       *appregistry.Pin        `json:"app,omitempty"`
-	Committer string                  `json:"committer,omitempty"`
-	Schema    string                  `json:"schema"`
-	Name      string                  `json:"name"`
-	Repo      string                  `json:"repo"`
-	Remote    string                  `json:"remote"`
-	Base      string                  `json:"base"`
-	Profile   string                  `json:"profile,omitempty"`
-	Agent     string                  `json:"agent"`
-	Model     string                  `json:"model,omitempty"`
-	TTLS      int64                   `json:"ttl_s"`
-	Grants    []presetGrant           `json:"grants"`
-	Daemon    json.RawMessage         `json:"daemon,omitempty"`
-	Launch    *presetLaunch           `json:"launch,omitempty"`
-	Runner    *cloudrunner.RunnerSpec `json:"runner,omitempty"`
-	Checks    []json.RawMessage       `json:"checks,omitempty"`
+	App       *appregistry.Pin                `json:"app,omitempty"`
+	Committer string                          `json:"committer,omitempty"`
+	Schema    string                          `json:"schema"`
+	Name      string                          `json:"name"`
+	Repo      string                          `json:"repo"`
+	Remote    string                          `json:"remote"`
+	Base      string                          `json:"base"`
+	Profile   string                          `json:"profile,omitempty"`
+	Agent     string                          `json:"agent"`
+	Model     string                          `json:"model,omitempty"`
+	TTLS      int64                           `json:"ttl_s"`
+	Grants    []presetGrant                   `json:"grants"`
+	Secrets   []egressproxy.SecretBindingSpec `json:"secrets,omitempty"`
+	Daemon    json.RawMessage                 `json:"daemon,omitempty"`
+	Launch    *presetLaunch                   `json:"launch,omitempty"`
+	Runner    *cloudrunner.RunnerSpec         `json:"runner,omitempty"`
+	Checks    []json.RawMessage               `json:"checks,omitempty"`
 }
 type resolvedPreset struct {
 	Name          string                  `json:"name"`
@@ -126,6 +128,10 @@ func defaultPresetsDir() string {
 func defaultConnectorsDir() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".ailang-world", "connectors")
+}
+func defaultSecretRegistryPath() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".ailang-world", "secrets", "egress-bindings.json")
 }
 func presetRefusal(what, why, next string) error {
 	return fmt.Errorf("%s\n  why: %s\n  next: %s", what, why, next)
@@ -439,6 +445,9 @@ func loadLaunchPreset(ctx context.Context, name, dir, profilesDir, workspaceRoot
 	if err := p.Runner.Validate(); err != nil {
 		return nil, err
 	}
+	if err := egressproxy.ValidateBindingSpecs(p.Secrets); err != nil {
+		return nil, err
+	}
 	r := &resolvedPreset{Name: name, SHA256: serviceHash(data), Path: path, File: string(data), Preset: p, Daemon: d, Runner: p.Runner}
 	for _, g := range p.Grants {
 		if g.Budget < 0 {
@@ -537,6 +546,33 @@ func loadLaunchPreset(ctx context.Context, name, dir, profilesDir, workspaceRoot
 	return r, nil
 }
 
+func resolvePresetSecrets(p *resolvedPreset, registryPath string) ([]egressproxy.Grant, error) {
+	if len(p.Preset.Secrets) == 0 {
+		return nil, nil
+	}
+	regPath, err := expandPresetPath(registryPath)
+	if err != nil {
+		return nil, err
+	}
+	reg, err := egressproxy.LoadSecretRegistry(regPath, p.Preset.Repo)
+	if err != nil {
+		return nil, presetRefusal(
+			fmt.Sprintf("preset %s: secret bindings cannot be resolved: %v", p.Name, err),
+			"every declared secret handle must be bound to a validated mode-0600 file or 1Password op:// provider outside the repository",
+			"configure "+regPath+" (mode 0600) with bindings for all preset secret handles",
+		)
+	}
+	grants, err := egressproxy.ResolveGrants(p.Preset.Secrets, reg, p.Preset.Repo)
+	if err != nil {
+		return nil, presetRefusal(
+			fmt.Sprintf("preset %s: %v", p.Name, err),
+			"startup/mint validation refuses unbound handles, invalid hosts, or invalid provider references",
+			"fix the preset secret binding or "+regPath,
+		)
+	}
+	return grants, nil
+}
+
 func presetDaemonCheck(ctx context.Context, p *resolvedPreset, profilesDir string) error {
 	req, err := prepareMint(mintOptions{verb: "preset check", episode: p.Name, db: p.Daemon.DB, credsDB: p.Daemon.CredentialsDB, wsRoot: p.Daemon.WorkspaceRoot,
 		repo: p.Preset.Repo, grants: p.Grants, ttl: p.Preset.TTLS, profile: p.Preset.Profile, profilesDir: profilesDir})
@@ -560,6 +596,7 @@ func runPreset(args []string, out, errOut io.Writer) int {
 	fs.SetOutput(errOut)
 	dir := fs.String("presets-dir", defaultPresetsDir(), "preset files")
 	profiles := fs.String("exec-profiles-dir", defaultExecProfilesDir(), "exec profiles")
+	secretRegistry := fs.String("secret-registry", defaultSecretRegistryPath(), "host-local mode-0600 egress secret registry")
 	noDaemon := fs.Bool("no-daemon", false, "skip daemon check")
 	asJSON := fs.Bool("json", false, "JSON output")
 	repo := fs.String("repo", "", "main checkout")
@@ -722,6 +759,15 @@ func runPreset(args []string, out, errOut io.Writer) int {
 			fmt.Fprintln(out, string(data))
 		}
 		return exitOK
+	}
+	if len(p.Preset.Secrets) > 0 {
+		grants, err := resolvePresetSecrets(p, *secretRegistry)
+		if err != nil {
+			return fail(err)
+		}
+		for _, g := range grants {
+			fmt.Fprintf(out, "secret %s: bound (%d host(s), budget %d)\n", g.Handle, len(g.Hosts), g.Budget)
+		}
 	}
 	if !*noDaemon {
 		if err := presetDaemonCheck(ctx, p, *profiles); err != nil {

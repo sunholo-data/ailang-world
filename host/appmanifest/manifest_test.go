@@ -189,3 +189,69 @@ func TestReadCatalog(t *testing.T) {
 		t.Errorf("a file named unlike its manifest must be refused on name: %+v", got[2])
 	}
 }
+
+func TestSecretBindingValidation(t *testing.T) {
+	validBinding := func() SecretBinding {
+		return SecretBinding{
+			Handle:         "github-ro",
+			Hosts:          []string{"api.github.com"},
+			Methods:        []string{"GET"},
+			Paths:          []string{"/repos/sunholo-data/"},
+			HeaderName:     "Authorization",
+			HeaderTemplate: "Bearer {{secret}}",
+			Budget:         20,
+		}
+	}
+
+	m := exampleManifest(t)
+	m.Preset.Secrets = []SecretBinding{validBinding()}
+	if ps := Validate(m); len(ps) != 0 {
+		t.Fatalf("valid secret binding refused: %v", ps)
+	}
+
+	cases := []struct {
+		name  string
+		field string
+		edit  func(*Manifest)
+	}{
+		{"Secret.Read effect", "preset.secrets[0].effect", func(m *Manifest) { m.Preset.Secrets[0].Effect = "Secret.Read" }},
+		{"bad handle colon", "preset.secrets[0].handle", func(m *Manifest) { m.Preset.Secrets[0].Handle = "world-secret:dup" }},
+		{"empty hosts", "preset.secrets[0].hosts", func(m *Manifest) { m.Preset.Secrets[0].Hosts = nil }},
+		{"wildcard host", "preset.secrets[0].hosts[0]", func(m *Manifest) { m.Preset.Secrets[0].Hosts = []string{"*.github.com"} }},
+		{"localhost host", "preset.secrets[0].hosts[0]", func(m *Manifest) { m.Preset.Secrets[0].Hosts = []string{"localhost"} }},
+		{"metadata IP host", "preset.secrets[0].hosts[0]", func(m *Manifest) { m.Preset.Secrets[0].Hosts = []string{"169.254.169.254"} }},
+		{"CONNECT method", "preset.secrets[0].methods[0]", func(m *Manifest) { m.Preset.Secrets[0].Methods = []string{"CONNECT"} }},
+		{"empty methods", "preset.secrets[0].methods", func(m *Manifest) { m.Preset.Secrets[0].Methods = nil }},
+		{"traversal path", "preset.secrets[0].paths[0]", func(m *Manifest) { m.Preset.Secrets[0].Paths = []string{"/repos/../secret"} }},
+		{"forbidden Host header", "preset.secrets[0].header_name", func(m *Manifest) { m.Preset.Secrets[0].HeaderName = "Host" }},
+		{"template missing placeholder", "preset.secrets[0].header_template", func(m *Manifest) { m.Preset.Secrets[0].HeaderTemplate = "Bearer static" }},
+		{"zero budget", "preset.secrets[0].budget", func(m *Manifest) { m.Preset.Secrets[0].Budget = 0 }},
+		{"duplicate handle", "preset.secrets[1].handle", func(m *Manifest) { m.Preset.Secrets = append(m.Preset.Secrets, validBinding()) }},
+		{"too many bindings", "preset.secrets", func(m *Manifest) {
+			m.Preset.Secrets = make([]SecretBinding, 17)
+			for i := range m.Preset.Secrets {
+				b := validBinding()
+				b.Handle = "h-" + string(rune('a'+i))
+				m.Preset.Secrets[i] = b
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mm := exampleManifest(t)
+			mm.Preset.Secrets = []SecretBinding{validBinding()}
+			tc.edit(&mm)
+			ps := Validate(mm)
+			found := false
+			for _, p := range ps {
+				if p.Field == tc.field {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("%s: want refusal on %s, got %v", tc.name, tc.field, ps)
+			}
+		})
+	}
+}

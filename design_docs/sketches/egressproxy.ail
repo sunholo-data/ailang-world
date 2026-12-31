@@ -360,3 +360,187 @@ tests [
   else if not ipPublic then "ssrf_blocked"
   else "allow"
 }
+
+-- ── Row 294 M2: 1Password op provider & App manifest / preset secret bindings ─
+
+-- Allowed host-local credential provider kinds: mode-0600 file or 1Password CLI (`op`).
+-- Ambient env vars and inline plaintext credentials are unconditionally refused.
+export func egressProviderKindOk(kind: string) -> bool ! {}
+ensures { result == (kind == "file0600" || kind == "op") }
+tests [
+  ("file0600", true),
+  ("op", true),
+  ("env", false),
+  ("inline", false),
+  ("ambient", false),
+  ("", false)
+]
+{ kind == "file0600" || kind == "op" }
+
+-- 1Password secret reference safety floor: op://<vault>/<item>/<field>, bounded length,
+-- no trailing slash, no empty path segments, no traversal, no flag injection, no control whitespace.
+export func egressOpRefOk(ref: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(ref) >= 10 && strLength(ref) <= 256
+    && startsWith(ref, "op://")
+    && not endsWith(ref, "/")
+    && not contains(substring(ref, 5, strLength(ref)), "//")
+    && not contains(ref, "/../")
+    && not endsWith(ref, "/..")
+    && not contains(ref, "/./")
+    && not endsWith(ref, "/.")
+    && not contains(ref, "\\")
+    && not contains(ref, "\n")
+    && not contains(ref, "\r")
+    && not contains(ref, "\t")
+    && not contains(ref, "--")
+  )
+}
+tests [
+  ("op://WorldVault/GitHubRO/token", true),
+  ("op://Private/Anthropic/Section/api_key", true),
+  ("op://Work/BQ/cred", true),
+  ("", false),
+  ("op://a/b", false),
+  ("https://example.com/a/b", false),
+  ("op://Vault/Item/", false),
+  ("op://Vault//field", false),
+  ("op://Vault/../field", false),
+  ("op://Vault/Item/..", false),
+  ("op://Vault/./field", false),
+  ("op://Vault\\Item/field", false),
+  ("op://Vault/Item/.", false),
+  ("op://Vault/Item/--bad", false)
+]
+{
+  strLength(ref) >= 10 && strLength(ref) <= 256
+    && startsWith(ref, "op://")
+    && not endsWith(ref, "/")
+    && not contains(substring(ref, 5, strLength(ref)), "//")
+    && not contains(ref, "/../")
+    && not endsWith(ref, "/..")
+    && not contains(ref, "/./")
+    && not endsWith(ref, "/.")
+    && not contains(ref, "\\")
+    && not contains(ref, "\n")
+    && not contains(ref, "\r")
+    && not contains(ref, "\t")
+    && not contains(ref, "--")
+}
+
+-- Optional 1Password account identifier safety: empty (service-account mode) or a short
+-- non-flag token without whitespace or control newlines.
+export func egressOpAccountOk(account: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(account) <= 128
+    && not startsWith(account, "-")
+    && not contains(account, " ")
+    && not contains(account, "\t")
+    && not contains(account, "\n")
+    && not contains(account, "\r")
+  )
+}
+tests [
+  ("", true),
+  ("my.1password.com", true),
+  ("team-account", true),
+  ("sub.1password.eu", true),
+  ("-flag", false),
+  ("--account", false),
+  ("has space", false),
+  (" leading", false)
+]
+{
+  strLength(account) <= 128
+    && not startsWith(account, "-")
+    && not contains(account, " ")
+    && not contains(account, "\t")
+    && not contains(account, "\n")
+    && not contains(account, "\r")
+}
+
+-- Per-binding call budget bounds for App manifests and presets.
+export func egressBindingBudgetOk(budget: int) -> bool ! {}
+ensures { result == (budget >= 1 && budget <= 100000) }
+tests [
+  (-1, false),
+  (0, false),
+  (1, true),
+  (100000, true),
+  (100001, false)
+]
+{ budget >= 1 && budget <= 100000 }
+
+-- Maximum number of secret-handle bindings declared on one App manifest or preset.
+export func egressBindingCountOk(n: int) -> bool ! {}
+ensures { result == (n >= 0 && n <= 16) }
+tests [
+  (-1, false),
+  (0, true),
+  (16, true),
+  (17, false)
+]
+{ n >= 0 && n <= 16 }
+
+-- Startup and mint validation refusal precedence for App manifest / preset secret bindings.
+-- Returns "allow" iff the binding shape, host/method/path/header/budget bounds, handle
+-- registry presence, and underlying provider reference all validate cleanly.
+export func egressBindingRefusal(
+  effectOk: bool,
+  handleOk: bool,
+  hostsOk: bool,
+  methodsOk: bool,
+  pathsOk: bool,
+  headerNameOk: bool,
+  templateOk: bool,
+  budgetOk: bool,
+  providerBound: bool,
+  providerRefValid: bool
+) -> string ! {}
+ensures {
+  ((result == "allow") == (
+    effectOk && handleOk && hostsOk && methodsOk && pathsOk
+    && headerNameOk && templateOk && budgetOk && providerBound && providerRefValid
+  ))
+  && (effectOk || result == "effect_denied")
+  && (not effectOk || handleOk || result == "invalid_handle")
+  && (not effectOk || not handleOk || hostsOk || result == "invalid_hosts")
+  && (not effectOk || not handleOk || not hostsOk || methodsOk || result == "invalid_methods")
+  && (not effectOk || not handleOk || not hostsOk || not methodsOk || pathsOk || result == "invalid_paths")
+  && (not effectOk || not handleOk || not hostsOk || not methodsOk || not pathsOk || headerNameOk || result == "invalid_header_name")
+  && (not effectOk || not handleOk || not hostsOk || not methodsOk || not pathsOk || not headerNameOk || templateOk || result == "invalid_header_template")
+  && (not effectOk || not handleOk || not hostsOk || not methodsOk || not pathsOk || not headerNameOk || not templateOk || budgetOk || result == "invalid_budget")
+  && (not effectOk || not handleOk || not hostsOk || not methodsOk || not pathsOk || not headerNameOk || not templateOk || not budgetOk || providerBound || result == "handle_unbound")
+  && (not effectOk || not handleOk || not hostsOk || not methodsOk || not pathsOk || not headerNameOk || not templateOk || not budgetOk || not providerBound || providerRefValid || result == "invalid_provider_ref")
+}
+tests [
+  ((true, true, true, true, true, true, true, true, true, true), "allow"),
+  ((false, true, true, true, true, true, true, true, true, true), "effect_denied"),
+  ((false, false, false, false, false, false, false, false, false, false), "effect_denied"),
+  ((true, false, false, false, false, false, false, false, false, false), "invalid_handle"),
+  ((true, true, false, false, false, false, false, false, false, false), "invalid_hosts"),
+  ((true, true, true, false, false, false, false, false, false, false), "invalid_methods"),
+  ((true, true, true, true, false, false, false, false, false, false), "invalid_paths"),
+  ((true, true, true, true, true, false, false, false, false, false), "invalid_header_name"),
+  ((true, true, true, true, true, true, false, false, false, false), "invalid_header_template"),
+  ((true, true, true, true, true, true, true, false, false, false), "invalid_budget"),
+  ((true, true, true, true, true, true, true, true, false, false), "handle_unbound"),
+  ((true, true, true, true, true, true, true, true, false, true), "handle_unbound"),
+  ((true, true, true, true, true, true, true, true, true, false), "invalid_provider_ref"),
+  ((true, true, false, true, true, true, true, true, false, false), "invalid_hosts")
+]
+{
+  if not effectOk then "effect_denied"
+  else if not handleOk then "invalid_handle"
+  else if not hostsOk then "invalid_hosts"
+  else if not methodsOk then "invalid_methods"
+  else if not pathsOk then "invalid_paths"
+  else if not headerNameOk then "invalid_header_name"
+  else if not templateOk then "invalid_header_template"
+  else if not budgetOk then "invalid_budget"
+  else if not providerBound then "handle_unbound"
+  else if not providerRefValid then "invalid_provider_ref"
+  else "allow"
+}

@@ -1205,7 +1205,7 @@ func TestEverySubprocessSiteIsDrivenAndScrubsTheRegistryCredential(t *testing.T)
 		// Row 184: the worktree snapshot's git child (worktree_delta.go) also
 		// launches through runBounded.
 		"host/broker/handlers.go": {driveBrokerDryRunPublish, driveAilangToolPolicyTool, driveAilangToolRun,
-			driveExecHostNode, driveExecChild, driveWorktreeSnapshot},
+			driveExecHostNode, driveExecChild, driveWorktreeSnapshot, driveOpCredentialProvider},
 		// Row 145: Workspace.ExecLong spawns its detached srt host node and
 		// child trampoline directly in exec_long.go; both environments must be
 		// scrubbed like every other World subprocess.
@@ -1445,6 +1445,38 @@ func driveOnePasswordRead(t *testing.T, probe string) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if _, err := connector.ReadOnePasswordSecret("op://vault/item/field", ""); err != nil {
 		t.Fatalf("connector.ReadOnePasswordSecret via the probe: %v", err)
+	}
+}
+
+// driveOpCredentialProvider drives Row 294 M2's OpCredentialProvider through
+// host/broker/handlers.go's runBounded site with the env-dumping probe as `op`.
+func driveOpCredentialProvider(t *testing.T, probe string) {
+	t.Helper()
+	base := t.TempDir()
+	repoDir := filepath.Join(base, "repo")
+	secretDir := filepath.Join(base, "secrets")
+	if err := os.MkdirAll(repoDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(secretDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saFile := filepath.Join(secretDir, "op-sa.token")
+	if err := os.WriteFile(saFile, []byte("ops_ac10_probe_token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := NewOpCredentialProvider(OpCredentialConfig{
+		Ref:                     "op://vault/item/field",
+		ServiceAccountTokenFile: saFile,
+		RepoRoot:                repoDir,
+		OpBinary:                probe,
+		Timeout:                 10 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("NewOpCredentialProvider: %v", err)
+	}
+	if _, err := p.CredentialContext(boundedTestContext(t)); err != nil {
+		t.Fatalf("OpCredentialProvider.CredentialContext via probe: %v", err)
 	}
 }
 
