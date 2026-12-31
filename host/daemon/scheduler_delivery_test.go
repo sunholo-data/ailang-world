@@ -2116,3 +2116,51 @@ func TestScheduledPRTitleUsesCommitHeadlineAndBody(t *testing.T) {
 		t.Fatalf("fallback title = %q, want %q", fallbackTitle, wantFallback)
 	}
 }
+
+func TestSchedulerDeliveryExcludesVerifierResults(t *testing.T) {
+	ctx := boundedTestContext(t)
+	repo := initTestGitRepoForDelivery(t)
+	d := &Daemon{workspace: &workspaceTools{root: filepath.Dir(repo)}}
+	dir := d.episodeWorktreeDir(reviewEpisode)
+	scheduleTestOK(t, os.Rename(repo, dir))
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := worktree.Output(ctx, "git", append([]string{"-C", dir}, args...))
+		scheduleTestOK(t, err)
+		return strings.TrimSpace(out)
+	}
+	write := func(name string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		scheduleTestOK(t, os.MkdirAll(filepath.Dir(path), 0755))
+		scheduleTestOK(t, os.WriteFile(path, []byte("episode output\n"), 0644))
+	}
+	deliver := func() string {
+		t.Helper()
+		res, err := d.defaultSchedulerDeliveryRunner(ctx, schedule.ScheduleRecord{}, reviewEpisode, time.Time{})
+		scheduleTestOK(t, err)
+		return res.CommitSHA
+	}
+
+	base := git("rev-parse", "HEAD")
+	write("tests/results/report.json")
+	write("tests/results/run/log")
+	git("add", "tests/results/report.json")
+	if got := deliver(); got != base {
+		t.Fatalf("verifier output alone advanced HEAD from %s to %s", base, got)
+	}
+
+	write("tests/results.md")
+	write("tests/results-extra/example")
+	scheduleTestOK(t, os.Remove(filepath.Join(dir, "README.md")))
+	head := deliver()
+	if got := git("diff", "--name-only", base, head); got != "README.md\ntests/results-extra/example\ntests/results.md" {
+		t.Fatalf("unexpected delivered paths %q", got)
+	}
+	if got := git("diff", "--cached", "--name-only"); got != "tests/results/report.json" {
+		t.Fatalf("staged verifier output changed: %q", got)
+	}
+	if got := git("ls-files", "--others", "--exclude-standard"); got != "tests/results/run/log" {
+		t.Fatalf("untracked verifier output changed: %q", got)
+	}
+}
