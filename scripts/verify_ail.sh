@@ -397,13 +397,15 @@ REQUIRED_VERIFIED = {
         "effectCountOk", "idLengthOk", "idByteOk", "idsDistinct", "requirementMatches",
         "payloadSizeOk", "reservedOutputKey", "finishKeyAllowed", "resultPresenceOk",
         "finishNeedsEffect", "effectLawfulAgainst", "planShapeLawful"},
-    # The credential egress proxy law (queue row 294 M1, D-PROXY-1..4 = A): Go mirrors in
+    # The credential egress proxy law (queue row 294 M1+M2, D-PROXY-1..4 = A): Go mirrors in
     # host/egressproxy/law.go, bound by host/egressproxy/law_drift_test.go. A sketch, so
     # excluded from the world/ total: gated by name without moving the S8 floor.
     "design_docs/sketches/egressproxy.ail": {
         "egressEffectAllowed", "egressHandleNameOk", "egressHostOk", "egressMethodAllowed",
         "egressPathSafe", "egressPathMatchesPrefix", "egressHeaderNameSafe",
-        "egressStatusIsRedirect", "egressBudgetNext", "egressRequestRefusal"},
+        "egressStatusIsRedirect", "egressBudgetNext", "egressRequestRefusal",
+        "egressProviderKindOk", "egressOpRefOk", "egressOpAccountOk",
+        "egressBindingBudgetOk", "egressBindingCountOk", "egressBindingRefusal"},
     # The Workspace.Exec argument-matching law (queue row 140 M1): Go MatchExecArgs mirrors
     # these, bound by host/broker/execargs_drift_test.go. A sketch, so excluded from the
     # world/ total: gated by name without moving the S8 floor.
@@ -1434,6 +1436,8 @@ rows = {
     "egressMethodAllowed": 11, "egressPathSafe": 11, "egressPathMatchesPrefix": 9,
     "egressHeaderNameSafe": 13, "egressStatusIsRedirect": 9, "egressBudgetNext": 3,
     "egressRequestRefusal": 15,
+    "egressProviderKindOk": 6, "egressOpRefOk": 14, "egressOpAccountOk": 8,
+    "egressBindingBudgetOk": 5, "egressBindingCountOk": 4, "egressBindingRefusal": 14,
 }
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()

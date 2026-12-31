@@ -153,3 +153,87 @@ func EgressRequestRefusal(
 		return "allow"
 	}
 }
+
+// EgressProviderKindOk mirrors sketches/egressproxy.egressProviderKindOk (Row 294 M2).
+func EgressProviderKindOk(kind string) bool {
+	return kind == "file0600" || kind == "op"
+}
+
+// EgressOpRefOk mirrors sketches/egressproxy.egressOpRefOk (Row 294 M2).
+func EgressOpRefOk(ref string) bool {
+	n := utf8.RuneCountInString(ref)
+	if n < 10 || n > 256 || !strings.HasPrefix(ref, "op://") {
+		return false
+	}
+	rest := ref[len("op://"):]
+	return !strings.HasSuffix(ref, "/") &&
+		!strings.Contains(rest, "//") &&
+		!strings.Contains(ref, "/../") &&
+		!strings.HasSuffix(ref, "/..") &&
+		!strings.Contains(ref, "/./") &&
+		!strings.HasSuffix(ref, "/.") &&
+		!strings.Contains(ref, `\`) &&
+		!strings.Contains(ref, "\n") &&
+		!strings.Contains(ref, "\r") &&
+		!strings.Contains(ref, "\t") &&
+		!strings.Contains(ref, "--")
+}
+
+// EgressOpAccountOk mirrors sketches/egressproxy.egressOpAccountOk (Row 294 M2).
+func EgressOpAccountOk(account string) bool {
+	return utf8.RuneCountInString(account) <= 128 &&
+		!strings.HasPrefix(account, "-") &&
+		!strings.Contains(account, " ") &&
+		!strings.Contains(account, "\t") &&
+		!strings.Contains(account, "\n") &&
+		!strings.Contains(account, "\r")
+}
+
+// EgressBindingBudgetOk mirrors sketches/egressproxy.egressBindingBudgetOk (Row 294 M2).
+func EgressBindingBudgetOk(budget int) bool {
+	return budget >= 1 && budget <= 100000
+}
+
+// EgressBindingCountOk mirrors sketches/egressproxy.egressBindingCountOk (Row 294 M2).
+func EgressBindingCountOk(n int) bool {
+	return n >= 0 && n <= 16
+}
+
+// EgressBindingRefusal mirrors sketches/egressproxy.egressBindingRefusal (Row 294 M2).
+func EgressBindingRefusal(
+	effectOk bool,
+	handleOk bool,
+	hostsOk bool,
+	methodsOk bool,
+	pathsOk bool,
+	headerNameOk bool,
+	templateOk bool,
+	budgetOk bool,
+	providerBound bool,
+	providerRefValid bool,
+) string {
+	switch {
+	case !effectOk:
+		return "effect_denied"
+	case !handleOk:
+		return "invalid_handle"
+	case !hostsOk:
+		return "invalid_hosts"
+	case !methodsOk:
+		return "invalid_methods"
+	case !pathsOk:
+		return "invalid_paths"
+	case !headerNameOk:
+		return "invalid_header_name"
+	case !templateOk:
+		return "invalid_header_template"
+	case !budgetOk:
+		return "invalid_budget"
+	case !providerBound:
+		return "handle_unbound"
+	case !providerRefValid:
+		return "invalid_provider_ref"
+	default:
+		return "allow"
+	}
+}

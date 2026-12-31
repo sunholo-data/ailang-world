@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -53,6 +54,14 @@ func AssertNoAmbientRegistryCredential(environ []string) error {
 // consulted before capability checks succeed.
 type CredentialProvider interface {
 	Credential() ([]byte, error)
+}
+
+// ContextCredentialProvider extends CredentialProvider for providers that run
+// bounded host I/O or subprocesses (such as 1Password CLI `op read`) and honor
+// caller cancellation and deadlines.
+type ContextCredentialProvider interface {
+	CredentialProvider
+	CredentialContext(ctx context.Context) ([]byte, error)
 }
 
 // RegistryCredentialProvider is an alias for CredentialProvider kept for

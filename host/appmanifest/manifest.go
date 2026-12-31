@@ -21,11 +21,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
+	"net/textproto"
 	"os"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // Schema is the manifest's schema string (schemaOk).
@@ -55,15 +58,31 @@ type Check struct {
 	TimeoutS int64    `json:"timeout_s,omitempty"`
 }
 
+// SecretBinding declares a blind egress secret-handle binding for Row 294 M2.
+// It carries only the opaque handle name and capability bounds (hosts, methods,
+// path prefixes, header injection template, and call budget) — never secret bytes,
+// file paths, or 1Password URIs.
+type SecretBinding struct {
+	Effect         string   `json:"effect,omitempty"`
+	Handle         string   `json:"handle"`
+	Hosts          []string `json:"hosts"`
+	Methods        []string `json:"methods"`
+	Paths          []string `json:"paths"`
+	HeaderName     string   `json:"header_name,omitempty"`
+	HeaderTemplate string   `json:"header_template,omitempty"`
+	Budget         int      `json:"budget"`
+}
+
 // Template is the portable part of a preset. repo, remote, base, profile and daemon
 // come from the operator's repo profile at launch, never from the app.
 type Template struct {
-	Agent       string  `json:"agent"`
-	Launch      Launch  `json:"launch"`
-	TTLS        int64   `json:"ttl_s"`
-	Grants      []Grant `json:"grants"`
-	ExecProfile string  `json:"exec_profile,omitempty"`
-	Checks      []Check `json:"checks,omitempty"`
+	Agent       string          `json:"agent"`
+	Launch      Launch          `json:"launch"`
+	TTLS        int64           `json:"ttl_s"`
+	Grants      []Grant         `json:"grants"`
+	ExecProfile string          `json:"exec_profile,omitempty"`
+	Checks      []Check         `json:"checks,omitempty"`
+	Secrets     []SecretBinding `json:"secrets,omitempty"`
 }
 
 // Output names a file the app is for, and optionally the check that judges it.
@@ -95,11 +114,11 @@ func (p Problem) String() string { return p.Field + ": " + p.Reason }
 
 // ── Mirrors of design_docs/sketches/appmanifest.ail (same names, same bounds) ──
 
-func schemaOk(s string) bool      { return s == Schema }
-func nameLenOk(n int) bool        { return n >= 1 && n <= 51 }
-func nameReserved(s string) bool  { return s == "se-tools" }
-func titleLenOk(n int) bool       { return n >= 1 && n <= 80 }
-func summaryLenOk(n int) bool     { return n >= 1 && n <= 280 }
+func schemaOk(s string) bool     { return s == Schema }
+func nameLenOk(n int) bool       { return n >= 1 && n <= 51 }
+func nameReserved(s string) bool { return s == "se-tools" }
+func titleLenOk(n int) bool      { return n >= 1 && n <= 80 }
+func summaryLenOk(n int) bool    { return n >= 1 && n <= 280 }
 func agentOk(a string) bool {
 	return a == "claude" || a == "codex" || a == "agy" || a == "oma" || a == "motoko"
 }
@@ -282,6 +301,15 @@ func Validate(m Manifest) []Problem {
 		}
 	}
 
+	if !listCountOk(len(t.Secrets)) {
+		add("preset.secrets", "must hold at most 16 secret bindings")
+	}
+	seenSecret := map[string]bool{}
+	for i, s := range t.Secrets {
+		f := fmt.Sprintf("preset.secrets[%d]", i)
+		validateSecretBinding(f, s, seenSecret, add)
+	}
+
 	if !listCountOk(len(m.Outputs)) {
 		add("outputs", "must hold at most 16 outputs")
 	}
@@ -315,6 +343,139 @@ func Validate(m Manifest) []Problem {
 		seenView[v] = true
 	}
 	return ps
+}
+
+func hasControlChar(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+func secretHandleOk(name string) bool {
+	n := utf8.RuneCountInString(name)
+	return n >= 1 && n <= 64 &&
+		!hasControlChar(name) &&
+		!strings.HasPrefix(name, "-") &&
+		!strings.HasPrefix(name, ".") &&
+		!strings.HasSuffix(name, ".") &&
+		!strings.Contains(name, " ") &&
+		!strings.Contains(name, "/") &&
+		!strings.Contains(name, ":") &&
+		!strings.Contains(name, "*") &&
+		!strings.Contains(name, "..")
+}
+
+func secretHostOk(raw string) bool {
+	h := strings.ToLower(strings.TrimSpace(raw))
+	n := utf8.RuneCountInString(h)
+	if n < 1 || n > 253 || hasControlChar(h) {
+		return false
+	}
+	if _, err := netip.ParseAddr(h); err == nil {
+		return false
+	}
+	return !strings.HasPrefix(h, ".") &&
+		!strings.HasSuffix(h, ".") &&
+		!strings.Contains(h, "..") &&
+		!strings.Contains(h, "*") &&
+		!strings.Contains(h, " ") &&
+		!strings.Contains(h, "/") &&
+		!strings.Contains(h, "?") &&
+		!strings.Contains(h, "#") &&
+		!strings.Contains(h, "@") &&
+		!strings.Contains(h, ":") &&
+		h != "localhost" &&
+		!strings.HasSuffix(h, ".localhost") &&
+		h != "127.0.0.1" &&
+		h != "0.0.0.0" &&
+		h != "169.254.169.254" &&
+		h != "metadata.google.internal"
+}
+
+func secretMethodOk(m string) bool {
+	switch m {
+	case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS":
+		return true
+	default:
+		return false
+	}
+}
+
+func secretPathOk(p string) bool {
+	n := utf8.RuneCountInString(p)
+	return n >= 1 && n <= 2048 &&
+		!hasControlChar(p) &&
+		strings.HasPrefix(p, "/") &&
+		!strings.Contains(p, "/../") &&
+		!strings.HasSuffix(p, "/..") &&
+		!strings.Contains(p, "/./") &&
+		!strings.HasSuffix(p, "/.") &&
+		!strings.Contains(p, `\`) &&
+		!strings.Contains(p, " ")
+}
+
+func secretHeaderNameOk(name string) bool {
+	n := utf8.RuneCountInString(name)
+	if n < 1 || n > 64 || hasControlChar(name) || strings.Contains(name, " ") || strings.Contains(name, ":") {
+		return false
+	}
+	for _, cand := range []string{name, textproto.CanonicalMIMEHeaderKey(name)} {
+		switch cand {
+		case "Host", "Connection", "Transfer-Encoding", "Content-Length",
+			"Proxy-Authorization", "X-World-Secret", "X-World-Proxy-Token":
+			return false
+		}
+	}
+	return true
+}
+
+func validateSecretBinding(f string, s SecretBinding, seen map[string]bool, add func(field, reason string)) {
+	if s.Effect != "" && s.Effect != "Net.Proxy" {
+		add(f+".effect", fmt.Sprintf("%q is refused (want Net.Proxy; Secret.Read is forbidden)", s.Effect))
+	}
+	if !secretHandleOk(s.Handle) {
+		add(f+".handle", fmt.Sprintf("%q must be 1 to 64 safe handle characters", s.Handle))
+	} else if seen[s.Handle] {
+		add(f+".handle", "repeats "+s.Handle)
+	} else {
+		seen[s.Handle] = true
+	}
+	if len(s.Hosts) == 0 {
+		add(f+".hosts", "must declare at least one exact allowlisted host")
+	}
+	for j, h := range s.Hosts {
+		if !secretHostOk(h) {
+			add(fmt.Sprintf("%s.hosts[%d]", f, j), fmt.Sprintf("%q must be an exact non-wildcard, non-IP, non-localhost hostname", h))
+		}
+	}
+	if len(s.Methods) == 0 {
+		add(f+".methods", "must declare at least one allowed HTTP method")
+	}
+	for j, m := range s.Methods {
+		if !secretMethodOk(m) {
+			add(fmt.Sprintf("%s.methods[%d]", f, j), fmt.Sprintf("%q is not an allowed HTTP method", m))
+		}
+	}
+	if len(s.Paths) == 0 {
+		add(f+".paths", "must declare at least one safe path prefix")
+	}
+	for j, p := range s.Paths {
+		if !secretPathOk(p) {
+			add(fmt.Sprintf("%s.paths[%d]", f, j), fmt.Sprintf("%q must be a safe leading-slash path prefix", p))
+		}
+	}
+	if s.HeaderName != "" && !secretHeaderNameOk(s.HeaderName) {
+		add(f+".header_name", fmt.Sprintf("%q is not a safe injection header name", s.HeaderName))
+	}
+	if s.HeaderTemplate != "" && (!strings.Contains(s.HeaderTemplate, "{{secret}}") || hasControlChar(s.HeaderTemplate)) {
+		add(f+".header_template", "must contain {{secret}} and no control characters")
+	}
+	if !budgetOk(int64(s.Budget)) {
+		add(f+".budget", "must be 1 to 100000")
+	}
 }
 
 // NarrowGrants checks that every requested grant narrows a template grant: the same

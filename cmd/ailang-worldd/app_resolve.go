@@ -12,6 +12,7 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/appmanifest"
 	"github.com/sunholo-data/ailang-world/host/appregistry"
+	"github.com/sunholo-data/ailang-world/host/egressproxy"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/verbs"
@@ -58,6 +59,7 @@ func appPreset(base launchPreset, name string, pin appregistry.Pin, m appmanifes
 	for _, g := range t.Grants {
 		p.Grants = append(p.Grants, presetGrant{Effect: g.Effect, Scope: g.Scope, Budget: g.Budget})
 	}
+	p.Secrets = egressproxy.SecretBindingsFromManifest(m)
 	for _, c := range t.Checks {
 		b, err := json.Marshal(c)
 		if err != nil {
@@ -100,7 +102,7 @@ func checkAppPreset(ctx context.Context, p launchPreset, db string) error {
 		return err
 	}
 	if p.Agent != expected.Agent || p.Model != "" || p.TTLS != expected.TTLS || !reflect.DeepEqual(p.Launch, expected.Launch) ||
-		!reflect.DeepEqual(p.Grants, expected.Grants) || !reflect.DeepEqual(actualChecks, wantedChecks) {
+		!reflect.DeepEqual(p.Grants, expected.Grants) || !reflect.DeepEqual(p.Secrets, expected.Secrets) || !reflect.DeepEqual(actualChecks, wantedChecks) {
 		return errors.New("launch settings differ from the pinned app template; resolve the preset again")
 	}
 	return nil
