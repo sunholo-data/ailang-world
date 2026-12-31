@@ -3746,8 +3746,33 @@
       const remaining = health.slice(prefix.length).split(', ').filter(item => !/^[A-Za-z0-9._-]+ refused$/.test(item));
       label = remaining.length ? prefix + remaining.join(', ') : 'World serving';
     }
-    return `<div class="now-health" style="display:flex;gap:9px;align-items:center"><span style="width:9px;height:9px;border-radius:5px;background:${healthy ? 'var(--okDot)' : 'var(--you)'};flex:none"></span><span data-health style="font-weight:700;color:${healthy ? 'var(--ok)' : 'var(--you)'}">${esc(label)}</span><span style="font-size:12.5px;color:var(--sub)">checked ${esc(checked)}</span></div>
+    return `<div class="now-health" style="display:flex;gap:9px;align-items:center"><span style="width:9px;height:9px;border-radius:5px;background:${healthy ? 'var(--okDot)' : 'var(--you)'};flex:none"></span><span data-health tabindex="-1" style="font-weight:700;color:${healthy ? 'var(--ok)' : 'var(--you)'}">${esc(label)}</span><span style="font-size:12.5px;color:var(--sub)">checked ${esc(checked)}</span></div>
       ${refusedReposHTML(repos, health)}`;
+  }
+  // A new check time alone can replace the whole Now card. Keep diagnostics
+  // open by choice and follow the focused repo even if the list reorders.
+  function replaceNowCard(slot, html) {
+    const doc = slot.ownerDocument;
+    const focused = slot.contains(doc.activeElement) && doc.activeElement;
+    const previous = slot.querySelector('[data-refusal-diagnostics]');
+    const inspecting = focused && previous?.contains(focused);
+    slot.innerHTML = html;
+    const current = slot.querySelector('[data-refusal-diagnostics]');
+    if (previous?.open && current) current.open = true;
+    if (!focused) return;
+    let action;
+    if (inspecting) {
+      const repo = focused.dataset.fixRefusedRepo;
+      if (repo && current?.open) {
+        action = Array.from(current.querySelectorAll('[data-fix-refused-repo]'))
+          .find(button => button.dataset.fixRefusedRepo === repo);
+      }
+      action ??= current?.querySelector('summary') ?? slot.querySelector('[data-health]');
+    } else {
+      action = focused.id ? doc.getElementById(focused.id) : focused.dataset.go &&
+        slot.querySelector('[data-go="' + CSS.escape(focused.dataset.go) + '"]');
+    }
+    action?.focus({preventScroll:true});
   }
   function refusedReposHTML(repos, healthText = '') {
     const list = refusedReposOf(repos, healthText);
@@ -4790,7 +4815,7 @@
     }
   }
 
-  if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, decisionNodesOf, notifications, isSharedKey, sourcesHTML, todayHTML, nowHealthHTML, refusedReposHTML, openRunningHTML, agentStateOf, agentStatePillHTML, episodeLifecyclePill, episodePrimaryActionHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRefreshDelay, clampTip, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
+  if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, decisionNodesOf, notifications, isSharedKey, sourcesHTML, todayHTML, nowHealthHTML, replaceNowCard, refusedReposHTML, openRunningHTML, agentStateOf, agentStatePillHTML, episodeLifecyclePill, episodePrimaryActionHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRefreshDelay, clampTip, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
     adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, createOverviewViews, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview,
     projectFilter: {
@@ -8620,14 +8645,8 @@
     const html = nowCard(), key = html.replace(esc(liveStatus(live)), '');
     if (slot.firstElementChild && painted.get(slot.firstElementChild) === key) livePaint();
     else {
-      const focused = slot.contains(document.activeElement) && document.activeElement;
-      slot.innerHTML = html;
+      replaceNowCard(slot, html);
       painted.set(slot.firstElementChild, key);
-      if (focused) {
-        const action = focused.id ? $(focused.id) : focused.dataset.go &&
-          slot.querySelector('[data-go="' + CSS.escape(focused.dataset.go) + '"]');
-        action?.focus({preventScroll:true});
-      }
     }
     const card = slot.firstElementChild;
     const health = $('head-status-health');
