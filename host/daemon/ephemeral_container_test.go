@@ -336,3 +336,29 @@ func TestDaemonEphemeralContainerCloudRunMCPToolsList(t *testing.T) {
 		t.Fatalf("unexpected episode report after checkpoint call: total=%d byTool=%v", rep.TotalCalls, rep.CallsByTool)
 	}
 }
+
+func TestArchiveToolBinaryEphemeralContainerAcceptsNewerAilang(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "world.db")
+	arch := archive.New(dbPath)
+
+	v110 := filepath.Join(dir, "ailang-v110")
+	if err := os.WriteFile(v110, []byte("#!/bin/sh\necho 'AILANG v1.10.0'\necho 'Commit: abc123'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := archiveToolBinary(arch, v110, false); err == nil || !strings.Contains(err.Error(), "only") {
+		t.Fatalf("host mode should reject non-pinned AILANG v1.10.0, got err=%v", err)
+	}
+	path, ref, err := archiveToolBinary(arch, v110, true)
+	if err != nil || path == "" || ref.IsZero() {
+		t.Fatalf("ephemeral container mode should accept AILANG v1.10.0, got path=%q ref=%s err=%v", path, ref, err)
+	}
+
+	bogus := filepath.Join(dir, "not-ailang")
+	if err := os.WriteFile(bogus, []byte("#!/bin/sh\necho 'python 3.14'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := archiveToolBinary(arch, bogus, true); err == nil || !strings.Contains(err.Error(), "expected an AILANG v* release") {
+		t.Fatalf("ephemeral container mode should reject non-AILANG binary, got err=%v", err)
+	}
+}

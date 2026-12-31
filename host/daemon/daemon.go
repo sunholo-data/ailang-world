@@ -1005,7 +1005,7 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 	}
 	release := unpinnedRelease
 	if cfg.ToolAilangBin != "" {
-		bin, ref, err := archiveToolBinary(archive.New(cfg.DBPath), cfg.ToolAilangBin)
+		bin, ref, err := archiveToolBinary(archive.New(cfg.DBPath), cfg.ToolAilangBin, cfg.EphemeralContainer)
 		if err != nil {
 			return nil, d.abort(StageArchive, "cannot archive the configured workspace tool binary", err)
 		}
