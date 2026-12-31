@@ -452,6 +452,9 @@ type fakeGHConfig struct {
 	checksErr      string
 	prStateJSON    string
 	prStateErr     string
+	prFilesJSON    string
+	prFilesErr     string
+	prReadyErr     string
 	autoMergeErr   string
 	directMergeErr string
 }
@@ -468,6 +471,10 @@ func installFakeGH(t *testing.T, cfg fakeGHConfig) string {
 	}
 	stateFile := filepath.Join(binDir, "state.json")
 	if err := os.WriteFile(stateFile, []byte(cfg.prStateJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	filesFile := filepath.Join(binDir, "files.json")
+	if err := os.WriteFile(filesFile, []byte(cfg.prFilesJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if cfg.prURL == "" {
@@ -502,6 +509,15 @@ func installFakeGH(t *testing.T, cfg fakeGHConfig) string {
 		b.WriteString("    exit 0\n")
 	}
 	b.WriteString("    ;;\n")
+	b.WriteString("  \"pr view \"*\"--json isDraft,files,changedFiles,additions,deletions\"*)\n")
+	if cfg.prFilesErr != "" {
+		b.WriteString("    printf '%s\\n' " + strconvQuoteSH(cfg.prFilesErr) + " >&2\n")
+		b.WriteString("    exit 1\n")
+	} else {
+		b.WriteString("    cat " + strconvQuoteSH(filesFile) + "\n")
+		b.WriteString("    exit 0\n")
+	}
+	b.WriteString("    ;;\n")
 	b.WriteString("  \"pr view \"*)\n")
 	if cfg.checksErr != "" {
 		b.WriteString("    printf '%s\\n' " + strconvQuoteSH(cfg.checksErr) + " >&2\n")
@@ -529,6 +545,14 @@ func installFakeGH(t *testing.T, cfg fakeGHConfig) string {
 	b.WriteString("    ;;\n")
 	b.WriteString("  \"pr ready --undo \"*)\n")
 	b.WriteString("    exit 0\n")
+	b.WriteString("    ;;\n")
+	b.WriteString("  \"pr ready \"*)\n")
+	if cfg.prReadyErr != "" {
+		b.WriteString("    printf '%s\\n' " + strconvQuoteSH(cfg.prReadyErr) + " >&2\n")
+		b.WriteString("    exit 1\n")
+	} else {
+		b.WriteString("    exit 0\n")
+	}
 	b.WriteString("    ;;\n")
 	b.WriteString("  *)\n")
 	b.WriteString("    printf 'unexpected gh args: %s\\n' \"$*\" >&2\n")
@@ -2163,4 +2187,450 @@ func TestSchedulerDeliveryExcludesVerifierResults(t *testing.T) {
 	if got := git("ls-files", "--others", "--exclude-standard"); got != "tests/results/run/log" {
 		t.Fatalf("untracked verifier output changed: %q", got)
 	}
+}
+
+func TestSchedulerRecheckDowngradedPROnAllowedPathsChange(t *testing.T) {
+	type rig struct {
+		a             approvalRig
+		repoDir       string
+		schedID       string
+		ep1           string
+		spec          approval.ScheduleSpec
+		base          time.Time
+		missionBranch string
+		launched      *[]episodeLaunchExec
+	}
+
+	setupDowngraded := func(t *testing.T, allowedPaths []string, outcomeOK bool, deliveryNote string) rig {
+		t.Helper()
+		a, presetsDir, _ := setupEpisodeLaunchRig(t)
+		ctx := boundedTestContext(t)
+		repoDir := initTestGitRepoForDelivery(t)
+
+		presetBytes, err := json.Marshal(map[string]any{
+			"name": "docs-preset",
+			"repo": repoDir,
+			"base": "main",
+		})
+		scheduleTestOK(t, err)
+		scheduleTestOK(t, os.WriteFile(filepath.Join(presetsDir, "docs-preset.json"), presetBytes, 0o600))
+		sum := sha256.Sum256(presetBytes)
+		presetSHA := hex.EncodeToString(sum[:])
+
+		wsRoot := filepath.Join(t.TempDir(), "workspaces")
+		scheduleTestOK(t, os.MkdirAll(wsRoot, 0o755))
+		a.d.cfg.WorkspaceRoot = wsRoot
+		a.d.workspace.root = wsRoot
+
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		seedStandingAllowance(t, a, "docs-preset", presetSHA, 10, base.Unix()+86400*7)
+
+		var launched []episodeLaunchExec
+		a.d.episodeLauncher = func(req episodeLaunchExec) error {
+			launched = append(launched, req)
+			return nil
+		}
+
+		const schedID = "docs-mission"
+		const missionBranch = "world/mission/" + schedID
+		_, err = worktree.Output(ctx, "git", []string{"-C", repoDir, "branch", missionBranch})
+		scheduleTestOK(t, err)
+
+		spec := approval.ScheduleSpec{
+			Schema:             approval.ScheduleSchema,
+			ID:                 schedID,
+			Name:               "Docs Mission",
+			Preset:             "docs-preset",
+			PresetSHA256:       presetSHA,
+			Task:               "Sync docs",
+			TriggerKind:        approval.TriggerInterval,
+			EverySeconds:       600,
+			AllowAutonomous:    true,
+			PauseUntilFinished: true,
+			BranchMode:         approval.BranchModeContinue,
+			DeliveryMode:       approval.DeliveryModeAutoMergeOnGreen,
+			DeliveryGuardrails: approval.DeliveryGuardrails{
+				AllowedPaths:    allowedPaths,
+				MaxFiles:        10,
+				MaxChangedLines: 500,
+				RequireGreenCI:  true,
+			},
+			Quotas: approval.QuotaPolicy{Daily: approval.QuotaWindow{MaxRuns: 10}},
+		}
+		_, err = a.d.schedules.Upsert(spec, base)
+		scheduleTestOK(t, err)
+
+		ep1 := "sched-20261231t100000z-aaaa1111"
+		scheduleTestOK(t, os.MkdirAll(filepath.Join(wsRoot, ep1), 0o755))
+		scheduleTestOK(t, a.d.schedules.RecordStart(schedID, ep1, base))
+		scheduleTestOK(t, a.d.schedules.RecordFinish(schedID, ep1, outcomeOK, 0, "episode finished", base.Add(time.Minute)))
+		scheduleTestOK(t, a.d.schedules.RecordDelivery(schedID, strings.Repeat("a", 40), "downgraded_to_draft", 2793, "https://github.com/sunholo-data/ailang-world/pull/2793", deliveryNote, base.Add(time.Minute)))
+		_, err = a.d.schedules.SetAwaitingReview(schedID, ep1, base.Add(time.Minute))
+		scheduleTestOK(t, err)
+
+		return rig{
+			a:             a,
+			repoDir:       repoDir,
+			schedID:       schedID,
+			ep1:           ep1,
+			spec:          spec,
+			base:          base,
+			missionBranch: missionBranch,
+			launched:      &launched,
+		}
+	}
+
+	const prFilesDocsAndLog = `{"isDraft":true,"changedFiles":2,"additions":12,"deletions":3,"files":[{"path":"docs/guide.md","additions":10,"deletions":2},{"path":"design_docs/docs-mission-log.md","additions":2,"deletions":1}]}`
+	const greenChecks = `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]}`
+	const pendingChecks = `{"statusCheckRollup":[{"status":"IN_PROGRESS","conclusion":""}]}`
+	const failedChecks = `{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]}`
+
+	t.Run("unchanged-allowed-paths-does-not-recheck-or-promote", func(t *testing.T) {
+		r := setupDowngraded(t, []string{"docs/**"}, true, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`)
+		ctx := boundedTestContext(t)
+		logPath := installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			prFilesJSON: prFilesDocsAndLog,
+			checksJSON:  greenChecks,
+		})
+
+		r.a.d.runSchedulerTick(ctx, r.base.Add(15*time.Minute))
+
+		rec, _ := r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "downgraded_to_draft" || rec.AwaitingReviewEpisode != r.ep1 {
+			t.Fatalf("expected unchanged allowed_paths to remain downgraded awaiting review, got %+v", rec)
+		}
+		cmds := readFakeGHLog(t, logPath)
+		for _, c := range cmds {
+			if strings.Contains(c, "--json isDraft,files") || strings.Contains(c, "pr ready") || strings.Contains(c, "pr merge") {
+				t.Fatalf("unchanged allowed_paths must not inspect files, ready, or merge; got gh cmds %v", cmds)
+			}
+		}
+	})
+
+	t.Run("widened-allowed-paths-with-green-ci-promotes-and-merges", func(t *testing.T) {
+		r := setupDowngraded(t, []string{"docs/**"}, true, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`)
+		ctx := boundedTestContext(t)
+
+		// Operator widens allowed_paths to include design_docs/docs-mission-log.md.
+		r.spec.DeliveryGuardrails.AllowedPaths = []string{"docs/**", "design_docs/docs-mission-log.md"}
+		_, err := r.a.d.schedules.Upsert(r.spec, r.base.Add(5*time.Minute))
+		scheduleTestOK(t, err)
+
+		logPath := installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			prFilesJSON: prFilesDocsAndLog,
+			checksJSON:  greenChecks,
+		})
+
+		r.a.d.runSchedulerTick(ctx, r.base.Add(15*time.Minute))
+
+		rec, _ := r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "merged" {
+			t.Fatalf("expected merged after allowed_paths re-check, got %q (note=%q)", rec.LastDeliveryStatus, rec.LastDeliveryNote)
+		}
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("expected AwaitingReviewEpisode cleared after merge, got %q", rec.AwaitingReviewEpisode)
+		}
+		if rec.LastDeliveryAllowedPathsSHA != "" {
+			t.Fatalf("expected LastDeliveryAllowedPathsSHA cleared after merge, got %q", rec.LastDeliveryAllowedPathsSHA)
+		}
+		if _, err := worktree.Output(ctx, "git", []string{"-C", r.repoDir, "show-ref", "--verify", "refs/heads/" + r.missionBranch}); err == nil {
+			t.Fatalf("expected stale local mission branch %s to be deleted after merge", r.missionBranch)
+		}
+		if len(*r.launched) != 1 {
+			t.Fatalf("expected next scheduled run to launch immediately after unblock, got %d launches", len(*r.launched))
+		}
+		cmds := readFakeGHLog(t, logPath)
+		joined := strings.Join(cmds, "\n")
+		if !strings.Contains(joined, "pr ready 2793") || !strings.Contains(joined, "pr merge 2793 --squash --delete-branch") {
+			t.Fatalf("expected gh pr ready and gh pr merge, got:\n%s", joined)
+		}
+	})
+
+	t.Run("widened-allowed-paths-with-pending-ci-arms-auto-merge", func(t *testing.T) {
+		r := setupDowngraded(t, []string{"docs/**"}, true, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`)
+		ctx := boundedTestContext(t)
+
+		r.spec.DeliveryGuardrails.AllowedPaths = []string{"docs/**", "design_docs/**"}
+		_, err := r.a.d.schedules.Upsert(r.spec, r.base.Add(5*time.Minute))
+		scheduleTestOK(t, err)
+
+		logPath := installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			prFilesJSON: prFilesDocsAndLog,
+			checksJSON:  pendingChecks,
+		})
+
+		r.a.d.runSchedulerTick(ctx, r.base.Add(15*time.Minute))
+
+		rec, _ := r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "auto_merge_armed" {
+			t.Fatalf("expected auto_merge_armed, got %q (note=%q)", rec.LastDeliveryStatus, rec.LastDeliveryNote)
+		}
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("expected AwaitingReviewEpisode cleared on auto_merge_armed, got %q", rec.AwaitingReviewEpisode)
+		}
+		cmds := strings.Join(readFakeGHLog(t, logPath), "\n")
+		if !strings.Contains(cmds, "pr ready 2793") || !strings.Contains(cmds, "pr merge 2793 --auto --squash --delete-branch") {
+			t.Fatalf("expected gh pr ready + --auto merge, got:\n%s", cmds)
+		}
+	})
+
+	t.Run("widened-allowed-paths-with-pending-ci-and-no-auto-merge-moves-to-awaiting-ci-then-merges", func(t *testing.T) {
+		r := setupDowngraded(t, []string{"docs/**"}, true, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`)
+		ctx := boundedTestContext(t)
+
+		r.spec.DeliveryGuardrails.AllowedPaths = []string{"docs/**", "design_docs/**"}
+		_, err := r.a.d.schedules.Upsert(r.spec, r.base.Add(5*time.Minute))
+		scheduleTestOK(t, err)
+
+		installFakeGH(t, fakeGHConfig{
+			prStateJSON:  `{"state":"OPEN"}`,
+			prFilesJSON:  prFilesDocsAndLog,
+			checksJSON:   pendingChecks,
+			autoMergeErr: "auto-merge not enabled on repo",
+		})
+
+		r.a.d.runSchedulerTick(ctx, r.base.Add(15*time.Minute))
+
+		rec, _ := r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "awaiting_ci" {
+			t.Fatalf("expected awaiting_ci when --auto unavailable, got %q", rec.LastDeliveryStatus)
+		}
+		if rec.AwaitingReviewEpisode != r.ep1 {
+			t.Fatalf("expected AwaitingReviewEpisode preserved while awaiting_ci, got %q", rec.AwaitingReviewEpisode)
+		}
+
+		// Subsequent tick once CI turns green squash-merges via the normal awaiting_ci path.
+		installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			checksJSON:  greenChecks,
+		})
+		r.a.d.runSchedulerTick(ctx, r.base.Add(20*time.Minute))
+
+		rec, _ = r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "merged" || rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("expected awaiting_ci PR to merge once green, got status=%q awaiting=%q", rec.LastDeliveryStatus, rec.AwaitingReviewEpisode)
+		}
+	})
+
+	t.Run("widened-allowed-paths-still-violating-updates-note-and-stops-looping", func(t *testing.T) {
+		r := setupDowngraded(t, []string{"docs/**"}, true, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`)
+		ctx := boundedTestContext(t)
+
+		// Widen to README.md, still excluding design_docs/docs-mission-log.md.
+		r.spec.DeliveryGuardrails.AllowedPaths = []string{"docs/**", "README.md"}
+		_, err := r.a.d.schedules.Upsert(r.spec, r.base.Add(5*time.Minute))
+		scheduleTestOK(t, err)
+
+		logPath1 := installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			prFilesJSON: prFilesDocsAndLog,
+			checksJSON:  greenChecks,
+		})
+		r.a.d.runSchedulerTick(ctx, r.base.Add(15*time.Minute))
+
+		rec, _ := r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "downgraded_to_draft" || rec.AwaitingReviewEpisode != r.ep1 {
+			t.Fatalf("still-violating PR must stay downgraded_to_draft awaiting review, got %+v", rec)
+		}
+		if rec.LastDeliveryAllowedPathsSHA != schedule.AllowedPathsDigest(r.spec.DeliveryGuardrails.AllowedPaths) {
+			t.Fatalf("expected LastDeliveryAllowedPathsSHA updated to current digest, got %q", rec.LastDeliveryAllowedPathsSHA)
+		}
+		cmds1 := strings.Join(readFakeGHLog(t, logPath1), "\n")
+		if strings.Contains(cmds1, "pr ready") || strings.Contains(cmds1, "pr merge") {
+			t.Fatalf("still-violating PR must never call pr ready or pr merge:\n%s", cmds1)
+		}
+
+		// Next tick with no further allowed_paths change must not re-fetch PR files.
+		logPath2 := installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			prFilesJSON: prFilesDocsAndLog,
+			checksJSON:  greenChecks,
+		})
+		r.a.d.runSchedulerTick(ctx, r.base.Add(20*time.Minute))
+		cmds2 := strings.Join(readFakeGHLog(t, logPath2), "\n")
+		if strings.Contains(cmds2, "--json isDraft,files") {
+			t.Fatalf("subsequent tick with unchanged allowed_paths must not re-fetch files:\n%s", cmds2)
+		}
+	})
+
+	t.Run("widened-allowed-paths-with-failed-ci-stays-draft", func(t *testing.T) {
+		r := setupDowngraded(t, []string{"docs/**"}, true, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`)
+		ctx := boundedTestContext(t)
+
+		r.spec.DeliveryGuardrails.AllowedPaths = []string{"docs/**", "design_docs/**"}
+		_, err := r.a.d.schedules.Upsert(r.spec, r.base.Add(5*time.Minute))
+		scheduleTestOK(t, err)
+
+		logPath := installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			prFilesJSON: prFilesDocsAndLog,
+			checksJSON:  failedChecks,
+		})
+		r.a.d.runSchedulerTick(ctx, r.base.Add(15*time.Minute))
+
+		rec, _ := r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "downgraded_to_draft" || !strings.Contains(rec.LastDeliveryNote, "CI checks failed") {
+			t.Fatalf("red CI must stay downgraded_to_draft with CI note, got status=%q note=%q", rec.LastDeliveryStatus, rec.LastDeliveryNote)
+		}
+		cmds := strings.Join(readFakeGHLog(t, logPath), "\n")
+		if strings.Contains(cmds, "pr ready") || strings.Contains(cmds, "pr merge") {
+			t.Fatalf("red CI must never call pr ready or pr merge:\n%s", cmds)
+		}
+	})
+
+	t.Run("truncated-pr-file-list-fails-closed", func(t *testing.T) {
+		r := setupDowngraded(t, []string{"docs/**"}, true, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`)
+		ctx := boundedTestContext(t)
+
+		r.spec.DeliveryGuardrails.AllowedPaths = []string{"docs/**", "design_docs/**"}
+		_, err := r.a.d.schedules.Upsert(r.spec, r.base.Add(5*time.Minute))
+		scheduleTestOK(t, err)
+
+		logPath := installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			prFilesJSON: `{"isDraft":true,"changedFiles":120,"additions":12,"deletions":3,"files":[{"path":"docs/guide.md","additions":10,"deletions":2}]}`,
+			checksJSON:  greenChecks,
+		})
+		r.a.d.runSchedulerTick(ctx, r.base.Add(15*time.Minute))
+
+		rec, _ := r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "downgraded_to_draft" || rec.AwaitingReviewEpisode != r.ep1 {
+			t.Fatalf("truncated PR file list must fail closed in draft, got %+v", rec)
+		}
+		cmds := strings.Join(readFakeGHLog(t, logPath), "\n")
+		if strings.Contains(cmds, "pr ready") || strings.Contains(cmds, "pr merge") {
+			t.Fatalf("truncated PR file list must never call pr ready or pr merge:\n%s", cmds)
+		}
+	})
+
+	t.Run("non-allowed-paths-downgrade-or-failed-episode-never-promotes", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			outcomeOK bool
+			note      string
+		}{
+			{"ci-failure-downgrade", true, "CI checks failed (require_green_ci)"},
+			{"failed-episode-downgrade", false, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				r := setupDowngraded(t, []string{"docs/**"}, tc.outcomeOK, tc.note)
+				ctx := boundedTestContext(t)
+
+				r.spec.DeliveryGuardrails.AllowedPaths = []string{"docs/**", "design_docs/**"}
+				_, err := r.a.d.schedules.Upsert(r.spec, r.base.Add(5*time.Minute))
+				scheduleTestOK(t, err)
+
+				logPath := installFakeGH(t, fakeGHConfig{
+					prStateJSON: `{"state":"OPEN"}`,
+					prFilesJSON: prFilesDocsAndLog,
+					checksJSON:  greenChecks,
+				})
+				r.a.d.runSchedulerTick(ctx, r.base.Add(15*time.Minute))
+
+				rec, _ := r.a.d.schedules.Get(r.schedID)
+				if rec.LastDeliveryStatus != "downgraded_to_draft" || rec.AwaitingReviewEpisode != r.ep1 {
+					t.Fatalf("must stay downgraded_to_draft awaiting review, got %+v", rec)
+				}
+				cmds := strings.Join(readFakeGHLog(t, logPath), "\n")
+				if strings.Contains(cmds, "--json isDraft,files") || strings.Contains(cmds, "pr ready") || strings.Contains(cmds, "pr merge") {
+					t.Fatalf("must not recheck or promote, got:\n%s", cmds)
+				}
+			})
+		}
+	})
+
+	t.Run("transient-pr-ready-error-retries-on-next-tick", func(t *testing.T) {
+		r := setupDowngraded(t, []string{"docs/**"}, true, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`)
+		ctx := boundedTestContext(t)
+
+		r.spec.DeliveryGuardrails.AllowedPaths = []string{"docs/**", "design_docs/**"}
+		_, err := r.a.d.schedules.Upsert(r.spec, r.base.Add(5*time.Minute))
+		scheduleTestOK(t, err)
+
+		installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			prFilesJSON: prFilesDocsAndLog,
+			checksJSON:  greenChecks,
+			prReadyErr:  "temporary 502 from GitHub",
+		})
+		r.a.d.runSchedulerTick(ctx, r.base.Add(15*time.Minute))
+
+		rec, _ := r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "downgraded_to_draft" || rec.AwaitingReviewEpisode != r.ep1 {
+			t.Fatalf("transient pr ready error must keep downgraded_to_draft, got %+v", rec)
+		}
+
+		// Next tick succeeds once GitHub recovers because LastDeliveryAllowedPathsSHA was not advanced.
+		installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			prFilesJSON: prFilesDocsAndLog,
+			checksJSON:  greenChecks,
+		})
+		r.a.d.runSchedulerTick(ctx, r.base.Add(20*time.Minute))
+
+		rec, _ = r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "merged" || rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("retry after transient pr ready error must merge, got status=%q awaiting=%q", rec.LastDeliveryStatus, rec.AwaitingReviewEpisode)
+		}
+	})
+
+	t.Run("legacy-record-without-allowed-paths-sha-rechecks-once-and-promotes", func(t *testing.T) {
+		r := setupDowngraded(t, []string{"docs/**", "design_docs/**"}, true, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`)
+		ctx := boundedTestContext(t)
+
+		// Strip last_delivery_allowed_paths_sha from schedules.json to simulate a pre-upgrade record on disk.
+		schedPath := r.a.d.schedulesPath()
+		raw, err := os.ReadFile(schedPath)
+		scheduleTestOK(t, err)
+		var doc map[string]any
+		scheduleTestOK(t, json.Unmarshal(raw, &doc))
+		schedulesMap := doc["schedules"].(map[string]any)
+		entry := schedulesMap[r.schedID].(map[string]any)
+		delete(entry, "last_delivery_allowed_paths_sha")
+		rewritten, err := json.MarshalIndent(doc, "", "  ")
+		scheduleTestOK(t, err)
+		scheduleTestOK(t, os.WriteFile(schedPath, rewritten, 0o600))
+		future := time.Now().Add(2 * time.Second)
+		scheduleTestOK(t, os.Chtimes(schedPath, future, future))
+
+		installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			prFilesJSON: prFilesDocsAndLog,
+			checksJSON:  greenChecks,
+		})
+		r.a.d.runSchedulerTick(ctx, r.base.Add(15*time.Minute))
+
+		rec, _ := r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "merged" || rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("legacy record without digest must re-check and merge, got status=%q awaiting=%q", rec.LastDeliveryStatus, rec.AwaitingReviewEpisode)
+		}
+	})
+
+	t.Run("hands-free-schedule-rechecks-downgraded-pr-on-allowed-paths-change", func(t *testing.T) {
+		r := setupDowngraded(t, []string{"docs/**"}, true, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`)
+		ctx := boundedTestContext(t)
+
+		// Convert to hands-free (PauseUntilFinished=false) and clear AwaitingReviewEpisode.
+		r.spec.PauseUntilFinished = false
+		r.spec.DeliveryGuardrails.AllowedPaths = []string{"docs/**", "design_docs/**"}
+		_, err := r.a.d.schedules.Upsert(r.spec, r.base.Add(5*time.Minute))
+		scheduleTestOK(t, err)
+		_, err = r.a.d.schedules.SetAwaitingReview(r.schedID, "", r.base.Add(5*time.Minute))
+		scheduleTestOK(t, err)
+
+		installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			prFilesJSON: prFilesDocsAndLog,
+			checksJSON:  greenChecks,
+		})
+		r.a.d.runSchedulerTick(ctx, r.base.Add(15*time.Minute))
+
+		rec, _ := r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "merged" {
+			t.Fatalf("hands-free schedule must re-check and merge downgraded PR on allowed_paths change, got %q", rec.LastDeliveryStatus)
+		}
+	})
 }

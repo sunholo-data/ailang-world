@@ -151,23 +151,268 @@ func (d *Daemon) missionBranchExists(ctx context.Context, rec schedule.ScheduleR
 	return strings.TrimSpace(rec.LastMissionCommit) != ""
 }
 
+// isAllowedPathsDowngradeNote reports whether a recorded delivery downgrade note
+// indicates a delivery_guardrails.allowed_paths refusal.
+func isAllowedPathsDowngradeNote(note string) bool {
+	return strings.Contains(strings.ToLower(note), "outside allowed_paths")
+}
+
+type prDiffSummary struct {
+	IsDraft      *bool
+	Files        []string
+	ChangedFiles int
+	Additions    int
+	Deletions    int
+	Complete     bool
+}
+
+func (s prDiffSummary) totalLines() int {
+	return s.Additions + s.Deletions
+}
+
+// fetchPRDiffSummary queries GitHub for the live PR's draft state, changed file
+// paths, and total changed lines. If GitHub's returned files list is empty or
+// truncated relative to changedFiles, Complete is false so callers fail closed.
+func fetchPRDiffSummary(ctx context.Context, repoDir string, prNum int) (prDiffSummary, error) {
+	if prNum <= 0 || strings.TrimSpace(repoDir) == "" {
+		return prDiffSummary{}, fmt.Errorf("invalid PR diff lookup args")
+	}
+	out, err := runGH(ctx, repoDir, "pr", "view", strconv.Itoa(prNum), "--json", "isDraft,files,changedFiles,additions,deletions")
+	if err != nil {
+		return prDiffSummary{}, err
+	}
+	var parsed struct {
+		IsDraft *bool `json:"isDraft"`
+		Files   []struct {
+			Path      string `json:"path"`
+			Additions int    `json:"additions"`
+			Deletions int    `json:"deletions"`
+		} `json:"files"`
+		ChangedFiles int `json:"changedFiles"`
+		Additions    int `json:"additions"`
+		Deletions    int `json:"deletions"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		return prDiffSummary{}, err
+	}
+	files := make([]string, 0, len(parsed.Files))
+	fileLines := 0
+	allPathsNonEmpty := true
+	for _, f := range parsed.Files {
+		if strings.TrimSpace(f.Path) == "" {
+			allPathsNonEmpty = false
+			break
+		}
+		files = append(files, f.Path)
+		if f.Additions > 0 {
+			fileLines += f.Additions
+		}
+		if f.Deletions > 0 {
+			fileLines += f.Deletions
+		}
+	}
+	additions := parsed.Additions
+	deletions := parsed.Deletions
+	if additions == 0 && deletions == 0 && fileLines > 0 {
+		additions = fileLines
+	}
+	complete := allPathsNonEmpty &&
+		len(files) > 0 &&
+		parsed.ChangedFiles > 0 &&
+		parsed.ChangedFiles == len(files) &&
+		additions >= 0 &&
+		deletions >= 0
+	return prDiffSummary{
+		IsDraft:      parsed.IsDraft,
+		Files:        files,
+		ChangedFiles: parsed.ChangedFiles,
+		Additions:    additions,
+		Deletions:    deletions,
+		Complete:     complete,
+	}, nil
+}
+
+// reconcileDowngradedPR re-evaluates an open PR that was downgraded to draft
+// because of an allowed_paths refusal after delivery_guardrails.allowed_paths
+// changed. It follows the Z3-verified DowngradedPRPromotionAction law.
+func (d *Daemon) reconcileDowngradedPR(ctx context.Context, rec schedule.ScheduleRecord, repoDir, baseBranch string, nowUTC time.Time) (schedule.ScheduleRecord, bool) {
+	diff, err := fetchPRDiffSummary(ctx, repoDir, rec.LastPRNumber)
+	if err != nil {
+		return rec, false
+	}
+
+	staticGuardrails := rec.Spec.DeliveryGuardrails
+	staticGuardrails.RequireGreenCI = false
+	guardrailsAllowed := false
+	guardrailReason := "PR file list incomplete or truncated; manual review required"
+	if diff.Complete {
+		guardrailsAllowed, guardrailReason = approval.EvaluateDeliveryGuardrails(staticGuardrails, diff.Files, diff.totalLines(), true)
+	}
+
+	ciStatus := ""
+	noChecksClean := false
+	if diff.Complete && guardrailsAllowed {
+		ciStatus = classifyPRChecks(ctx, repoDir, rec.LastPRNumber)
+		if ciStatus == "pending" && rec.Spec.AllowAutonomous {
+			noChecksClean = prMergeStateCleanWithNoChecks(ctx, repoDir, rec.LastPRNumber, nowUTC)
+		}
+	}
+
+	action := schedule.DowngradedPRPromotionAction(diff.Complete, guardrailsAllowed, ciStatus, noChecksClean)
+	switch action {
+	case schedule.DowngradedActionKeepDraftGuardrails:
+		_ = d.schedules.RecordDelivery(
+			rec.Spec.ID,
+			"",
+			"downgraded_to_draft",
+			rec.LastPRNumber,
+			rec.LastPRURL,
+			guardrailReason,
+			nowUTC,
+		)
+		if updated, ok := d.schedules.Get(rec.Spec.ID); ok {
+			return updated, false
+		}
+		return rec, false
+
+	case schedule.DowngradedActionKeepDraftCIFailed:
+		_ = d.schedules.RecordDelivery(
+			rec.Spec.ID,
+			"",
+			"downgraded_to_draft",
+			rec.LastPRNumber,
+			rec.LastPRURL,
+			"CI checks failed (require_green_ci)",
+			nowUTC,
+		)
+		if updated, ok := d.schedules.Get(rec.Spec.ID); ok {
+			return updated, false
+		}
+		return rec, false
+
+	case schedule.DowngradedActionReadyAndMerge:
+		if diff.IsDraft == nil || *diff.IsDraft {
+			if _, err := runGH(ctx, repoDir, "pr", "ready", strconv.Itoa(rec.LastPRNumber)); err != nil {
+				return rec, false
+			}
+		}
+		if _, err := runGH(ctx, repoDir, "pr", "merge", strconv.Itoa(rec.LastPRNumber), "--squash", "--delete-branch"); err != nil {
+			_ = d.schedules.RecordDelivery(
+				rec.Spec.ID,
+				"",
+				"awaiting_ci",
+				rec.LastPRNumber,
+				rec.LastPRURL,
+				fmt.Sprintf("PR #%d promoted after allowed_paths re-check; awaiting merge (%v)", rec.LastPRNumber, err),
+				nowUTC,
+			)
+			if updated, ok := d.schedules.Get(rec.Spec.ID); ok {
+				return updated, false
+			}
+			return rec, false
+		}
+		if baseBranch != "" {
+			_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "fetch", "origin", baseBranch})
+			_, _ = worktree.Output(ctx, "git", []string{"-C", repoDir, "merge", "--ff-only", "origin/" + baseBranch})
+		}
+		_ = d.schedules.RecordDelivery(
+			rec.Spec.ID,
+			"",
+			"merged",
+			rec.LastPRNumber,
+			rec.LastPRURL,
+			fmt.Sprintf("squash-merged PR #%d on green CI after allowed_paths re-check", rec.LastPRNumber),
+			nowUTC,
+		)
+		if effectiveBranchMode(rec.Spec) == approval.BranchModeContinue && rec.ActiveEpisode == "" {
+			resetLocalMissionBranch(ctx, repoDir, missionBranchForSpec(rec.Spec))
+		}
+		if rec.AwaitingReviewEpisode != "" {
+			if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, "", nowUTC); err == nil {
+				return updated, true
+			}
+		}
+		if updated, ok := d.schedules.Get(rec.Spec.ID); ok {
+			return updated, true
+		}
+		rec.AwaitingReviewEpisode = ""
+		return rec, true
+
+	default: // schedule.DowngradedActionReadyAndArmAuto
+		if diff.IsDraft == nil || *diff.IsDraft {
+			if _, err := runGH(ctx, repoDir, "pr", "ready", strconv.Itoa(rec.LastPRNumber)); err != nil {
+				return rec, false
+			}
+		}
+		if _, err := runGH(ctx, repoDir, "pr", "merge", strconv.Itoa(rec.LastPRNumber), "--auto", "--squash", "--delete-branch"); err != nil {
+			_ = d.schedules.RecordDelivery(
+				rec.Spec.ID,
+				"",
+				"awaiting_ci",
+				rec.LastPRNumber,
+				rec.LastPRURL,
+				fmt.Sprintf("PR #%d promoted after allowed_paths re-check; awaiting green CI", rec.LastPRNumber),
+				nowUTC,
+			)
+			if updated, ok := d.schedules.Get(rec.Spec.ID); ok {
+				return updated, false
+			}
+			return rec, false
+		}
+		_ = d.schedules.RecordDelivery(
+			rec.Spec.ID,
+			"",
+			"auto_merge_armed",
+			rec.LastPRNumber,
+			rec.LastPRURL,
+			fmt.Sprintf("auto-merge armed on PR #%d after allowed_paths re-check", rec.LastPRNumber),
+			nowUTC,
+		)
+		if rec.AwaitingReviewEpisode != "" {
+			if updated, err := d.schedules.SetAwaitingReview(rec.Spec.ID, "", nowUTC); err == nil {
+				return updated, true
+			}
+		}
+		if updated, ok := d.schedules.Get(rec.Spec.ID); ok {
+			return updated, true
+		}
+		rec.AwaitingReviewEpisode = ""
+		return rec, true
+	}
+}
+
 // reconcileAwaitingCIPR checks whether a schedule's open PR has since been
 // merged or closed on GitHub — or, for `awaiting_ci` `auto_merge_on_green_ci`
 // schedules on repos where `gh pr merge --auto` is unavailable (no branch
 // protection rule), directly squash-merges the open PR once all CI checks are
-// green. When `AwaitingReviewEpisode` is set, it reconciles `awaiting_ci`,
+// green. For an open `downgraded_to_draft` PR that was refused solely by
+// `allowed_paths`, it also re-checks delivery_guardrails whenever
+// `allowed_paths` changes and promotes the PR out of draft when it now passes.
+// When `AwaitingReviewEpisode` is set, it reconciles `awaiting_ci`,
 // `downgraded_to_draft`, and `draft_pr` PRs and clears `awaiting_review_episode`
 // on resolution. When `AwaitingReviewEpisode` is empty (hands-free schedules),
-// it reconciles `awaiting_ci` PRs non-blockingly. When resolved, it updates
-// delivery state (marking "merged" or "closed"), deletes any stale local
-// mission branch for `branch_mode: "continue"` when idle, and returns the
-// updated record with resolved=true.
+// it reconciles `awaiting_ci` PRs and changed-allowed_paths `downgraded_to_draft`
+// PRs non-blockingly. When resolved, it updates delivery state (marking
+// "merged", "closed", or "auto_merge_armed"), deletes any stale local mission
+// branch for `branch_mode: "continue"` when idle, and returns the updated
+// record with resolved=true.
 func (d *Daemon) reconcileAwaitingCIPR(ctx context.Context, rec schedule.ScheduleRecord, nowUTC time.Time) (schedule.ScheduleRecord, bool) {
 	if rec.LastOutcome == schedule.OutcomeFailed || rec.LastPRNumber <= 0 {
 		return rec, false
 	}
+	currentAllowedPathsSHA := schedule.AllowedPathsDigest(rec.Spec.DeliveryGuardrails.AllowedPaths)
+	allowedPathsChanged := schedule.AllowedPathsDigestChanged(rec.LastDeliveryAllowedPathsSHA, currentAllowedPathsSHA)
+	recheckDowngraded := schedule.DowngradedPRRecheckAllowed(
+		rec.LastOutcome,
+		effectiveDeliveryMode(rec.Spec),
+		rec.Spec.AllowAutonomous,
+		rec.LastDeliveryStatus,
+		rec.LastPRNumber,
+		isAllowedPathsDowngradeNote(rec.LastDeliveryNote),
+		allowedPathsChanged,
+	)
 	if rec.AwaitingReviewEpisode == "" {
-		if rec.LastDeliveryStatus != "awaiting_ci" {
+		if rec.LastDeliveryStatus != "awaiting_ci" && !recheckDowngraded {
 			return rec, false
 		}
 	} else {
@@ -185,6 +430,9 @@ func (d *Daemon) reconcileAwaitingCIPR(ctx context.Context, rec schedule.Schedul
 		return rec, false
 	}
 	state := missionPRState(ctx, repoDir, rec.LastPRNumber)
+	if state == "OPEN" && recheckDowngraded {
+		return d.reconcileDowngradedPR(ctx, rec, repoDir, baseBranch, nowUTC)
+	}
 	directMerged := false
 	if state == "OPEN" && rec.LastDeliveryStatus == "awaiting_ci" && effectiveDeliveryMode(rec.Spec) == approval.DeliveryModeAutoMergeOnGreen {
 		checks := classifyPRChecks(ctx, repoDir, rec.LastPRNumber)

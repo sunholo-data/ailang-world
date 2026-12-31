@@ -38,3 +38,86 @@ tests [
   ((1, 1, false, 60), false), ((1, 1, true, 0), false)
 ]
 { started > 0 && started == recorded && lastEnded && quietSeconds >= 60 }
+
+export func allowedPathsDigestChanged(recordedDigest: string, currentDigest: string) -> bool ! {}
+ensures { result == (currentDigest != "" && (recordedDigest == "" || recordedDigest != currentDigest)) }
+tests [
+  (("", "abc123"), true),
+  (("abc123", "def456"), true),
+  (("abc123", "abc123"), false),
+  (("abc123", ""), false),
+  (("", ""), false)
+]
+{ currentDigest != "" && (recordedDigest == "" || recordedDigest != currentDigest) }
+
+export func downgradedPRRecheckAllowed(
+  outcome: string,
+  deliveryMode: string,
+  allowAutonomous: bool,
+  deliveryStatus: string,
+  prNumber: int,
+  allowedPathsDowngrade: bool,
+  allowedPathsChanged: bool
+) -> bool ! {}
+requires { prNumber >= 0 }
+ensures {
+  result == (
+    outcome == "ok" &&
+    deliveryMode == "auto_merge_on_green_ci" &&
+    allowAutonomous &&
+    deliveryStatus == "downgraded_to_draft" &&
+    prNumber > 0 &&
+    allowedPathsDowngrade &&
+    allowedPathsChanged
+  )
+}
+tests [
+  (("ok", "auto_merge_on_green_ci", true, "downgraded_to_draft", 42, true, true), true),
+  (("failed", "auto_merge_on_green_ci", true, "downgraded_to_draft", 42, true, true), false),
+  (("ok", "auto_draft_pr", true, "downgraded_to_draft", 42, true, true), false),
+  (("ok", "auto_merge_on_green_ci", false, "downgraded_to_draft", 42, true, true), false),
+  (("ok", "auto_merge_on_green_ci", true, "awaiting_ci", 42, true, true), false),
+  (("ok", "auto_merge_on_green_ci", true, "downgraded_to_draft", 0, true, true), false),
+  (("ok", "auto_merge_on_green_ci", true, "downgraded_to_draft", 42, false, true), false),
+  (("ok", "auto_merge_on_green_ci", true, "downgraded_to_draft", 42, true, false), false)
+]
+{
+  outcome == "ok" &&
+  deliveryMode == "auto_merge_on_green_ci" &&
+  allowAutonomous &&
+  deliveryStatus == "downgraded_to_draft" &&
+  prNumber > 0 &&
+  allowedPathsDowngrade &&
+  allowedPathsChanged
+}
+
+export func downgradedPRPromotionAction(
+  filesComplete: bool,
+  guardrailsAllowed: bool,
+  ciStatus: string,
+  noChecksClean: bool
+) -> string ! {}
+ensures {
+  result == (
+    if !filesComplete || !guardrailsAllowed then "keep_draft_guardrails"
+    else if ciStatus == "failed" then "keep_draft_ci_failed"
+    else if ciStatus == "green" || (ciStatus == "pending" && noChecksClean) then "ready_and_merge"
+    else "ready_and_arm_auto"
+  )
+}
+tests [
+  ((false, true, "green", false), "keep_draft_guardrails"),
+  ((true, false, "green", false), "keep_draft_guardrails"),
+  ((true, true, "failed", false), "keep_draft_ci_failed"),
+  ((true, true, "failed", true), "keep_draft_ci_failed"),
+  ((true, true, "green", false), "ready_and_merge"),
+  ((true, true, "pending", true), "ready_and_merge"),
+  ((true, true, "pending", false), "ready_and_arm_auto"),
+  ((true, true, "", false), "ready_and_arm_auto")
+]
+{
+  if !filesComplete || !guardrailsAllowed then "keep_draft_guardrails"
+  else if ciStatus == "failed" then "keep_draft_ci_failed"
+  else if ciStatus == "green" || (ciStatus == "pending" && noChecksClean) then "ready_and_merge"
+  else "ready_and_arm_auto"
+}
