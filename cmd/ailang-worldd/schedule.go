@@ -43,6 +43,7 @@ Manage standing schedules and multi-window quotas (<worldDir>/schedules.json):
   ailang-worldd schedule remove <id> [--schedules-file P] [--json]
   ailang-worldd schedule run-now <id> [--schedules-file P] [--presets-dir D] [--addr HOST:PORT]
 
+awaiting_review: the listed episode needs review before the next scheduled run.
 blocked: the schedule was due and was not launched; kind and detail say why (awaiting_review, overlap, cooldown, quota, breaker_limit, allowance, exec_profile, claude_token)
 claude_token means the daemon needs CLAUDE_CODE_OAUTH_TOKEN. Run claude setup-token and save the export in ~/.config/ailang/secrets.env with mode 600.
 exec_profile means the preset names an exec profile left out at startup that is still being retried.
@@ -83,6 +84,10 @@ func runSchedule(args []string, stdout, stderr io.Writer, env sessionEnv) int {
 }
 
 type scheduleCLIItem struct {
+	AwaitingReviewEpisode string `json:"awaiting_review_episode,omitempty"`
+	LastDeliveryStatus    string `json:"last_delivery_status,omitempty"`
+	LastPRNumber          int    `json:"last_pr_number,omitempty"`
+
 	Blocked       schedule.BlockState          `json:"blocked,omitzero"`
 	Spec          approval.ScheduleSpec        `json:"spec"`
 	Paused        bool                         `json:"paused"`
@@ -98,6 +103,10 @@ type scheduleCLIItem struct {
 
 func makeScheduleCLIItem(st *schedule.Store, rec schedule.ScheduleRecord, now time.Time) scheduleCLIItem {
 	return scheduleCLIItem{
+		AwaitingReviewEpisode: rec.AwaitingReviewEpisode,
+		LastDeliveryStatus:    rec.LastDeliveryStatus,
+		LastPRNumber:          rec.LastPRNumber,
+
 		Blocked:       rec.Blocked,
 		Spec:          rec.Spec,
 		Paused:        rec.Paused,
@@ -152,6 +161,8 @@ func runScheduleList(args []string, stdout, stderr io.Writer, env sessionEnv) in
 		state := "active"
 		if it.Paused {
 			state = "paused"
+		} else if it.AwaitingReviewEpisode != "" {
+			state = "awaiting_review"
 		}
 		trigger := it.Spec.TriggerKind
 		switch it.Spec.TriggerKind {
@@ -178,6 +189,16 @@ func runScheduleList(args []string, stdout, stderr io.Writer, env sessionEnv) in
 			it.Usage.WeeklyRuns, it.Spec.Quotas.Weekly.MaxRuns,
 			it.Usage.MonthlyRuns, it.Spec.Quotas.Monthly.MaxRuns,
 			harmSuffix)
+		if it.AwaitingReviewEpisode != "" {
+			fmt.Fprintf(stdout, "  review episode: %s\n", it.AwaitingReviewEpisode)
+		}
+		if it.LastDeliveryStatus == "downgraded_to_draft" {
+			pr := ""
+			if it.LastPRNumber > 0 {
+				pr = fmt.Sprintf(" (PR #%d)", it.LastPRNumber)
+			}
+			fmt.Fprintf(stdout, "  last delivery: %s%s\n", it.LastDeliveryStatus, pr)
+		}
 		if len(it.Spec.FallbackPresets) > 0 {
 			fmt.Fprintf(stdout, "  fallbacks: %s\n", strings.Join(it.Spec.FallbackPresets, ", "))
 		}
