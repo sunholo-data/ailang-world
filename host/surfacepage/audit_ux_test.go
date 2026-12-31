@@ -215,6 +215,53 @@ const composer = require('./composer.js');
   assert.match(html, /Fix with World Assistant/);
 }
 
+// A poll should preserve the disclosure and never redirect Fix to another repo.
+{
+  const doc = {};
+  const control = dataset => ({dataset, focus() { doc.activeElement = this; }});
+  const health = control({});
+  let details;
+  const slot = {
+    ownerDocument: doc,
+    contains: el => !!el && details?.contains(el),
+    querySelector: key => key === '[data-refusal-diagnostics]' ? details :
+      key === '[data-health]' ? health : null,
+    set innerHTML(html) {
+      if (this.contains(doc.activeElement)) doc.activeElement = null;
+      const buttons = Array.from(html.matchAll(/data-fix-refused-repo="([^"]+)"/g),
+        m => control({fixRefusedRepo:m[1]}));
+      const summary = control({});
+      details = buttons.length ? {
+        open:false, buttons, summary,
+        contains: el => el === summary || buttons.includes(el),
+        querySelector: key => key === 'summary' ? summary : null,
+        querySelectorAll: key => key === '[data-fix-refused-repo]' ? buttons : [],
+      } : null;
+    },
+  };
+  const poll = (...ids) => app.replaceNowCard(slot,
+    app.nowHealthHTML(ids.map(id => ({id, state:'refused'})), 'World serving', '09:42'));
+  poll('a', 'b');
+  details.summary.focus();
+  poll('a', 'b');
+  assert.equal(details.open, false);
+  assert.equal(doc.activeElement, details.summary);
+  details.open = true;
+  details.buttons[1].focus();
+  poll('b', 'a');
+  assert.equal(details.open, true);
+  assert.equal(doc.activeElement, details.buttons[0]);
+  poll('a');
+  assert.equal(doc.activeElement, details.summary);
+  poll();
+  assert.equal(doc.activeElement, health);
+  const outside = control({});
+  outside.focus();
+  poll('a');
+  assert.equal(details.open, false);
+  assert.equal(doc.activeElement, outside);
+}
+
 // 5. #10: Human Decisions visibility & filter
 {
   const model = {
