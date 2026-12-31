@@ -61,6 +61,7 @@ import (
 	"github.com/sunholo-data/ailang-world/host/container"
 	"github.com/sunholo-data/ailang-world/host/coordinator"
 	"github.com/sunholo-data/ailang-world/host/episodeguard"
+	"github.com/sunholo-data/ailang-world/host/githubapp"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/procbound"
 	"github.com/sunholo-data/ailang-world/host/projection"
@@ -350,6 +351,11 @@ type Config struct {
 	// ProofRequiredIdentities (`--proof-required-identity`, repeatable) are the
 	// identities every validated proof must verify. Refused without ProofKeyFile.
 	ProofRequiredIdentities []string
+	// GitHubAppConfigPath (`--github-app-config`) points at an optional
+	// world/github-app/v1 JSON config used to mint short-lived, single-repo
+	// GitHub App installation tokens for scheduler delivery. Empty defaults to
+	// github-app.json beside DBPath (lazily loaded when present).
+	GitHubAppConfigPath string
 
 	// ErrorLog receives the operator-facing detail of every sanitized 500: one
 	// line per error, carrying the route and the VERBATIM store error that the
@@ -477,6 +483,7 @@ type Daemon struct {
 	providerQuotas            providerQuotaCache
 	schedulerDeliveryRunner   func(context.Context, schedule.ScheduleRecord, string, time.Time) (schedulerDeliveryResult, error)
 	schedules                 *schedule.Store
+	githubApp                 *githubapp.Client
 	schedulerLogReasons       map[string]string
 	schedulerMu               sync.Mutex
 	schedulerCancel           context.CancelFunc
@@ -1026,6 +1033,13 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 		} else {
 			d.schedules = st
 		}
+	}
+	ghAppPath := strings.TrimSpace(cfg.GitHubAppConfigPath)
+	if ghAppPath == "" {
+		ghAppPath = githubapp.DefaultConfigPath(cfg.DBPath)
+	}
+	if ghAppPath != "" {
+		d.githubApp = githubapp.NewClient(ghAppPath)
 	}
 	connectors := newDaemonConnectors(cfg.ConnectorsDir, workspace, d.errLog)
 	connectors.store = d.store

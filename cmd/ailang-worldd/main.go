@@ -736,6 +736,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		})
 	}
 	proofKeyFile := fs.String("proof-key-file", "", "a file holding exactly 32 bytes: the workbench grade validator's MAC key")
+	githubAppConfig := fs.String("github-app-config", "", "optional world/github-app/v1 JSON config for per-repo GitHub App delivery tokens (default: github-app.json beside --db)")
 	var proofIdentities []string
 	fs.Func("proof-required-identity", "an identity every validated proof must verify (repeatable; needs --proof-key-file)", func(v string) error {
 		if v == "" {
@@ -793,7 +794,8 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		TaskBridgeWS:        *taskBridgeWS,
 		TaskBridgeMCPPorts:  taskBridgeMCPPorts,
 		WorkspaceModuleRoot: moduleRoot, WorkspaceEpisodeModuleRoots: episodeModuleRoots, WorkspacePackageCache: *packageCache,
-		ProofKeyFile: *proofKeyFile, ProofRequiredIdentities: proofIdentities}
+		ProofKeyFile: *proofKeyFile, ProofRequiredIdentities: proofIdentities,
+		GitHubAppConfigPath: *githubAppConfig}
 	if len(surfacePresets) > 0 {
 		cfg.SurfaceDraftCatalog, err = surfaceDraftCatalog(ctx, surfacePresets, cfg.ExecProfilesDir, cfg.WorkspaceRoot)
 		if err != nil {
