@@ -1502,3 +1502,35 @@ func TestCloudRunnerFetchesMissingBaseBeforeUnbundle(t *testing.T) {
 		t.Fatalf("local HEAD mutated during base fetch/unbundle: got %s, want %s", strings.TrimSpace(localHead), initialBaseSHA)
 	}
 }
+
+func TestCloudDeliveryZeroCommitsAheadSettlesNoChanges(t *testing.T) {
+	ctx := context.Background()
+	localRepoDir := initTestGitRepoWithOriginForDelivery(t)
+	baseSHA, err := worktree.Output(ctx, "git", []string{"-C", localRepoDir, "rev-parse", "HEAD"})
+	if err != nil {
+		t.Fatalf("rev-parse HEAD: %v", err)
+	}
+	baseSHA = strings.TrimSpace(baseSHA)
+
+	// Point origin/main at the exact same commit so headSHA has 0 commits ahead.
+	ahead, ok := cloudCommitsAheadOfBase(ctx, localRepoDir, "main", baseSHA)
+	if !ok || ahead != 0 {
+		t.Fatalf("cloudCommitsAheadOfBase(same SHA) = (%d, %v), want (0, true)", ahead, ok)
+	}
+
+	var d Daemon
+	rec := schedule.ScheduleRecord{
+		Spec: approval.ScheduleSpec{
+			ID:           "noop-mission",
+			Name:         "No-op Mission",
+			DeliveryMode: approval.DeliveryModeAutoMergeOnGreen,
+		},
+	}
+	res, err := d.defaultCloudDeliver(ctx, rec, "ep-noop", localRepoDir, "main", "world/ep-noop", baseSHA, cloudrunner.UnbundleInfo{}, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("defaultCloudDeliver(0 commits ahead) error: %v", err)
+	}
+	if res.Status != "no_changes" || res.CommitSHA != baseSHA || res.PRNumber != 0 {
+		t.Fatalf("defaultCloudDeliver(0 commits ahead) = %+v, want Status=no_changes CommitSHA=%s PRNumber=0", res, baseSHA)
+	}
+}
