@@ -3736,6 +3736,19 @@
     }
     return out;
   }
+  function nowHealthHTML(repos, health = '', checked) {
+    const healthy = /^(?:World )?healthy$/i.test(health);
+    // followHealth lists each repo state. The disclosure below already names
+    // refused repos, so keep only the other states in the visible health line.
+    const prefix = 'World serving · ';
+    let label = healthy ? 'Healthy' : health;
+    if (health.startsWith(prefix)) {
+      const remaining = health.slice(prefix.length).split(', ').filter(item => !/^[A-Za-z0-9._-]+ refused$/.test(item));
+      label = remaining.length ? prefix + remaining.join(', ') : 'World serving';
+    }
+    return `<div class="now-health" style="display:flex;gap:9px;align-items:center"><span style="width:9px;height:9px;border-radius:5px;background:${healthy ? 'var(--okDot)' : 'var(--you)'};flex:none"></span><span data-health style="font-weight:700;color:${healthy ? 'var(--ok)' : 'var(--you)'}">${esc(label)}</span><span style="font-size:12.5px;color:var(--sub)">checked ${esc(checked)}</span></div>
+      ${refusedReposHTML(repos, health)}`;
+  }
   function refusedReposHTML(repos, healthText = '') {
     const list = refusedReposOf(repos, healthText);
     if (!list.length) return '';
@@ -4777,7 +4790,7 @@
     }
   }
 
-  if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, decisionNodesOf, notifications, isSharedKey, sourcesHTML, todayHTML, refusedReposHTML, openRunningHTML, agentStateOf, agentStatePillHTML, episodeLifecyclePill, episodePrimaryActionHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRefreshDelay, clampTip, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
+  if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, decisionNodesOf, notifications, isSharedKey, sourcesHTML, todayHTML, nowHealthHTML, refusedReposHTML, openRunningHTML, agentStateOf, agentStatePillHTML, episodeLifecyclePill, episodePrimaryActionHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRefreshDelay, clampTip, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
     adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, createOverviewViews, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview,
     projectFilter: {
@@ -6968,7 +6981,6 @@
 
   function nowCard() {
     const ne = D.nowEdge || {}, now = NOW_D, sess = ne.sessions || [], td = ne.today;
-    const healthy = /\bhealthy\b/i.test(ne.health);
     const today = todayHTML(td, todayExpanded);
     const run = sess[0], runLane = run && Object.keys(LANES).find(k => LANES[k].row && new RegExp('^w' + LANES[k].row + '[a-z]?$').test(run.episode));
     const running = ne.open ? openRunningHTML(ne.open) : ne.sessionsUnavailable ? `<div class="nsec" data-running><div class="nh">Live sessions</div><div class="nl sub">${esc(ne.sessionsUnavailable)}</div></div>`
@@ -6978,8 +6990,7 @@
     return `<div class="now" data-now style="left:${PR + NOW_GAP}px;top:56px">
       <button type="button" class="phone-view" id="activity-back">← Timeline</button>
       <div class="now-overview"><div class="now-clock"><div class="nh">Now</div><div style="font-size:15px;font-weight:700">${T.nowKnown ? DOW[now.getUTCDay()] + ' ' + dayOf(now) + ' · ' + hm(now) : 'Time unavailable'}</div></div>
-      <div class="now-health" style="display:flex;gap:9px;align-items:center"><span style="width:9px;height:9px;border-radius:5px;background:${healthy ? 'var(--okDot)' : 'var(--you)'};flex:none"></span><span data-health style="font-weight:700;color:var(--ok)">${healthy ? 'Healthy' : esc(ne.health)}</span><span style="font-size:12.5px;color:var(--sub)">checked ${esc(ne.checked)}</span></div>
-      ${refusedReposHTML(D.repos, ne.health)}
+      ${nowHealthHTML(D.repos, ne.health, ne.checked)}
       <div class="nl sub" data-live>${esc(liveStatus(live))}</div>
       ${poll.note ? `<div class="nl sub" data-poll style="color:var(--you)">${esc(poll.note)}</div>` : ''}
       </div>

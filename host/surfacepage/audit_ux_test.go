@@ -195,6 +195,20 @@ const composer = require('./composer.js');
   assert.match(html, /data-head-refusals="2 refused"/);
   assert.match(app.refusedReposHTML([{ id: 'one', state: 'refused' }]), /data-head-refusals="1 refused"/);
   assert.equal(app.refusedReposHTML([], 'Healthy'), '');
+  // The shared Timeline/Heads card should name refused repos only in diagnostics.
+  const mixed = app.nowHealthHTML([{ id: 'one', state: 'refused', cause: 'dirty <tree>' }],
+    'World serving · one refused, two stale, three refused, four building', '09:42');
+  const [header, diagnostics] = mixed.split('<details');
+  assert.match(header, />World serving · two stale, four building<\/span>/);
+  assert.match(header, /checked 09:42/);
+  assert.match(diagnostics, /data-head-refusals="2 refused"/);
+  assert.match(diagnostics, /dirty &lt;tree&gt;/);
+  assert.match(diagnostics, /data-fix-refused-repo="three"/);
+  const only = app.nowHealthHTML([], 'World serving · a-b refused, c.d refused', '09:42');
+  assert.match(only, />World serving<\/span>/);
+  assert.match(only, /data-head-refusals="2 refused"/);
+  assert.match(app.nowHealthHTML([], 'World healthy', '09:42'), />Healthy<\/span>/);
+  assert.match(app.nowHealthHTML([], 'Index <offline>', '09:42'), /Index &lt;offline&gt;/);
   assert.match(html, /dirty worktree &lt;unsafe&gt;/);
   assert.match(html, /data-fix-refused-repo="sunholo-platform"/);
   assert.match(html, /data-fix-refused-repo="daneel"/);
