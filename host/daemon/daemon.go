@@ -805,9 +805,11 @@ func New(ctx context.Context, cfg Config) (*Daemon, error) {
 }
 
 // BootstrapEpoch seeds epoch 1 in a fresh world store for the given archived
-// interpreter version string (used by `ailang-worldd init-seed`).
+// interpreter version string (used by `ailang-worldd init-seed` and Cloud Run
+// ephemeral sidecar bootstrap). Normalizes verbatim multi-line `ailang --version`
+// output via releaseFromVersion so it matches EpochsForInterpreter.
 func BootstrapEpoch(ctx context.Context, s *store.Store, releaseString string) error {
-	_, _, err := registry.Bootstrap(ctx, s, releaseString)
+	_, _, err := registry.Bootstrap(ctx, s, releaseFromVersion(releaseString))
 	return err
 }
 

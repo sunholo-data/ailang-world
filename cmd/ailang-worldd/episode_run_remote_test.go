@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -996,5 +997,37 @@ func TestEpisodeRunRemoteWithWorldSidecarReportAndOutbox(t *testing.T) {
 	}
 	if sidecarInvoked {
 		t.Fatal("sidecar was invoked despite --no-world-mcp")
+	}
+}
+
+func TestBootstrapRemoteSidecarStoreMultiLineVersion(t *testing.T) {
+	// 1. Always-run unit check: multi-line `ailang --version` output must be normalized
+	// by daemon.BootstrapEpoch so EpochsForInterpreter resolves epoch 1.
+	dir := t.TempDir()
+	fakeAilang := filepath.Join(dir, "ailang")
+	script := "#!/bin/sh\ncat <<'EOF'\nAILANG v1.10.0\nCommit: b543a07\nFull:   b543a07daf30dbc2bda38051d20f548ab19cd024\nBuilt:  2026-12-30_00:00:00\n\nThe AI-First Programming Language\nEOF\n"
+	if err := os.WriteFile(fakeAilang, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake ailang: %v", err)
+	}
+	dbPath := filepath.Join(dir, "world.db")
+	credPath := filepath.Join(dir, "credentials.db")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	err := bootstrapRemoteSidecarStore(ctx, dbPath, credPath, fakeAilang)
+	if err != nil && strings.Contains(err.Error(), "nominated by no epoch") {
+		t.Fatalf("BootstrapEpoch failed to normalize multi-line version: %v", err)
+	}
+
+	// 2. If a real ailang binary is available on PATH (e.g. local Studio / CI real-binary gate),
+	// verify full end-to-end bootstrapRemoteSidecarStore compiles and publishes all embedded se-tools.
+	realAilang, lookErr := exec.LookPath("ailang")
+	if lookErr != nil {
+		return
+	}
+	dir2 := t.TempDir()
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel2()
+	if err := bootstrapRemoteSidecarStore(ctx2, filepath.Join(dir2, "world.db"), filepath.Join(dir2, "credentials.db"), realAilang); err != nil {
+		t.Fatalf("bootstrapRemoteSidecarStore with real ailang (%s) failed: %v", realAilang, err)
 	}
 }
