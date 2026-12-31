@@ -54,6 +54,24 @@ func TestOSAppLauncherAssetsEmbedded(t *testing.T) {
 	}
 }
 
+func TestRecentRunLabelAndDownloadStyles(t *testing.T) {
+	checkRule := func(selector string, declarations ...string) {
+		t.Helper()
+		_, rest, found := bytes.Cut(AppShell, []byte(selector+" {"))
+		rule, _, closed := bytes.Cut(rest, []byte("}"))
+		if !found || !closed {
+			t.Fatalf("missing launcher rule %s", selector)
+		}
+		for _, declaration := range declarations {
+			if !bytes.Contains(rule, []byte(declaration)) {
+				t.Errorf("%s missing %q", selector, declaration)
+			}
+		}
+	}
+	checkRule(".os-recent-app", "max-width: 35%", "overflow-wrap: anywhere")
+	checkRule(".os-recent-download:hover,\n.os-recent-download:focus-visible", "background: var(--app,", "color: var(--appChip)")
+}
+
 func TestOSAppLauncherPureAndSecurityNode(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
