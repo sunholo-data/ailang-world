@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/egressproxy"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surface"
@@ -339,5 +341,141 @@ func TestSurfaceTrajectoryCallMetaSanitizesTargetsAndStatus(t *testing.T) {
 	target, _ = trajectoryCallMeta(ctx, d.reads, &lookups, "workspace-exec", execIn, nil)
 	if target != "go-test" {
 		t.Fatalf("exec command target = %q, want go-test", target)
+	}
+}
+
+func TestSurfaceTrajectoryEgressProxyAuditAndRedaction(t *testing.T) {
+	cfg, _ := followFixture(t, 1)
+	d := newFollowDaemon(t, cfg)
+	injectFollow(d, followSnapshotFor(t, "trajectory-egress", []string{"repo0"}, nil))
+	start := overlayStart("wa1", d.follow.config.Repos[0].Repo, time.Now())
+	mintSurfaceTaskStart(t, d, start)
+
+	ctx := boundedTestContext(t)
+
+	// 1. Episode-scoped egress proxy JSONL audit log: valid records project safely,
+	//    foreign-episode and invalid (Secret.Read) records are dropped, and response
+	//    bodies/headers never leak into /surface/trajectory.json.
+	dir := filepath.Join(filepath.Dir(d.cfg.DBPath), "sessions")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	records := []egressproxy.EffectRecord{
+		{
+			Schema:          egressproxy.RecordSchema,
+			Effect:          egressproxy.EffectNetProxy,
+			EpisodeID:       "wa1",
+			TimestampUnix:   1700000100,
+			Handle:          "github-ro",
+			Host:            "api.github.com",
+			Method:          "GET",
+			Path:            "/repos/sunholo-data/ailang-world",
+			StatusCode:      200,
+			BudgetRemaining: 4,
+			RedactionCount:  2,
+			Replayed:        true,
+			ResponseBody:    []byte(`{"never_leak_body":"opaque_payload_marker"}`),
+		},
+		{
+			Schema:          egressproxy.RecordSchema,
+			Effect:          egressproxy.EffectNetProxy,
+			EpisodeID:       "other-episode",
+			TimestampUnix:   1700000101,
+			Handle:          "other-handle",
+			Host:            "api.github.com",
+			Method:          "GET",
+			Path:            "/repos/other/repo",
+			StatusCode:      200,
+			BudgetRemaining: 1,
+		},
+		{
+			Schema:          egressproxy.RecordSchema,
+			Effect:          "Secret.Read",
+			EpisodeID:       "wa1",
+			TimestampUnix:   1700000102,
+			Handle:          "forbidden-handle",
+			Host:            "api.github.com",
+			Method:          "GET",
+			Path:            "/repos/bad",
+			StatusCode:      200,
+			BudgetRemaining: 1,
+		},
+	}
+	jsonl, err := egressproxy.EncodeRecordsJSONL(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "wa1.egress.jsonl"), jsonl, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	q := url.Values{"brane": {"repo0:brane:shared"}, "at": {"repo0:episode:wa1"}}
+	res := followRequest(d, "/surface/trajectory.json?"+q.Encode())
+	if res.Code != 200 {
+		t.Fatalf("trajectory status = %d body=%s", res.Code, res.Body.String())
+	}
+	body := res.Body.String()
+	for _, forbidden := range []string{"opaque_payload_marker", "other-handle", "forbidden-handle"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("trajectory leaked %q:\n%s", forbidden, body)
+		}
+	}
+	var out surfaceTrajectory
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Egress == nil || !out.Egress.Available || len(out.Egress.Calls) != 1 {
+		t.Fatalf("unexpected egress section: %+v", out.Egress)
+	}
+	c0 := out.Egress.Calls[0]
+	if c0.Handle != "github-ro" || c0.Host != "api.github.com" || c0.Method != "GET" ||
+		c0.Path != "/repos/sunholo-data/ailang-world" || c0.StatusCode != 200 ||
+		c0.BudgetRemaining == nil || *c0.BudgetRemaining != 4 ||
+		c0.RedactionCount != 2 || c0.RedactionBadge != "redacted" || !c0.Replayed {
+		t.Fatalf("unexpected projected egress call: %+v", c0)
+	}
+
+	// 2. Brokered Net.Proxy effect record on a World tool call projects egress metadata
+	//    and method+host+path target without leaking response body.
+	putObj := func(semanticID string, payload []byte) hashref.HashRef {
+		t.Helper()
+		obj := reportObject(semanticID, payload)
+		if err := d.store.PutObject(ctx, obj); err != nil {
+			t.Fatal(err)
+		}
+		return obj.Hash
+	}
+	reqHash := putObj(broker.EffectRequestV1, []byte(`{"method":"POST","host":"bigquery.googleapis.com"}`))
+	resPayload := mustMarshal(t, egressproxy.EffectRecord{
+		Schema:          egressproxy.RecordSchema,
+		Effect:          egressproxy.EffectNetProxy,
+		Handle:          "bq-ro",
+		Host:            "bigquery.googleapis.com",
+		Method:          "POST",
+		Path:            "/bigquery/v2/queries",
+		StatusCode:      200,
+		BudgetRemaining: 9,
+		RedactionCount:  1,
+		ResponseBody:    []byte(`{"secret_echo_never_leaks":true}`),
+	})
+	resHash := putObj(broker.EffectResultV1, resPayload)
+	fx := broker.EffectRecord{
+		Effect:       egressproxy.EffectNetProxy,
+		Scope:        "secret:bq-ro",
+		Cost:         1,
+		Allowed:      true,
+		BudgetBefore: 10,
+		BudgetAfter:  9,
+		RequestRef:   reqHash,
+		ResultRef:    resHash,
+	}
+	fxHash := putObj(broker.EffectRecordV1, broker.EncodeRecord(fx))
+	lookups := 64
+	target, status, reason, eg := trajectoryCallDetails(ctx, d.reads, &lookups, "egress-fetch", "", "", []string{fxHash.String()})
+	if target != "POST bigquery.googleapis.com/bigquery/v2/queries" || status != "ok" || reason != "" || eg == nil {
+		t.Fatalf("brokered egress call details = (%q, %q, %q, %+v)", target, status, reason, eg)
+	}
+	if eg.Handle != "bq-ro" || eg.Host != "bigquery.googleapis.com" || eg.BudgetRemaining == nil || *eg.BudgetRemaining != 9 || eg.RedactionCount != 1 || eg.RedactionBadge != "redacted" {
+		t.Fatalf("unexpected brokered egress metadata: %+v", eg)
 	}
 }

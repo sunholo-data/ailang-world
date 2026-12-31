@@ -18,6 +18,7 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/coordinator"
+	"github.com/sunholo-data/ailang-world/host/egressproxy"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
 	"github.com/sunholo-data/ailang-world/host/surface"
@@ -32,11 +33,32 @@ const (
 )
 
 type surfaceTrajectory struct {
-	Schema      string            `json:"schema"`
-	Episode     string            `json:"episode"`
-	SourceState string            `json:"sourceState"`
-	Harness     trajectoryHarness `json:"harness"`
-	World       trajectoryWorld   `json:"world"`
+	Schema      string                   `json:"schema"`
+	Episode     string                   `json:"episode"`
+	SourceState string                   `json:"sourceState"`
+	Harness     trajectoryHarness        `json:"harness"`
+	World       trajectoryWorld          `json:"world"`
+	Egress      *trajectoryEgressSection `json:"egress,omitempty"`
+}
+
+type trajectoryEgressSection struct {
+	Available bool               `json:"available"`
+	Calls     []trajectoryEgress `json:"calls"`
+	Truncated bool               `json:"truncated,omitempty"`
+}
+
+type trajectoryEgress struct {
+	At              string `json:"at,omitempty"`
+	Handle          string `json:"handle"`
+	Host            string `json:"host"`
+	Method          string `json:"method"`
+	Path            string `json:"path"`
+	StatusCode      int    `json:"statusCode,omitempty"`
+	BudgetRemaining *int   `json:"budgetRemaining,omitempty"`
+	RedactionCount  int    `json:"redactionCount,omitempty"`
+	RedactionBadge  string `json:"redactionBadge"`
+	Replayed        bool   `json:"replayed,omitempty"`
+	Refusal         string `json:"refusal,omitempty"`
 }
 
 type trajectoryHarness struct {
@@ -60,13 +82,14 @@ type trajectoryWorld struct {
 }
 
 type trajectoryCall struct {
-	Entry   int64  `json:"entry"`
-	At      string `json:"at"`
-	Tool    string `json:"tool"`
-	Surface string `json:"surface"`
-	Target  string `json:"target,omitempty"`
-	Status  string `json:"status,omitempty"`
-	Reason  string `json:"reason,omitempty"`
+	Entry   int64             `json:"entry"`
+	At      string            `json:"at"`
+	Tool    string            `json:"tool"`
+	Surface string            `json:"surface"`
+	Target  string            `json:"target,omitempty"`
+	Status  string            `json:"status,omitempty"`
+	Reason  string            `json:"reason,omitempty"`
+	Egress  *trajectoryEgress `json:"egress,omitempty"`
 }
 
 func (d *Daemon) handleSurfaceTrajectory(w http.ResponseWriter, r *http.Request) {
@@ -115,6 +138,7 @@ func (d *Daemon) handleSurfaceTrajectory(w http.ResponseWriter, r *http.Request)
 	result := surfaceTrajectory{Schema: trajectorySchema, Episode: start.Episode, SourceState: selection.Front.ID,
 		Harness: harness,
 		World:   readTrajectoryWorld(ctx, d.intents, d.reads, start.Episode, through),
+		Egress:  d.readTrajectoryEgress(ctx, start, through),
 	}
 	d.writeSurfaceJSON(w, r, http.StatusOK, trajectorySchema, result)
 }
@@ -415,12 +439,109 @@ func classifyHandlerResult(raw []byte) (status, reason string) {
 	return "error", reason
 }
 
+func parseTrajectoryEgress(payload []byte) *trajectoryEgress {
+	if len(payload) == 0 {
+		return nil
+	}
+	var rec egressproxy.EffectRecord
+	if err := json.Unmarshal(payload, &rec); err != nil {
+		return nil
+	}
+	if rec.Schema == "" {
+		var wrap struct {
+			Egress *egressproxy.EffectRecord `json:"egress"`
+		}
+		if err := json.Unmarshal(payload, &wrap); err != nil || wrap.Egress == nil {
+			return nil
+		}
+		rec = *wrap.Egress
+	}
+	return projectTrajectoryEgress(rec)
+}
+
+func boundEgressPath(p string, maxBytes int) string {
+	if len(p) <= maxBytes {
+		return p
+	}
+	return strings.ToValidUTF8(p[:maxBytes], "")
+}
+
+func projectTrajectoryEgress(rec egressproxy.EffectRecord) *trajectoryEgress {
+	if egressproxy.ValidateAuditRecord(rec) != "allow" {
+		return nil
+	}
+	rem := rec.BudgetRemaining
+	out := &trajectoryEgress{
+		Handle:          rec.Handle,
+		Host:            rec.Host,
+		Method:          rec.Method,
+		Path:            boundEgressPath(rec.Path, 240),
+		StatusCode:      rec.StatusCode,
+		BudgetRemaining: &rem,
+		RedactionCount:  rec.RedactionCount,
+		RedactionBadge:  egressproxy.AuditRedactionBadge(rec),
+		Replayed:        rec.Replayed,
+		Refusal:         surface.SanitizeOpenText(rec.Refusal, 64),
+	}
+	if rec.TimestampUnix > 0 {
+		out.At = time.Unix(rec.TimestampUnix, 0).UTC().Format(time.RFC3339)
+	}
+	return out
+}
+
+// readTrajectoryEgress reads an optional episode-scoped egress proxy audit log
+// (`<worldDir>/sessions/<episode>.egress.jsonl`) through openSurfaceDir and
+// projects only validated, non-secret audit summaries (Row 294 M3).
+func (d *Daemon) readTrajectoryEgress(ctx context.Context, start *store.EpisodeStart, through time.Time) *trajectoryEgressSection {
+	if start == nil || !surface.EpisodeGrammar.MatchString(start.Episode) || d.cfg.DBPath == "" {
+		return nil
+	}
+	root := openSurfaceDir(filepath.Join(filepath.Dir(d.cfg.DBPath), "sessions"))
+	if root == nil {
+		return nil
+	}
+	defer root.Close()
+	data := readSurfaceFile(root, start.Episode+".egress.jsonl", maxSurfaceUsageBytes)
+	if len(data) == 0 || ctx.Err() != nil {
+		return nil
+	}
+	records, err := egressproxy.DecodeRecordsJSONL(data)
+	if err != nil {
+		return nil
+	}
+	sec := &trajectoryEgressSection{Available: true, Calls: []trajectoryEgress{}}
+	for _, rec := range records {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if rec.EpisodeID != "" && rec.EpisodeID != start.Episode {
+			continue
+		}
+		proj := projectTrajectoryEgress(rec)
+		if proj == nil {
+			continue
+		}
+		if proj.At != "" && !trajectoryThrough(through, proj.At) {
+			continue
+		}
+		if len(sec.Calls) < maxTrajectoryEvents {
+			sec.Calls = append(sec.Calls, *proj)
+		} else {
+			sec.Truncated = true
+		}
+	}
+	if len(sec.Calls) == 0 {
+		return nil
+	}
+	return sec
+}
+
 func trajectoryCallMeta(ctx context.Context, reads objectWorldReader, lookups *int, tool, inputRef string, effects []string) (target, status string) {
-	target, status, _ = trajectoryCallDetails(ctx, reads, lookups, tool, inputRef, "", effects)
+	target, status, _, _ = trajectoryCallDetails(ctx, reads, lookups, tool, inputRef, "", effects)
 	return target, status
 }
 
-func trajectoryCallDetails(ctx context.Context, reads objectWorldReader, lookups *int, tool, inputRef, planRef string, effects []string) (target, status, reason string) {
+func trajectoryCallDetails(ctx context.Context, reads objectWorldReader, lookups *int, tool, inputRef, planRef string, effects []string) (target, status, reason string, egress *trajectoryEgress) {
 	if inHash, err := hashref.Parse(inputRef); err == nil && *lookups > 0 {
 		*lookups--
 		if inObj, ok, err := reads.GetObject(ctx, inHash); err == nil && ok && len(inObj.Payload) <= 64<<10 {
@@ -463,7 +584,7 @@ func trajectoryCallDetails(ctx context.Context, reads objectWorldReader, lookups
 				}
 			}
 		}
-		return target, "refused", reason
+		return target, "refused", reason, nil
 	}
 	resolved := false
 	for _, effText := range effects {
@@ -485,24 +606,35 @@ func trajectoryCallDetails(ctx context.Context, reads objectWorldReader, lookups
 		}
 		resolved = true
 		if !rec.Allowed {
-			return target, "denied", sanitizeCallReason(rec.Denial)
+			return target, "denied", sanitizeCallReason(rec.Denial), egress
 		}
 		if rec.Failed {
-			return target, "failed", sanitizeCallReason(rec.Failure)
+			return target, "failed", sanitizeCallReason(rec.Failure), egress
 		}
 		if rec.ResultRef != (hashref.HashRef{}) && *lookups > 0 {
 			*lookups--
 			if resObj, ok, err := reads.GetObject(ctx, rec.ResultRef); err == nil && ok && len(resObj.Payload) <= 64<<10 {
+				if rec.Effect == egressproxy.EffectNetProxy {
+					if eg := parseTrajectoryEgress(resObj.Payload); eg != nil {
+						egress = eg
+						if target == "" {
+							target = boundEgressPath(eg.Method+" "+eg.Host+eg.Path, 240)
+						}
+						if eg.Refusal != "" {
+							return target, "refused", sanitizeCallReason(eg.Refusal), egress
+						}
+					}
+				}
 				if st, rsn := classifyHandlerResult(resObj.Payload); st != "" {
-					return target, st, rsn
+					return target, st, rsn, egress
 				}
 			}
 		}
 	}
 	if resolved {
-		return target, "ok", ""
+		return target, "ok", "", egress
 	}
-	return target, "", ""
+	return target, "", "", egress
 }
 
 // The report's journal ranges provide committed invocation receipts. Scan up to
@@ -583,7 +715,7 @@ func readTrajectoryWorld(ctx context.Context, intents intentReader, reads object
 	}
 	for _, p := range pending {
 		if p.v2 {
-			p.call.Target, p.call.Status, p.call.Reason = trajectoryCallDetails(ctx, reads, &lookups, p.call.Tool, p.input, p.plan, p.effects)
+			p.call.Target, p.call.Status, p.call.Reason, p.call.Egress = trajectoryCallDetails(ctx, reads, &lookups, p.call.Tool, p.input, p.plan, p.effects)
 		}
 		out.Calls = append(out.Calls, p.call)
 	}

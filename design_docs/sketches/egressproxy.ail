@@ -544,3 +544,144 @@ tests [
   else if not providerRefValid then "invalid_provider_ref"
   else "allow"
 }
+
+-- ── Row 294 M3: Recorded offline replay & Surface/why audit display laws ─────
+
+-- Execution mode for the egress proxy: live upstream HTTPS or offline recorded replay.
+export func egressReplayModeOk(mode: string) -> bool ! {}
+ensures { result == (mode == "live" || mode == "replay") }
+tests [
+  ("live", true),
+  ("replay", true),
+  ("", false),
+  ("record", false),
+  ("LIVE", false),
+  ("offline", false)
+]
+{ mode == "live" || mode == "replay" }
+
+-- Whether a recorded EffectRecord is eligible to populate the offline replay fixture table.
+-- Policy/protocol refusals are skipped; only non-refused Net.Proxy records with valid digests
+-- and HTTP status codes enter replay fixtures (matching Row 286's replay discipline).
+export func egressReplayRecordEligible(
+  schemaOk: bool,
+  effectOk: bool,
+  refusalEmpty: bool,
+  requestDigestOk: bool,
+  responseDigestOk: bool,
+  statusOk: bool
+) -> bool ! {}
+ensures {
+  result == (schemaOk && effectOk && refusalEmpty && requestDigestOk && responseDigestOk && statusOk)
+}
+tests [
+  ((true, true, true, true, true, true), true),
+  ((false, true, true, true, true, true), false),
+  ((true, false, true, true, true, true), false),
+  ((true, true, false, true, true, true), false),
+  ((true, true, true, false, true, true), false),
+  ((true, true, true, true, false, true), false),
+  ((true, true, true, true, true, false), false)
+]
+{ schemaOk && effectOk && refusalEmpty && requestDigestOk && responseDigestOk && statusOk }
+
+-- Offline replay fixture lookup decision: a single recorded response for a digest is
+-- idempotent/order-independent; multiple distinct responses replay sequentially and fail
+-- loudly on exhaustion; any missing digest fails loudly with replay_fixture_miss.
+export func egressReplayLookupRefusal(
+  hasBucket: bool,
+  responseCount: int,
+  nextIndex: int
+) -> string ! {}
+ensures {
+  ((result == "allow") == (hasBucket && responseCount > 0 && (responseCount == 1 || (nextIndex >= 0 && nextIndex < responseCount))))
+  && ((hasBucket && responseCount > 0) || result == "replay_fixture_miss")
+  && (not hasBucket || responseCount <= 1 || (nextIndex >= 0 && nextIndex < responseCount) || result == "replay_fixture_exhausted")
+}
+tests [
+  ((true, 1, 0), "allow"),
+  ((true, 1, 5), "allow"),
+  ((true, 2, 0), "allow"),
+  ((true, 2, 1), "allow"),
+  ((false, 0, 0), "replay_fixture_miss"),
+  ((false, 1, 0), "replay_fixture_miss"),
+  ((true, 0, 0), "replay_fixture_miss"),
+  ((true, -1, 0), "replay_fixture_miss"),
+  ((true, 2, 2), "replay_fixture_exhausted"),
+  ((true, 2, -1), "replay_fixture_exhausted")
+]
+{
+  if not hasBucket || responseCount <= 0 then "replay_fixture_miss"
+  else if responseCount == 1 then "allow"
+  else if nextIndex < 0 || nextIndex >= responseCount then "replay_fixture_exhausted"
+  else "allow"
+}
+
+-- Redaction badge classification for /surface and `ailang-worldd why`.
+export func egressAuditRedactionBadge(redactionCount: int) -> string ! {}
+ensures {
+  ((result == "redacted") == (redactionCount > 0))
+  && ((result == "clean") == (redactionCount <= 0))
+}
+tests [
+  (-1, "clean"),
+  (0, "clean"),
+  (1, "redacted"),
+  (8, "redacted")
+]
+{
+  if redactionCount > 0 then "redacted"
+  else "clean"
+}
+
+-- Validation precedence before projecting an egress proxy audit record onto /surface or `why`.
+export func egressAuditSummaryRefusal(
+  schemaOk: bool,
+  effectOk: bool,
+  handleOk: bool,
+  hostOk: bool,
+  methodOk: bool,
+  pathOk: bool,
+  statusOk: bool,
+  budgetOk: bool,
+  redactionOk: bool
+) -> string ! {}
+ensures {
+  ((result == "allow") == (
+    schemaOk && effectOk && handleOk && hostOk && methodOk && pathOk && statusOk && budgetOk && redactionOk
+  ))
+  && (schemaOk || result == "invalid_schema")
+  && (not schemaOk || effectOk || result == "effect_denied")
+  && (not schemaOk || not effectOk || handleOk || result == "invalid_handle")
+  && (not schemaOk || not effectOk || not handleOk || hostOk || result == "invalid_host")
+  && (not schemaOk || not effectOk || not handleOk || not hostOk || methodOk || result == "method_denied")
+  && (not schemaOk || not effectOk || not handleOk || not hostOk || not methodOk || pathOk || result == "invalid_path")
+  && (not schemaOk || not effectOk || not handleOk || not hostOk || not methodOk || not pathOk || statusOk || result == "invalid_status")
+  && (not schemaOk || not effectOk || not handleOk || not hostOk || not methodOk || not pathOk || not statusOk || budgetOk || result == "invalid_budget")
+  && (not schemaOk || not effectOk || not handleOk || not hostOk || not methodOk || not pathOk || not statusOk || not budgetOk || redactionOk || result == "invalid_redaction_count")
+}
+tests [
+  ((true, true, true, true, true, true, true, true, true), "allow"),
+  ((false, true, true, true, true, true, true, true, true), "invalid_schema"),
+  ((false, false, false, false, false, false, false, false, false), "invalid_schema"),
+  ((true, false, false, false, false, false, false, false, false), "effect_denied"),
+  ((true, true, false, false, false, false, false, false, false), "invalid_handle"),
+  ((true, true, true, false, false, false, false, false, false), "invalid_host"),
+  ((true, true, true, true, false, false, false, false, false), "method_denied"),
+  ((true, true, true, true, true, false, false, false, false), "invalid_path"),
+  ((true, true, true, true, true, true, false, false, false), "invalid_status"),
+  ((true, true, true, true, true, true, true, false, false), "invalid_budget"),
+  ((true, true, true, true, true, true, true, true, false), "invalid_redaction_count")
+]
+{
+  if not schemaOk then "invalid_schema"
+  else if not effectOk then "effect_denied"
+  else if not handleOk then "invalid_handle"
+  else if not hostOk then "invalid_host"
+  else if not methodOk then "method_denied"
+  else if not pathOk then "invalid_path"
+  else if not statusOk then "invalid_status"
+  else if not budgetOk then "invalid_budget"
+  else if not redactionOk then "invalid_redaction_count"
+  else "allow"
+}
