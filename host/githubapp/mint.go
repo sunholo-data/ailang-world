@@ -30,6 +30,7 @@ const (
 type cachedInstallation struct {
 	id           int64
 	notInstalled bool
+	hasChecks    bool
 	expiresAt    time.Time
 }
 
@@ -134,7 +135,7 @@ func (c *Client) TokenForRepo(ctx context.Context, owner, repo string, write boo
 	c.mu.Unlock()
 
 	if !hasInst {
-		instID, found, err := c.lookupInstallation(ctx, cfg, key, owner, repo, now)
+		instID, hasChecks, found, err := c.lookupInstallation(ctx, cfg, key, owner, repo, now)
 		if err != nil {
 			return "", false, err
 		}
@@ -145,6 +146,7 @@ func (c *Client) TokenForRepo(ctx context.Context, owner, repo string, write boo
 		inst = cachedInstallation{
 			id:           instID,
 			notInstalled: !found,
+			hasChecks:    hasChecks,
 			expiresAt:    now.Add(ttl),
 		}
 		c.mu.Lock()
@@ -159,7 +161,7 @@ func (c *Client) TokenForRepo(ctx context.Context, owner, repo string, write boo
 		return "", false, fmt.Errorf("githubapp: app %s is not installed on %s/%s", cfg.AppID, owner, repo)
 	}
 
-	tok, expiresAt, err := c.mintInstallationToken(ctx, cfg, key, inst.id, repo, write, now)
+	tok, expiresAt, err := c.mintInstallationToken(ctx, cfg, key, inst.id, inst.hasChecks, repo, write, now)
 	if err != nil {
 		return "", false, err
 	}
@@ -220,15 +222,15 @@ func (c *Client) resetCachesLocked() {
 	clear(c.tokens)
 }
 
-func (c *Client) lookupInstallation(ctx context.Context, cfg Config, key *rsa.PrivateKey, owner, repo string, now time.Time) (int64, bool, error) {
+func (c *Client) lookupInstallation(ctx context.Context, cfg Config, key *rsa.PrivateKey, owner, repo string, now time.Time) (int64, bool, bool, error) {
 	jwtToken, err := SignAppJWT(cfg.AppID, key, now)
 	if err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	endpoint := fmt.Sprintf("%s/repos/%s/%s/installation", cfg.EffectiveAPIBaseURL(), url.PathEscape(owner), url.PathEscape(repo))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return 0, false, fmt.Errorf("githubapp: build installation request: %w", err)
+		return 0, false, false, fmt.Errorf("githubapp: build installation request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+jwtToken)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -237,27 +239,29 @@ func (c *Client) lookupInstallation(ctx context.Context, cfg Config, key *rsa.Pr
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return 0, false, fmt.Errorf("githubapp: lookup installation for %s/%s: %w", owner, repo, err)
+		return 0, false, false, fmt.Errorf("githubapp: lookup installation for %s/%s: %w", owner, repo, err)
 	}
 	defer resp.Body.Close()
 
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode == http.StatusNotFound {
-		return 0, false, nil
+		return 0, false, false, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return 0, false, fmt.Errorf("githubapp: lookup installation for %s/%s: HTTP %d: %s", owner, repo, resp.StatusCode, clipAPIError(body))
+		return 0, false, false, fmt.Errorf("githubapp: lookup installation for %s/%s: HTTP %d: %s", owner, repo, resp.StatusCode, clipAPIError(body))
 	}
 	var parsed struct {
-		ID int64 `json:"id"`
+		ID          int64             `json:"id"`
+		Permissions map[string]string `json:"permissions"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil || parsed.ID <= 0 {
-		return 0, false, fmt.Errorf("githubapp: invalid installation response for %s/%s", owner, repo)
+		return 0, false, false, fmt.Errorf("githubapp: invalid installation response for %s/%s", owner, repo)
 	}
-	return parsed.ID, true, nil
+	hasChecks := parsed.Permissions["checks"] == "read" || parsed.Permissions["checks"] == "write"
+	return parsed.ID, hasChecks, true, nil
 }
 
-func (c *Client) mintInstallationToken(ctx context.Context, cfg Config, key *rsa.PrivateKey, installationID int64, repo string, write bool, now time.Time) (string, time.Time, error) {
+func (c *Client) mintInstallationToken(ctx context.Context, cfg Config, key *rsa.PrivateKey, installationID int64, hasChecks bool, repo string, write bool, now time.Time) (string, time.Time, error) {
 	jwtToken, err := SignAppJWT(cfg.AppID, key, now)
 	if err != nil {
 		return "", time.Time{}, err
@@ -265,8 +269,10 @@ func (c *Client) mintInstallationToken(ctx context.Context, cfg Config, key *rsa
 	perms := map[string]string{
 		"contents":      "read",
 		"pull_requests": "read",
-		"checks":        "read",
 		"metadata":      "read",
+	}
+	if hasChecks {
+		perms["checks"] = "read"
 	}
 	if write {
 		perms["contents"] = "write"

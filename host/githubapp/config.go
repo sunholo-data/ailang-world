@@ -133,9 +133,10 @@ func loadPrivateKeyFile(path string) (*rsa.PrivateKey, error) {
 }
 
 // ParseRSAPrivateKeyPEM parses either a PKCS#1 ("RSA PRIVATE KEY") or PKCS#8
-// ("PRIVATE KEY") PEM-encoded RSA private key.
+// ("PRIVATE KEY") PEM-encoded RSA private key. It also tolerates single-line
+// PEM values where line breaks were flattened to spaces (e.g. secret managers).
 func ParseRSAPrivateKeyPEM(pemBytes []byte) (*rsa.PrivateKey, error) {
-	block, _ := pem.Decode(pemBytes)
+	block, _ := pem.Decode(normalizePEM(pemBytes))
 	if block == nil {
 		return nil, fmt.Errorf("githubapp: private key is not valid PEM")
 	}
@@ -151,4 +152,43 @@ func ParseRSAPrivateKeyPEM(pemBytes []byte) (*rsa.PrivateKey, error) {
 		return nil, fmt.Errorf("githubapp: private key is not RSA")
 	}
 	return rsaKey, nil
+}
+
+func normalizePEM(raw []byte) []byte {
+	s := strings.TrimSpace(string(raw))
+	if strings.Contains(s, "\n") {
+		return []byte(s)
+	}
+	const beginPrefix = "-----BEGIN "
+	const endPrefix = "-----END "
+	const dashes = "-----"
+	if !strings.HasPrefix(s, beginPrefix) {
+		return raw
+	}
+	hdrEnd := strings.Index(s[len(beginPrefix):], dashes)
+	if hdrEnd < 0 {
+		return raw
+	}
+	hdrLen := len(beginPrefix) + hdrEnd + len(dashes)
+	header := s[:hdrLen]
+	endIdx := strings.LastIndex(s, endPrefix)
+	if endIdx <= hdrLen {
+		return raw
+	}
+	footer := s[endIdx:]
+	body := strings.Join(strings.Fields(s[hdrLen:endIdx]), "")
+	if body == "" {
+		return raw
+	}
+	var b strings.Builder
+	b.WriteString(header)
+	b.WriteByte('\n')
+	for i := 0; i < len(body); i += 64 {
+		end := min(i+64, len(body))
+		b.WriteString(body[i:end])
+		b.WriteByte('\n')
+	}
+	b.WriteString(footer)
+	b.WriteByte('\n')
+	return []byte(b.String())
 }

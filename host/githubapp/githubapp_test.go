@@ -70,7 +70,8 @@ func TestParseGitHubRemote(t *testing.T) {
 
 func TestParseRSAPrivateKeyPEMAndJWT(t *testing.T) {
 	key, pkcs1, pkcs8 := generateTestRSAKey(t)
-	for name, raw := range map[string][]byte{"pkcs1": pkcs1, "pkcs8": pkcs8} {
+	singleLine := []byte(strings.Join(strings.Fields(string(pkcs1)), " "))
+	for name, raw := range map[string][]byte{"pkcs1": pkcs1, "pkcs8": pkcs8, "single_line": singleLine} {
 		parsed, err := ParseRSAPrivateKeyPEM(raw)
 		if err != nil {
 			t.Fatalf("ParseRSAPrivateKeyPEM(%s): %v", name, err)
@@ -161,7 +162,11 @@ func TestTokenForRepoMintsSingleRepoScopedTokenAndCaches(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/MarkEdmondson1234/TwilightGame/installation":
 			lookupCalls.Add(1)
-			return jsonResponse(http.StatusOK, `{"id":777001}`), nil
+			return jsonResponse(http.StatusOK, `{"id":777001,"permissions":{"contents":"write","pull_requests":"write","checks":"read","metadata":"read"}}`), nil
+
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/sunholo-data/stapledons-godot/installation":
+			lookupCalls.Add(1)
+			return jsonResponse(http.StatusOK, `{"id":777001,"permissions":{"contents":"write","pull_requests":"write","metadata":"read"}}`), nil
 
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/sunholo-data/uninstalled-repo/installation":
 			lookupCalls.Add(1)
@@ -246,6 +251,15 @@ func TestTokenForRepoMintsSingleRepoScopedTokenAndCaches(t *testing.T) {
 	}
 	if lastPerms["contents"] != "read" || lastPerms["pull_requests"] != "read" {
 		t.Fatalf("mint read permissions = %v", lastPerms)
+	}
+
+	// 3b. Repo whose installation lacks checks:read omits checks so GitHub does not 422.
+	_, okNoChecks, errNoChecks := client.TokenForRepo(ctx, "sunholo-data", "stapledons-godot", true)
+	if errNoChecks != nil || !okNoChecks {
+		t.Fatalf("TokenForRepo(no checks perm) = (%v, %v)", okNoChecks, errNoChecks)
+	}
+	if _, requestedChecks := lastPerms["checks"]; requestedChecks {
+		t.Fatalf("must omit checks when installation lacks checks permission; got %v", lastPerms)
 	}
 
 	// 4. Uninstalled repo falls back cleanly by default.
