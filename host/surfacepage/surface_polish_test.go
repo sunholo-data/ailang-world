@@ -16,6 +16,23 @@ func readAppFile(t *testing.T, name string) string {
 	return string(data)
 }
 
+func TestA2UICardHeaderReadability(t *testing.T) {
+	// A workspace column can be narrower than a single SHA-256 reference.
+	// Allow both a second line for metadata and breaks within the ID itself.
+	css := readAppFile(t, "a2ui.css")
+	for _, rule := range []struct{ selector, declaration string }{
+		{".a2ui-card-head", "flex-wrap: wrap"},
+		{".a2ui-card-head", "overflow-wrap: anywhere"},
+		{".a2ui-card-sub", "color: var(--sub)"},
+	} {
+		_, block, found := strings.Cut(css, "\n"+rule.selector+" {")
+		block, _, _ = strings.Cut(block, "}")
+		if !found || !strings.Contains(block, rule.declaration+";") {
+			t.Errorf("%s missing %s", rule.selector, rule.declaration)
+		}
+	}
+}
+
 func TestHeadsInspectionOverridesInlineDepth(t *testing.T) {
 	css := readAppFile(t, "head-inspect.css")
 	// Only the inspected HTML card should rise above its neighbors. SVG
