@@ -157,8 +157,9 @@ true with --json). --workspace-root defaults to ~/.ailang/world-ws.
 var sePresetGrants = broker.SEToolsGrants()
 
 // sessionNewBudget bounds the whole command after the confirmation: the
-// worktree add (≤ worktree.Timeout), the 3 s mint, and a rollback remove.
-const sessionNewBudget = 75 * time.Second
+// credentials lock wait, worktree add (≤ worktree.CheckoutTimeout), the 3 s
+// mint, and a rollback remove.
+const sessionNewBudget = 3 * time.Minute
 
 // sessionGit resolves the git binary; a test seam.
 var sessionGit = func() (string, error) { return exec.LookPath("git") }
