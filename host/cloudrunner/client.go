@@ -39,8 +39,8 @@ const (
 	StateCancelled = "cancelled"
 
 	defaultHTTPTimeout    = 30 * time.Second
-	defaultTokenCacheTTL  = 5 * time.Minute
-	tokenProbeTimeout     = 10 * time.Second
+	defaultTokenCacheTTL  = 45 * time.Minute
+	tokenProbeTimeout     = 30 * time.Second
 	metadataTokenTimeout  = 2 * time.Second
 	tokenProbeMaxStdout   = 16 << 10
 	tokenProbeMaxStderr   = 16 << 10
@@ -99,12 +99,18 @@ func (f TokenFunc) Token(ctx context.Context) (string, error) {
 	return f(ctx)
 }
 
+type tokenInvalidator interface {
+	Invalidate(failedToken string)
+}
+
 type defaultTokenSource struct {
-	mu      sync.Mutex
-	cached  string
-	expires time.Time
-	now     func() time.Time
-	ttl     time.Duration
+	mu          sync.Mutex
+	refreshMu   sync.Mutex
+	cached      string
+	expires     time.Time
+	now         func() time.Time
+	ttl         time.Duration
+	fetchGcloud func(ctx context.Context) (string, error)
 }
 
 // NewDefaultTokenSource returns the default GCP OAuth2 bearer token source
@@ -121,14 +127,47 @@ func newDefaultTokenSource() *defaultTokenSource {
 	}
 }
 
+// Invalidate drops the cached token if it still matches failedToken so the next
+// Token call refreshes immediately (e.g. after an HTTP 401 Unauthorized).
+func (s *defaultTokenSource) Invalidate(failedToken string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if failedToken == "" || s.cached == failedToken {
+		s.cached = ""
+		s.expires = time.Time{}
+	}
+	s.mu.Unlock()
+}
+
+func (s *defaultTokenSource) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
 func (s *defaultTokenSource) Token(ctx context.Context) (string, error) {
 	if tok := strings.TrimSpace(os.Getenv(gcpAccessTokenEnvName)); tok != "" {
 		return tok, nil
 	}
-	now := time.Now()
-	if s.now != nil {
-		now = s.now()
+	now := s.currentTime()
+	s.mu.Lock()
+	if s.cached != "" && now.Before(s.expires) {
+		tok := s.cached
+		s.mu.Unlock()
+		return tok, nil
 	}
+	s.mu.Unlock()
+
+	// Single-flight refresh: serialize cold gcloud/metadata fetches so
+	// concurrent Cloud Run dispatches and polls never stampede into parallel
+	// Python gcloud subprocesses under host CPU load.
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+
+	now = s.currentTime()
 	s.mu.Lock()
 	if s.cached != "" && now.Before(s.expires) {
 		tok := s.cached
@@ -140,7 +179,7 @@ func (s *defaultTokenSource) Token(ctx context.Context) (string, error) {
 	if shouldUseMetadataServer() {
 		tok, err := fetchMetadataAccessToken(ctx)
 		if err == nil && tok != "" {
-			s.cacheToken(tok, now)
+			s.cacheToken(tok, s.currentTime())
 			return tok, nil
 		}
 		if os.Getenv(gcpMetadataURLEnvName) != "" {
@@ -148,6 +187,27 @@ func (s *defaultTokenSource) Token(ctx context.Context) (string, error) {
 		}
 	}
 
+	var (
+		tok string
+		err error
+	)
+	if s.fetchGcloud != nil {
+		tok, err = s.fetchGcloud(ctx)
+	} else {
+		tok, err = fetchGcloudAccessToken(ctx)
+	}
+	if err != nil {
+		return "", err
+	}
+	tok = strings.TrimSpace(tok)
+	if tok == "" {
+		return "", errors.New("cloudrunner: gcloud auth print-access-token returned empty token")
+	}
+	s.cacheToken(tok, s.currentTime())
+	return tok, nil
+}
+
+func fetchGcloudAccessToken(ctx context.Context) (string, error) {
 	gcloudBin := resolveGcloudBinary(os.Getenv("PATH"))
 	if gcloudBin == "" {
 		return "", fmt.Errorf("cloudrunner: %s not set and gcloud binary not found", gcpAccessTokenEnvName)
@@ -169,12 +229,7 @@ func (s *defaultTokenSource) Token(ctx context.Context) (string, error) {
 		}
 		return "", fmt.Errorf("cloudrunner: gcloud auth print-access-token failed: %w", err)
 	}
-	tok := strings.TrimSpace(string(stdout))
-	if tok == "" {
-		return "", errors.New("cloudrunner: gcloud auth print-access-token returned empty token")
-	}
-	s.cacheToken(tok, now)
-	return tok, nil
+	return strings.TrimSpace(string(stdout)), nil
 }
 
 func (s *defaultTokenSource) cacheToken(tok string, now time.Time) {
@@ -291,6 +346,22 @@ func (c *GCPClient) gcsBase() string {
 	return DefaultGCSBase
 }
 
+func (c *GCPClient) invalidateToken(failedToken string) bool {
+	if c == nil || c.TokenSource == nil {
+		return false
+	}
+	inv, ok := c.TokenSource.(tokenInvalidator)
+	if !ok {
+		return false
+	}
+	inv.Invalidate(failedToken)
+	return true
+}
+
+func isHTTP401Err(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "HTTP 401:")
+}
+
 func (c *GCPClient) bearerToken(ctx context.Context) (string, error) {
 	if c == nil || c.TokenSource == nil {
 		return newDefaultTokenSource().Token(ctx)
@@ -389,7 +460,15 @@ func (c *GCPClient) Dispatch(ctx context.Context, spec RunnerSpec, req EpisodeRe
 
 	// 1. Upload request.json to GCS via JSON media upload endpoint.
 	if _, err := UploadGCSBytes(ctx, c.httpClient(), token, c.gcsBase(), spec.GCSBucket, reqObjPath, "application/json", reqBody); err != nil {
-		return ExecutionRef{}, fmt.Errorf("cloudrunner: upload request.json to GCS: %w", err)
+		if isHTTP401Err(err) && c.invalidateToken(token) {
+			if fresh, tokErr := c.bearerToken(ctx); tokErr == nil {
+				token = fresh
+				_, err = UploadGCSBytes(ctx, c.httpClient(), token, c.gcsBase(), spec.GCSBucket, reqObjPath, "application/json", reqBody)
+			}
+		}
+		if err != nil {
+			return ExecutionRef{}, fmt.Errorf("cloudrunner: upload request.json to GCS: %w", err)
+		}
 	}
 
 	// 2. Trigger Cloud Run Job execution via Jobs v2 :run API.
@@ -418,21 +497,35 @@ func (c *GCPClient) Dispatch(ctx context.Context, spec RunnerSpec, req EpisodeRe
 		url.PathEscape(spec.Region),
 		url.PathEscape(spec.Job),
 	)
-	runReq, err := http.NewRequestWithContext(ctx, http.MethodPost, runURL, bytes.NewReader(runBody))
-	if err != nil {
-		return ExecutionRef{}, fmt.Errorf("cloudrunner: build Cloud Run :run request: %w", err)
-	}
-	runReq.Header.Set("Authorization", "Bearer "+token)
-	runReq.Header.Set("Content-Type", "application/json")
+	var (
+		runRespBody []byte
+		runStatus   int
+	)
+	for attempt := 0; attempt < 2; attempt++ {
+		runReq, err := http.NewRequestWithContext(ctx, http.MethodPost, runURL, bytes.NewReader(runBody))
+		if err != nil {
+			return ExecutionRef{}, fmt.Errorf("cloudrunner: build Cloud Run :run request: %w", err)
+		}
+		runReq.Header.Set("Authorization", "Bearer "+token)
+		runReq.Header.Set("Content-Type", "application/json")
 
-	runResp, err := c.httpClient().Do(runReq)
-	if err != nil {
-		return ExecutionRef{}, fmt.Errorf("cloudrunner: Cloud Run :run request failed: %w", err)
+		runResp, err := c.httpClient().Do(runReq)
+		if err != nil {
+			return ExecutionRef{}, fmt.Errorf("cloudrunner: Cloud Run :run request failed: %w", err)
+		}
+		runStatus = runResp.StatusCode
+		runRespBody, _ = io.ReadAll(io.LimitReader(runResp.Body, maxControlBodyBytes))
+		_ = runResp.Body.Close()
+		if runStatus == http.StatusUnauthorized && attempt == 0 && c.invalidateToken(token) {
+			if fresh, tokErr := c.bearerToken(ctx); tokErr == nil {
+				token = fresh
+				continue
+			}
+		}
+		break
 	}
-	runRespBody, _ := io.ReadAll(io.LimitReader(runResp.Body, maxControlBodyBytes))
-	_ = runResp.Body.Close()
-	if runResp.StatusCode < 200 || runResp.StatusCode >= 300 {
-		return ExecutionRef{}, fmt.Errorf("cloudrunner: Cloud Run :run HTTP %d: %s", runResp.StatusCode, clipErrorBody(runRespBody))
+	if runStatus < 200 || runStatus >= 300 {
+		return ExecutionRef{}, fmt.Errorf("cloudrunner: Cloud Run :run HTTP %d: %s", runStatus, clipErrorBody(runRespBody))
 	}
 
 	var op runJobOperationResponse
@@ -498,20 +591,34 @@ func (c *GCPClient) Poll(ctx context.Context, spec RunnerSpec, execName string) 
 	}
 
 	pollURL := fmt.Sprintf("%s/v2/%s", c.apiBase(), execName)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pollURL, nil)
-	if err != nil {
-		return ExecutionStatus{}, fmt.Errorf("cloudrunner: build poll request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	var (
+		body   []byte
+		status int
+	)
+	for attempt := 0; attempt < 2; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, pollURL, nil)
+		if err != nil {
+			return ExecutionStatus{}, fmt.Errorf("cloudrunner: build poll request: %w", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
 
-	resp, err := c.httpClient().Do(req)
-	if err != nil {
-		return ExecutionStatus{}, fmt.Errorf("cloudrunner: poll execution: %w", err)
+		resp, err := c.httpClient().Do(req)
+		if err != nil {
+			return ExecutionStatus{}, fmt.Errorf("cloudrunner: poll execution: %w", err)
+		}
+		status = resp.StatusCode
+		body, _ = io.ReadAll(io.LimitReader(resp.Body, maxControlBodyBytes))
+		_ = resp.Body.Close()
+		if status == http.StatusUnauthorized && attempt == 0 && c.invalidateToken(token) {
+			if fresh, tokErr := c.bearerToken(ctx); tokErr == nil {
+				token = fresh
+				continue
+			}
+		}
+		break
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxControlBodyBytes))
-	_ = resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ExecutionStatus{}, fmt.Errorf("cloudrunner: Cloud Run poll HTTP %d: %s", resp.StatusCode, clipErrorBody(body))
+	if status < 200 || status >= 300 {
+		return ExecutionStatus{}, fmt.Errorf("cloudrunner: Cloud Run poll HTTP %d: %s", status, clipErrorBody(body))
 	}
 
 	var execResp cloudRunExecutionResponse
@@ -709,7 +816,13 @@ func (c *GCPClient) FetchObject(ctx context.Context, spec RunnerSpec, gcsURI str
 	if err != nil {
 		return nil, err
 	}
-	return FetchGCSBytes(ctx, c.httpClient(), token, c.gcsBase(), gcsURI, maxBytes)
+	data, err := FetchGCSBytes(ctx, c.httpClient(), token, c.gcsBase(), gcsURI, maxBytes)
+	if isHTTP401Err(err) && c.invalidateToken(token) {
+		if fresh, tokErr := c.bearerToken(ctx); tokErr == nil {
+			return FetchGCSBytes(ctx, c.httpClient(), fresh, c.gcsBase(), gcsURI, maxBytes)
+		}
+	}
+	return data, err
 }
 
 // UploadObject uploads raw bytes into spec.GCSBucket at objectPath and returns
@@ -725,7 +838,13 @@ func (c *GCPClient) UploadObject(ctx context.Context, spec RunnerSpec, objectPat
 	if err != nil {
 		return "", err
 	}
-	return UploadGCSBytes(ctx, c.httpClient(), token, c.gcsBase(), spec.GCSBucket, objectPath, contentType, data)
+	uri, err := UploadGCSBytes(ctx, c.httpClient(), token, c.gcsBase(), spec.GCSBucket, objectPath, contentType, data)
+	if isHTTP401Err(err) && c.invalidateToken(token) {
+		if fresh, tokErr := c.bearerToken(ctx); tokErr == nil {
+			return UploadGCSBytes(ctx, c.httpClient(), fresh, c.gcsBase(), spec.GCSBucket, objectPath, contentType, data)
+		}
+	}
+	return uri, err
 }
 
 // FetchResult downloads and strictly decodes result.json from GCS, enforcing

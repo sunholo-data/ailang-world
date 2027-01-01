@@ -355,7 +355,7 @@ func runPresetEpisodeStart(fs *flag.FlagSet, pos []string, name, dir, profilesDi
 	if len(specs) != 0 {
 		return fail(presetRefusal("grants come from preset "+name+" (F7)", "grants and checks are closed", "edit the preset, or drop --preset"))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
 	input := presetStartInput{

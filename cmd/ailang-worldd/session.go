@@ -161,8 +161,10 @@ func requireExistingStore(db string) error {
 // cliCredentialsLockWait is the default bounded wait for transient
 // credentials.db writer-lock contention across concurrent CLI invocations
 // (e.g., parallel `episode start --from-allowance`, `session revoke`,
-// `allowance grant/revoke`). Overridable in tests.
-var cliCredentialsLockWait = 4 * time.Second
+// `allowance grant/revoke`). Sized to wait cleanly through a sibling
+// `episode start`'s git worktree checkout while remaining well inside
+// sessionNewBudget. Overridable in tests.
+var cliCredentialsLockWait = 25 * time.Second
 
 // credentialsLockWait returns the bounded wait budget for acquiring
 // credentials.db's writer lock under ctx. When ctx carries a tight deadline,
