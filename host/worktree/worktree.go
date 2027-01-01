@@ -32,11 +32,13 @@ import (
 	"github.com/sunholo-data/ailang-world/host/childenv"
 )
 
-// Timeout bounds one local git invocation; MaxNetworkTimeout bounds slow
-// network operations like remote git clones in Cloud Run containers; WaitDelay
-// bounds Wait after a kill.
+// Timeout bounds one local git invocation; CheckoutTimeout bounds full
+// worktree checkouts of large repositories (e.g. tens of thousands of files);
+// MaxNetworkTimeout bounds slow network operations like remote git clones in
+// Cloud Run containers; WaitDelay bounds Wait after a kill.
 const (
 	Timeout           = 30 * time.Second
+	CheckoutTimeout   = 2 * time.Minute
 	MaxNetworkTimeout = 3 * time.Minute
 	waitDelay         = 2 * time.Second
 	// maxOutput caps the git output kept for an error message.
@@ -77,6 +79,15 @@ func Env(environ []string) []string {
 	return kept
 }
 
+// withCheckoutTimeout applies CheckoutTimeout unless the caller already set an
+// explicit per-invocation override via WithCommandTimeout / WithNetworkTimeout.
+func withCheckoutTimeout(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(commandTimeoutKey{}).(time.Duration); ok {
+		return ctx
+	}
+	return context.WithValue(ctx, commandTimeoutKey{}, CheckoutTimeout)
+}
+
 // Add runs `git -C repo worktree add --detach dir`, or with branch != ""
 // `git -C repo worktree add -b branch dir`. An operator caller lends its
 // held episode descriptor so it also covers Git if the parent is interrupted.
@@ -90,12 +101,12 @@ func Add(ctx context.Context, git, repo, dir, branch, startPoint string, inherit
 	if startPoint != "" {
 		args = append(args, startPoint)
 	}
-	return runGit(ctx, git, args, nil, inherited...)
+	return runGit(withCheckoutTimeout(ctx), git, args, nil, inherited...)
 }
 
 // AddExisting checks out an existing branch; git refuses a branch held by another worktree.
 func AddExisting(ctx context.Context, git, repo, dir, branch string) error {
-	return runGit(ctx, git, []string{"-C", repo, "worktree", "add", dir, branch}, nil)
+	return runGit(withCheckoutTimeout(ctx), git, []string{"-C", repo, "worktree", "add", dir, branch}, nil)
 }
 
 // Output runs `git args...` and returns its standard output. Stderr is kept

@@ -36,3 +36,30 @@ func TestWithNetworkTimeoutClampsNetworkCap(t *testing.T) {
 		}
 	}
 }
+
+func TestAddUsesCheckoutTimeoutAndRespectsOverride(t *testing.T) {
+	// Default Add uses CheckoutTimeout (2m).
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := Add(ctx, "/usr/bin/false", "/repo", "/dir", "", "")
+	if err == nil || !strings.Contains(err.Error(), "timed out after "+CheckoutTimeout.String()+":") {
+		t.Fatalf("Add default timeout = %v, want %v", err, CheckoutTimeout)
+	}
+
+	// Explicit WithCommandTimeout override still applies to Add.
+	ctx2, cancel2 := context.WithCancel(t.Context())
+	cancel2()
+	ctx2 = WithCommandTimeout(ctx2, 5*time.Second)
+	err = Add(ctx2, "/usr/bin/false", "/repo", "/dir", "", "")
+	if err == nil || !strings.Contains(err.Error(), "timed out after 5s:") {
+		t.Fatalf("Add overridden timeout = %v, want 5s", err)
+	}
+
+	// Default AddExisting also uses CheckoutTimeout (2m).
+	ctx3, cancel3 := context.WithCancel(t.Context())
+	cancel3()
+	err = AddExisting(ctx3, "/usr/bin/false", "/repo", "/dir", "main")
+	if err == nil || !strings.Contains(err.Error(), "timed out after "+CheckoutTimeout.String()+":") {
+		t.Fatalf("AddExisting default timeout = %v, want %v", err, CheckoutTimeout)
+	}
+}
