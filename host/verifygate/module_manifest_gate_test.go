@@ -54,7 +54,7 @@ func newIsolatedGateRoot(t *testing.T) string {
 // swept .ail module changes this one number; a module outside the copy patterns reds the control.
 // The copy also holds the script and the observed-releases file.
 const (
-	isolatedGateModules = 62
+	isolatedGateModules = 63
 	isolatedGateFiles   = isolatedGateModules + 2
 )
 

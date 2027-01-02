@@ -1062,10 +1062,13 @@ func execDisclosedFor(sb *ExecSandbox, cmd ExecProfileCommand) execDisclosed {
 }
 
 func prepareExecLongCache(cacheDir string, profile *ExecProfile) error {
-	for _, d := range []string{"home", "tmp", "pycache", "npm"} {
+	for _, d := range []string{"home", "pycache", "npm"} {
 		if err := os.MkdirAll(filepath.Join(cacheDir, d), 0o700); err != nil {
 			return &HandlerFailure{Class: FailExecCache, Detail: d + ": cannot be created", Err: err}
 		}
+	}
+	if err := ensureExecTmpDir(filepath.Join(cacheDir, "tmp")); err != nil {
+		return err
 	}
 	for _, name := range sortedKeys(profile.Caches) {
 		if profile.Caches[name].Seed != "" {

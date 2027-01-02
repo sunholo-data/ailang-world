@@ -1132,6 +1132,7 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 		Connectors:           connectors,
 		WorkspaceImages:      d.workspaceImageProvider(),
 		WorkspaceCheckpoints: d.workspaceCheckpointProvider(),
+		WorkspaceGit:         d.workspaceGitProvider(),
 		AppRuns:              d.appRunProvider(),
 	})
 	if err != nil {

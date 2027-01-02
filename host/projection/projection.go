@@ -159,6 +159,9 @@ type Config struct {
 	// WorkspaceCheckpoints optionally exposes the native MCP worktree
 	// checkpoint/restore/diff and episode-summary tools.
 	WorkspaceCheckpoints WorkspaceCheckpointProvider
+	// WorkspaceGit optionally exposes the native MCP read-only `workspace-git`
+	// tool (status, diff, log) for sessions holding Workspace.Read (worktree).
+	WorkspaceGit WorkspaceGitProvider
 	// AppRuns optionally exposes the native MCP `app-run-list` and `app-run-read`
 	// tools for sessions holding a live Workspace.Read grant on `app-runs` or
 	// `app-runs:<app>` (Row 323 M4).
@@ -187,6 +190,7 @@ type Handler struct {
 	connectors           ConnectorProvider
 	workspaceImages      WorkspaceImageProvider
 	workspaceCheckpoints WorkspaceCheckpointProvider
+	workspaceGit         WorkspaceGitProvider
 	appRuns              AppRunProvider
 }
 
@@ -228,6 +232,7 @@ func New(cfg Config) (*Handler, error) {
 		connectors:           cfg.Connectors,
 		workspaceImages:      cfg.WorkspaceImages,
 		workspaceCheckpoints: cfg.WorkspaceCheckpoints,
+		workspaceGit:         cfg.WorkspaceGit,
 		appRuns:              cfg.AppRuns,
 	}
 	var err error

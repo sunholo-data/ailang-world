@@ -1,0 +1,252 @@
+module sketches/worktreegit
+
+import std/string (length as strLength, startsWith, endsWith, contains)
+
+-- Row 317 (design_docs/world-mission.md, w-schedule-stall-and-delivery-hygiene):
+-- Pure read-only worktree git inspection laws (git status / diff / log) and
+-- profile init long_timeout_ms admission law.
+-- Mirrors: host/broker/worktree_git.go (TestWorktreeGitLawDrift).
+
+-- Only strictly read-only git inspection operations are admitted.
+export func gitOpAllowed(op: string) -> bool ! {}
+ensures {
+  result == (op == "status" || op == "diff" || op == "log")
+}
+tests [
+  ("status", true),
+  ("diff", true),
+  ("log", true),
+  ("commit", false),
+  ("push", false),
+  ("checkout", false),
+  ("reset", false),
+  ("config", false),
+  ("", false)
+]
+{
+  op == "status" || op == "diff" || op == "log"
+}
+
+-- Bounded commit count for git log (1..100).
+export func gitLimitOk(limit: int) -> bool ! {}
+ensures {
+  result == (limit >= 1 && limit <= 100)
+}
+tests [
+  (1, true),
+  (20, true),
+  (100, true),
+  (0, false),
+  (-1, false),
+  (101, false)
+]
+{
+  limit >= 1 && limit <= 100
+}
+
+-- Bounded output character cap for git diff / log responses (256..200000).
+export func gitMaxCharsOk(n: int) -> bool ! {}
+ensures {
+  result == (n >= 256 && n <= 200000)
+}
+tests [
+  (256, true),
+  (32768, true),
+  (200000, true),
+  (255, false),
+  (0, false),
+  (200001, false)
+]
+{
+  n >= 256 && n <= 200000
+}
+
+-- Worktree-relative path filter: non-empty, <= 512 bytes, relative, no flag
+-- prefix, no ".." traversal segment, and no ":" git pathspec magic.
+export func gitPathOk(p: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(p) >= 1
+    && strLength(p) <= 512
+    && not startsWith(p, "/")
+    && not startsWith(p, "-")
+    && p != ".."
+    && not startsWith(p, "../")
+    && not endsWith(p, "/..")
+    && not contains(p, "/../")
+    && not contains(p, ":")
+  )
+}
+tests [
+  ("README.md", true),
+  ("docs/docs/intro.md", true),
+  ("host/broker/worktree_git.go", true),
+  ("", false),
+  ("/etc/passwd", false),
+  ("-n", false),
+  ("..", false),
+  ("../secret", false),
+  ("a/..", false),
+  ("a/../b", false),
+  (":(top)README.md", false),
+  (":/", false)
+]
+{
+  strLength(p) >= 1
+    && strLength(p) <= 512
+    && not startsWith(p, "/")
+    && not startsWith(p, "-")
+    && p != ".."
+    && not startsWith(p, "../")
+    && not endsWith(p, "/..")
+    && not contains(p, "/../")
+    && not contains(p, ":")
+}
+
+-- Read-only revision / range expression: non-empty, <= 128 bytes, no option
+-- injection ("-..."), no leading dot, no whitespace, no reflog "@{", no ":"
+-- object/path expression, and no backslash.
+export func gitRevOk(rev: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(rev) >= 1
+    && strLength(rev) <= 128
+    && not startsWith(rev, "-")
+    && not startsWith(rev, ".")
+    && not contains(rev, " ")
+    && not contains(rev, "@{")
+    && not contains(rev, ":")
+    && not contains(rev, "\\")
+  )
+}
+tests [
+  ("HEAD", true),
+  ("HEAD~5", true),
+  ("HEAD~5..HEAD", true),
+  ("main..HEAD", true),
+  ("0123456789abcdef0123456789abcdef01234567", true),
+  ("", false),
+  ("--exec=id", false),
+  ("-n", false),
+  (".git", false),
+  ("HEAD --all", false),
+  ("HEAD@{0}", false),
+  ("HEAD:README.md", false),
+  ("main\\x", false)
+]
+{
+  strLength(rev) >= 1
+    && strLength(rev) <= 128
+    && not startsWith(rev, "-")
+    && not startsWith(rev, ".")
+    && not contains(rev, " ")
+    && not contains(rev, "@{")
+    && not contains(rev, ":")
+    && not contains(rev, "\\")
+}
+
+-- Closed argument key allowlist per read-only git operation.
+export func gitArgKeyAllowed(op: string, key: string) -> bool ! {}
+ensures {
+  result == (
+    (op == "status" && (key == "op" || key == "path"))
+    || (op == "diff" && (key == "op" || key == "path" || key == "base" || key == "stat_only" || key == "max_chars"))
+    || (op == "log" && (key == "op" || key == "limit" || key == "path" || key == "rev" || key == "stat" || key == "max_chars"))
+  )
+}
+tests [
+  (("status", "op"), true),
+  (("status", "path"), true),
+  (("status", "limit"), false),
+  (("diff", "op"), true),
+  (("diff", "path"), true),
+  (("diff", "base"), true),
+  (("diff", "stat_only"), true),
+  (("diff", "max_chars"), true),
+  (("diff", "limit"), false),
+  (("log", "op"), true),
+  (("log", "limit"), true),
+  (("log", "path"), true),
+  (("log", "rev"), true),
+  (("log", "stat"), true),
+  (("log", "max_chars"), true),
+  (("log", "base"), false),
+  (("commit", "op"), false)
+]
+{
+  (op == "status" && (key == "op" || key == "path"))
+    || (op == "diff" && (key == "op" || key == "path" || key == "base" || key == "stat_only" || key == "max_chars"))
+    || (op == "log" && (key == "op" || key == "limit" || key == "path" || key == "rev" || key == "stat" || key == "max_chars"))
+}
+
+-- Deterministic refusal precedence for one workspace-git invocation.
+export func gitRequestRefusal(
+  opOk: bool,
+  argsOk: bool,
+  pathOk: bool,
+  revOk: bool,
+  limitOk: bool,
+  maxCharsOk: bool
+) -> string ! {}
+ensures {
+  ((result == "allow") == (opOk && argsOk && pathOk && revOk && limitOk && maxCharsOk))
+  && (opOk || result == "invalid_op")
+  && (not opOk || argsOk || result == "unknown_arg")
+  && (not opOk || not argsOk || pathOk || result == "invalid_path")
+  && (not opOk || not argsOk || not pathOk || revOk || result == "invalid_rev")
+  && (not opOk || not argsOk || not pathOk || not revOk || limitOk || result == "invalid_limit")
+  && (not opOk || not argsOk || not pathOk || not revOk || not limitOk || maxCharsOk || result == "invalid_max_chars")
+}
+tests [
+  ((false, true, true, true, true, true), "invalid_op"),
+  ((false, false, false, false, false, false), "invalid_op"),
+  ((true, false, true, true, true, true), "unknown_arg"),
+  ((true, true, false, true, true, true), "invalid_path"),
+  ((true, true, true, false, true, true), "invalid_rev"),
+  ((true, true, true, true, false, true), "invalid_limit"),
+  ((true, true, true, true, true, false), "invalid_max_chars"),
+  ((true, true, true, true, true, true), "allow")
+]
+{
+  if not opOk then "invalid_op"
+  else if not argsOk then "unknown_arg"
+  else if not pathOk then "invalid_path"
+  else if not revOk then "invalid_rev"
+  else if not limitOk then "invalid_limit"
+  else if not maxCharsOk then "invalid_max_chars"
+  else "allow"
+}
+
+-- Profile init long_timeout_ms policy: test, build, and check commands must
+-- declare a long_timeout_ms in [60000, 1800000] ms (1 min .. 30 min operator
+-- cap); fast formatter/linter commands may omit it (0) or stay within the cap.
+export func profileLongTimeoutAdmitted(cmdKind: string, timeoutMS: int) -> bool ! {}
+ensures {
+  result == (
+    ((cmdKind == "test" || cmdKind == "build" || cmdKind == "check")
+      && timeoutMS >= 60000 && timeoutMS <= 1800000)
+    || (cmdKind == "fast" && timeoutMS >= 0 && timeoutMS <= 1800000)
+  )
+}
+tests [
+  (("test", 120000), true),
+  (("test", 300000), true),
+  (("test", 1200000), true),
+  (("test", 0), false),
+  (("test", 59999), false),
+  (("test", 1800001), false),
+  (("build", 300000), true),
+  (("build", 0), false),
+  (("check", 120000), true),
+  (("check", 0), false),
+  (("fast", 0), true),
+  (("fast", 120000), true),
+  (("fast", -1), false),
+  (("fast", 1800001), false),
+  (("unknown", 120000), false)
+]
+{
+  ((cmdKind == "test" || cmdKind == "build" || cmdKind == "check")
+    && timeoutMS >= 60000 && timeoutMS <= 1800000)
+    || (cmdKind == "fast" && timeoutMS >= 0 && timeoutMS <= 1800000)
+}

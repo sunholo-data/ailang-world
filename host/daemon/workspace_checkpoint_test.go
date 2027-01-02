@@ -504,7 +504,7 @@ func TestWorkspaceCheckpointVisibilityBudgetAndConcurrency(t *testing.T) {
 		broker.Capability{Effect: broker.EffectWorkspaceRead, Scope: "episode", Budget: 5, ExpiresAt: far},
 	)
 
-	if got := env.listTools(tokReadOnly); !slices.Equal(got, []string{"episode-summary", "workspace-checkpoint-diff", "workspace-read-image"}) {
+	if got := env.listTools(tokReadOnly); !slices.Equal(got, []string{"episode-summary", "workspace-checkpoint-diff", "workspace-git", "workspace-read-image"}) {
 		t.Fatalf("read-only tools = %v", got)
 	}
 	if got := env.listTools(tokWriteOnly); !slices.Equal(got, []string{"workspace-checkpoint", "workspace-restore"}) {

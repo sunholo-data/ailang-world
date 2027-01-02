@@ -206,11 +206,15 @@ func NewExecHandler(cfg ExecHandlerConfig) (*ExecHandler, error) {
 			return nil, fmt.Errorf("broker: exec handler: operator HOME: %w", err)
 		}
 	}
+	stateDir := cfg.StateDir
+	if resolved, err := filepath.EvalSymlinks(stateDir); err == nil {
+		stateDir = resolved
+	}
 	h := &ExecHandler{tools: cfg.Tools, profile: cfg.Profile, sandbox: cfg.Sandbox, outerContainer: outer, taskBridge: cfg.TaskBridge, worktree: cfg.Worktree,
-		workspaceRoot: cfg.WorkspaceRoot, stateDir: cfg.StateDir, operatorHome: home, maxOutput: cfg.MaxOutputBytes,
+		workspaceRoot: cfg.WorkspaceRoot, stateDir: stateDir, operatorHome: home, maxOutput: cfg.MaxOutputBytes,
 		episode: cfg.Episode, log: cfg.Log, seedBudget: execSeedBindBudget, seedCommand: defaultSeedCommand, incarnation: seedIncarnation,
-		cache:        filepath.Join(cfg.StateDir, "exec-cache", cfg.Episode, cfg.Profile.Project),
-		settingsPath: filepath.Join(cfg.StateDir, "exec", cfg.Episode+"."+cfg.Profile.Project+".srt.json")}
+		cache:        filepath.Join(stateDir, "exec-cache", cfg.Episode, cfg.Profile.Project),
+		settingsPath: filepath.Join(stateDir, "exec", cfg.Episode+"."+cfg.Profile.Project+".srt.json")}
 	if h.maxOutput <= 0 {
 		h.maxOutput = DefaultExecMaxOutputBytes
 	}
@@ -224,7 +228,7 @@ func NewExecHandler(cfg ExecHandlerConfig) (*ExecHandler, error) {
 			readRoots = append(readRoots, r, real)
 		}
 		data, err := renderExecSettings(execSettingsSpec{Worktree: cfg.Worktree, Cache: h.cache, OperatorHome: home,
-			StateDir: cfg.StateDir, WorkspaceRoot: cfg.WorkspaceRoot, ReadRoots: dedupe(readRoots), Protected: cfg.Profile.Protected,
+			StateDir: stateDir, WorkspaceRoot: cfg.WorkspaceRoot, ReadRoots: dedupe(readRoots), Protected: cfg.Profile.Protected,
 			DenyRead: cfg.Profile.DenyRead, SeccompDir: cfg.Sandbox.SeccompDir(hostGOOS(), hostGOARCH()), GOOS: hostGOOS()})
 		if err != nil {
 			return nil, err
@@ -662,15 +666,39 @@ func (h *ExecHandler) checkDenyReadArgs(args []string) string {
 	return ""
 }
 
+// ensureExecTmpDir ensures <cache>/tmp is a real, mode-0700 writable directory
+// (never a symlink or non-directory, and restored to 0700 if previously
+// tightened) so `mktemp` / `mktemp -d` under World's TMPDIR always succeeds
+// inside the episode cache without escaping to /tmp (Row 317).
+func ensureExecTmpDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return &HandlerFailure{Class: FailExecCache, Detail: "tmp: cannot be created", Err: err}
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return &HandlerFailure{Class: FailExecCache, Detail: "tmp: cannot be stated", Err: err}
+	}
+	if !info.IsDir() {
+		return &HandlerFailure{Class: FailExecCache, Detail: "tmp: not a directory", Err: fmt.Errorf("broker: exec TMPDIR %q is not a directory", dir)}
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return &HandlerFailure{Class: FailExecCache, Detail: "tmp: cannot set permissions", Err: err}
+	}
+	return nil
+}
+
 // prepareCache makes the episode's exec cache (D-140-3 = A): World's own
 // dirs, then each non-seeded caches entry. A seeded cache is not copied under
 // the call's deadline any more (row 257): the copy runs on its own clock, and
 // awaitSeed waits for its published, marker-verified result (never existence).
 func (h *ExecHandler) prepareCache(ctx context.Context) error {
-	for _, d := range []string{"home", "tmp", "pycache", "npm"} {
+	for _, d := range []string{"home", "pycache", "npm"} {
 		if err := os.MkdirAll(filepath.Join(h.cache, d), 0o700); err != nil {
 			return &HandlerFailure{Class: FailExecCache, Detail: d + ": cannot be created", Err: err}
 		}
+	}
+	if err := ensureExecTmpDir(filepath.Join(h.cache, "tmp")); err != nil {
+		return err
 	}
 	for _, name := range sortedKeys(h.profile.Caches) {
 		if h.profile.Caches[name].Seed != "" {

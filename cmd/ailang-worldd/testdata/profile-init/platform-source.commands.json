@@ -6,7 +6,8 @@
    "flags": {"-k": {"class": "regex", "form": "sep"}, "-x": "bool"},
    "positional": "testfile",
    "suffixes": [".py"],
-   "max_args": 6
+   "max_args": 6,
+   "long_timeout_ms": 300000
   },
   "ruff-file": {
    "argv": ["sh", "-c", "exec .venv/bin/ruff check \"$@\"", "ruff"],

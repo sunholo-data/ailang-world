@@ -702,6 +702,7 @@ func allowedTools(grants []broker.Capability) []string {
 		out = append(out,
 			"mcp__"+worldMCPServer+"__workspace-read-image",
 			"mcp__"+worldMCPServer+"__workspace-checkpoint-diff",
+			"mcp__"+worldMCPServer+"__workspace-git",
 			"mcp__"+worldMCPServer+"__episode-summary",
 		)
 	}
