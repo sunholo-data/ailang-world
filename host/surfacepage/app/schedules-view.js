@@ -338,6 +338,18 @@
           text: `Cloud Run dispatch unavailable${detail ? ': ' + detail : ''}`,
           actions: [{ kind: 'edit', label: 'Edit fallbacks' }],
         });
+      } else if (kind === 'launch_stagger') {
+        notices.push({
+          tone: 'warn',
+          text: `Staggered until next tick${detail ? ': ' + detail : ''}`,
+          actions: [],
+        });
+      } else if (kind === 'credentials_lock') {
+        notices.push({
+          tone: 'warn',
+          text: `Credentials store busy — will retry without tripping breaker${detail ? ': ' + detail : ''}`,
+          actions: [],
+        });
       } else {
         notices.push({
           tone: 'err',

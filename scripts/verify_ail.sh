@@ -454,7 +454,8 @@ REQUIRED_VERIFIED = {
     "design_docs/sketches/scheduleblock.ail": {"scheduleOverdue", "blockChanged", "agentLaunchAdmitted"},
     "design_docs/sketches/scheduleoutcome.ail": {
         "episodeOutcome", "deliveryAutoMergeAllowed", "episodeStartCount", "episodeEndsEarly",
-        "allowedPathsDigestChanged", "downgradedPRRecheckAllowed", "downgradedPRPromotionAction"},
+        "allowedPathsDigestChanged", "downgradedPRRecheckAllowed", "downgradedPRPromotionAction",
+        "localLaunchBurstAdmitted", "catchupOrderBefore", "launchFailureTripsBreaker"},
     "design_docs/sketches/appevolution.ail": {
         "evolutionBuiltinApp", "evolutionStatusOk", "evolutionTransitionOk",
         "evolutionNoteSizeOk", "evolutionContextSizeOk", "evolutionCommitLimit",
@@ -994,6 +995,9 @@ rows = {
     "allowedPathsDigestChanged": 5,
     "downgradedPRRecheckAllowed": 8,
     "downgradedPRPromotionAction": 8,
+    "localLaunchBurstAdmitted": 6,
+    "catchupOrderBefore": 8,
+    "launchFailureTripsBreaker": 8,
 }
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()

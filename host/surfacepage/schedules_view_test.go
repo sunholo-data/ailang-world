@@ -206,6 +206,27 @@ assert.equal(sv.isOptionalUnconfiguredProvider({ state: 'ok', enforced: false })
   assert.equal(cdNotices[0].tone, 'warn');
   assert.ok(cdNotices[0].text.includes('Cloud Run dispatch unavailable'));
   assert.equal(cdNotices[0].actions[0].kind, 'edit');
+
+  // Row 322 non-punitive local catch-up stagger and credentials lock contention notices
+  const staggerItem = {
+    spec: { id: 'symbiosis-mission', preset: 'ailang-symbiosis-agy' },
+    blocked: { kind: 'launch_stagger', detail: '1 local launch per tick (after aipla-ux)' },
+  };
+  const staggerNotices = sv.buildScheduleNotices(staggerItem, sv.scheduleStatusInfo(staggerItem), { tier: 'ok', label: 'ok' });
+  assert.equal(staggerNotices.length, 1);
+  assert.equal(staggerNotices[0].tone, 'warn');
+  assert.ok(staggerNotices[0].text.includes('Staggered until next tick'));
+  assert.ok(staggerNotices[0].text.includes('aipla-ux'));
+
+  const lockItem = {
+    spec: { id: 'symbiosis-mission', preset: 'ailang-symbiosis-agy' },
+    blocked: { kind: 'credentials_lock', detail: 'store: another process already holds the writer lock for "credentials.db"' },
+  };
+  const lockNotices = sv.buildScheduleNotices(lockItem, sv.scheduleStatusInfo(lockItem), { tier: 'ok', label: 'ok' });
+  assert.equal(lockNotices.length, 1);
+  assert.equal(lockNotices[0].tone, 'warn');
+  assert.ok(lockNotices[0].text.includes('Credentials store busy'));
+  assert.ok(lockNotices[0].text.includes('without tripping breaker'));
 }
 
 // 5. buildUpsertSpec preserves advanced fields on edit and handles trigger switching
