@@ -32,7 +32,7 @@
 
   // Collapse consecutive calls to the same tool, surface, status, and base file path
   // so ranged file reads or repeated searches scan as one high-signal row.
-  // Egress proxy calls carry per-call handle/budget/redaction metadata and stay unmerged.
+  // Egress proxy and MCP connector calls carry per-call audit/truth metadata and stay unmerged.
   function collapseCalls(calls) {
     if (!Array.isArray(calls)) return [];
     const groups = [];
@@ -40,7 +40,7 @@
       const base = baseTarget(row.target);
       const status = row.status && row.status !== 'ok' ? row.status : '';
       const prev = groups.at(-1);
-      if (!row.egress && prev && !prev.egress && prev.tool === row.tool && prev.surface === row.surface && prev.status === status && prev.base === base) {
+      if (!row.egress && !row.connector && prev && !prev.egress && !prev.connector && prev.tool === row.tool && prev.surface === row.surface && prev.status === status && prev.base === base) {
         prev.contiguous = prev.contiguous !== false && row.entry === prev.lastEntry + 1;
         prev.count++;
         prev.lastEntry = row.entry;
@@ -51,7 +51,8 @@
           tool: row.tool, surface: row.surface, status, base,
           target: row.target || '', count: 1, contiguous: true,
           firstEntry: row.entry, lastEntry: row.entry, at: row.at || '',
-          egress: row.egress || null
+          egress: row.egress || null,
+          connector: row.connector || null
         });
       }
     }
@@ -59,7 +60,7 @@
   }
 
   function isHighSignalCall(c) {
-    return Boolean(c && (c.egress || (c.status && c.status !== 'ok') || /write|edit|delete|exec|run|cli|egress|proxy|workspace-checkpoint(?!-diff)|workspace-restore/i.test(c.tool || '')));
+    return Boolean(c && (c.egress || c.connector || (c.status && c.status !== 'ok') || /write|edit|delete|exec|run|cli|egress|proxy|connector|workspace-checkpoint(?!-diff)|workspace-restore/i.test(c.tool || '')));
   }
 
   function looksLikeFilePath(s) {
@@ -92,15 +93,38 @@
     }
   }
 
+  function renderConnectorBadges(li, conn) {
+    if (!conn || typeof conn !== 'object') return;
+    const truth = conn.truth === 'CLAIMED' ? 'CLAIMED' : 'CLAIMED';
+    li.append(' ');
+    const truthBadge = append(li, 'span', truth, 'trajectory-claimed-badge');
+    truthBadge.setAttribute('title', 'External connector output: World verified what was asked and returned, not remote service internals');
+    if (conn.mode) {
+      li.append(' ');
+      append(li, 'span', String(conn.mode), 'trajectory-mode-badge');
+    }
+    if (Number.isSafeInteger(conn.durationMs) && conn.durationMs >= 0) {
+      li.append(' ');
+      append(li, 'span', conn.durationMs + 'ms', 'trajectory-http-status');
+    }
+    if (conn.replayed === true) {
+      li.append(' ');
+      const rep = append(li, 'span', 'replayed', 'trajectory-replay-badge');
+      rep.setAttribute('title', 'Served offline from recorded redacted connector provenance');
+    }
+  }
+
   function renderCallRow(list, item) {
     const cpCls = item.tool === 'workspace-checkpoint' ? ' is-checkpoint' : (item.tool === 'workspace-restore' ? ' is-restore' : '');
     const li = append(list, 'li', undefined, 'trajectory-row' + cpCls);
     append(li, 'span', item.tool, 'trajectory-tool' + cpCls);
-    const targetText = item.target || (item.egress ? [item.egress.method, (item.egress.host || '') + (item.egress.path || '')].filter(Boolean).join(' ') : '');
+    const targetText = item.target
+      || (item.egress ? [item.egress.method, (item.egress.host || '') + (item.egress.path || '')].filter(Boolean).join(' ') : '')
+      || (item.connector ? [item.connector.connector, item.connector.tool].filter(Boolean).join(':') : '');
     if (targetText) {
       li.append(' ');
       const cleanPath = baseTarget(targetText);
-      if (!item.egress && looksLikeFilePath(cleanPath)) {
+      if (!item.egress && !item.connector && looksLikeFilePath(cleanPath)) {
         const btn = append(li, 'button', targetText, 'trajectory-target trajectory-file-btn');
         btn.type = 'button';
         btn.setAttribute('data-file-path', cleanPath);
@@ -110,6 +134,7 @@
       }
     }
     if (item.egress) renderEgressBadges(li, item.egress);
+    if (item.connector) renderConnectorBadges(li, item.connector);
     if (item.count > 1) {
       li.append(' ');
       append(li, 'span', '×' + item.count, 'trajectory-burst');
@@ -157,6 +182,34 @@
       }
     }
     if (egress.truncated) append(section, 'p', 'Only the first recorded egress proxy calls are shown.', 'muted');
+  }
+
+  function renderConnectorCalls(body, connectors) {
+    const calls = Array.isArray(connectors?.calls) ? connectors.calls : [];
+    if (!connectors?.available || !calls.length) return;
+    const section = append(body, 'section', undefined, 'trajectory-source');
+    section.setAttribute('aria-label', 'Connector calls');
+    const head = append(section, 'div', undefined, 'trajectory-source-head');
+    append(head, 'h3', 'Connector calls · ' + calls.length);
+    const list = append(section, 'ol', undefined, 'trajectory-list');
+    for (const cc of calls) {
+      const li = append(list, 'li', undefined, 'trajectory-row');
+      append(li, 'span', 'Mcp.Call', 'trajectory-tool');
+      li.append(' ');
+      append(li, 'code', [cc.connector, cc.tool].filter(Boolean).join(':'), 'trajectory-target');
+      renderConnectorBadges(li, cc);
+      if (cc.refusal) {
+        li.append(' ');
+        append(li, 'span', cc.refusal, 'trajectory-status');
+      }
+      const tm = shortTime(cc.at);
+      if (tm) {
+        li.append(' ');
+        const metaWrap = append(li, 'span', undefined, 'trajectory-meta');
+        append(metaWrap, 'span', tm);
+      }
+    }
+    if (connectors.truncated) append(section, 'p', 'Only the first recorded connector calls are shown.', 'muted');
   }
 
   function renderWorldCalls(body, state, source) {
@@ -287,9 +340,10 @@
       append(body, 'p', 'Loading recorded trajectory…', 'muted').setAttribute('role', 'status');
       return;
     }
-    const { world, harness, egress } = state.result;
+    const { world, harness, egress, connectors } = state.result;
     renderWorldCalls(body, state, world);
     renderEgressCalls(body, egress);
+    renderConnectorCalls(body, connectors);
     const harnessNote = !harness?.available
       ? 'Available once the interactive session closes and writes its verified transcript.'
       : 'No recorded harness events.';

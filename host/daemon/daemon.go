@@ -1045,6 +1045,7 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 	connectors := newDaemonConnectors(cfg.ConnectorsDir, workspace, d.errLog)
 	connectors.store = d.store
 	connectors.commitBudget = d.commitBudget
+	connectors.setDBPath(cfg.DBPath)
 	d.connectors = connectors
 	if (cfg.WorkspaceRoot == "") != (cfg.ToolAilangBin == "") {
 		fmt.Fprintln(d.errLog, "ailang-worldd: workspace tools disabled: --workspace-root and --tool-ailang-bin must both be set; "+
