@@ -21,8 +21,10 @@ func TestMCPWorkbenchStaticRulesAndCSS(t *testing.T) {
 		t.Fatalf("%s must not contain </style", cssPath)
 	}
 	for _, token := range []string{
-		`#apps-space:not([data-active-app="analytics"]):not([data-active-app="bigquery"]):not([data-active-app="sentry"]):not([data-active-app="browser"]):not([data-active-app="email"]):not([data-active-app="gcs"]):not([data-active-app="docs"]):not([data-active-app="github"]) > #mcp-workbench`,
+		`#apps-space:not([data-active-app="analytics"]):not([data-active-app="bigquery"]):not([data-active-app="blender"]):not([data-active-app="sentry"]):not([data-active-app="browser"]):not([data-active-app="email"]):not([data-active-app="gcs"]):not([data-active-app="docs"]):not([data-active-app="github"]) > #mcp-workbench`,
 		`.mcpw-shell`,
+		`.mcpw-artifact-strip`,
+		`.mcpw-artifact-chip`,
 		`.mcpw-setup-card`,
 		`.mcpw-form-card`,
 		`.mcpw-a2ui-card`,
@@ -126,9 +128,10 @@ const api = globalThis.WorldMCPWorkbench;
 assert.ok(api, 'WorldMCPWorkbench must be exported on globalThis');
 
 // 2. Pure helper checks
-assert.deepEqual(api.SUPPORTED_APPS, ['analytics', 'bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
+assert.deepEqual(api.SUPPORTED_APPS, ['analytics', 'bigquery', 'blender', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
 assert.equal(api.isSupportedMCPApp('analytics'), true);
 assert.equal(api.isSupportedMCPApp('bigquery'), true);
+assert.equal(api.isSupportedMCPApp('blender'), true);
 assert.equal(api.isSupportedMCPApp('sentry'), true);
 assert.equal(api.isSupportedMCPApp('browser'), true);
 assert.equal(api.isSupportedMCPApp('email'), true);
@@ -1180,6 +1183,85 @@ async function runFlowTests() {
   assert.ok(inst.panel.findById('mcpw-ga-property'), 'analytics property input must mount');
   assert.ok(inst.panel.findById('mcpw-ga-metrics'), 'analytics metrics input must mount');
   assert.ok(inst.panel.findById('mcpw-ga-dimensions'), 'analytics dimensions input must mount');
+
+  // Blender Studio request builders, form mount, and .png/.glb artifact rendering
+  assert.equal(api.isSupportedMCPApp('blender'), true, 'blender must be a supported MCP app');
+  const blAil = api.buildAILRequest('blender', {
+    tool: 'render_scene',
+    engine: 'CYCLES',
+    width: 1280,
+    height: 720,
+    samples: 64,
+    outputName: 'hero.png',
+  });
+  assert.deepEqual(blAil, {
+    app: 'blender',
+    action: 'scene_plan',
+    params: {
+      tool: 'render_scene',
+      object_name: '',
+      max_size: 800,
+      engine: 'CYCLES',
+      width: 1280,
+      height: 720,
+      samples: 64,
+      output_name: 'hero.png',
+    },
+  });
+  assert.deepEqual(api.buildConnectorCallRequest('blender', { tool: 'get_scene_info' }, null), {
+    connector: 'blender',
+    tool: 'get_scene_info',
+    args: {},
+  });
+  assert.deepEqual(api.buildConnectorCallRequest('blender', { tool: 'get_object_info', objectName: 'Hero_Mesh' }, null), {
+    connector: 'blender',
+    tool: 'get_object_info',
+    args: { object_name: 'Hero_Mesh' },
+  });
+  assert.deepEqual(api.buildConnectorCallRequest('blender', { tool: 'get_viewport_screenshot', maxSize: 1024 }, null), {
+    connector: 'blender',
+    tool: 'get_viewport_screenshot',
+    args: { max_size: 1024 },
+  });
+  assert.deepEqual(api.buildConnectorCallRequest('blender', {
+    tool: 'export_glb',
+    objectName: 'Hero_Mesh',
+    outputName: 'hero.glb',
+  }, { plan: { tool: 'export_glb', object_name: 'Hero_Mesh', output_name: 'hero.glb' } }), {
+    connector: 'blender',
+    tool: 'export_glb',
+    args: { object_name: 'Hero_Mesh', output_name: 'hero.glb' },
+  });
+
+  inst.activateApp('blender');
+  assert.ok(inst.panel.findById('mcpw-blender-tool'), 'blender tool selector must mount');
+  assert.ok(inst.panel.findById('mcpw-blender-object'), 'blender object input must mount');
+  assert.ok(inst.panel.findById('mcpw-blender-output'), 'blender output input must mount');
+  assert.ok(inst.panel.findById('mcpw-blender-engine'), 'blender engine selector must mount');
+
+  // Selecting a historical Blender run renders inline .png blob preview and 1-click .glb download chip
+  inst.selectRun({
+    id: 'run-1700000999-aabbcc',
+    app: 'blender',
+    action: 'render_scene',
+    status: 'ok',
+    created_at: '2026-12-30T10:00:00Z',
+    duration_ms: 410,
+    preview_json: '{"schema":"world/connector-output/v1","connector":"blender","tool":"render_scene","truth":"CLAIMED"}',
+    outputs: [
+      { name: 'output.json', bytes: 120, sha256: '11'.repeat(32), mime_type: 'application/json; charset=utf-8', download_url: '/surface/app-runs/blob?app=blender&run=run-1700000999-aabbcc&file=output.json&download=1' },
+      { name: 'hero.png', bytes: 4096, sha256: '22'.repeat(32), mime_type: 'image/png', download_url: '/surface/app-runs/blob?app=blender&run=run-1700000999-aabbcc&file=hero.png&download=1' },
+      { name: 'hero.glb', bytes: 8192, sha256: '33'.repeat(32), mime_type: 'model/gltf-binary', download_url: '/surface/app-runs/blob?app=blender&run=run-1700000999-aabbcc&file=hero.glb&download=1' },
+    ],
+  });
+  const blChips = inst.panel.findAll(n => Boolean(n.attrs['data-creative-artifact']));
+  assert.deepEqual(blChips.map(n => n.attrs['data-creative-artifact']), ['hero.png', 'hero.glb']);
+  assert.ok(blChips[1].allText().includes('GLB 3D'), 'GLB artifact chip must show GLB 3D badge');
+  assert.ok(blChips[1].attrs.href.includes('download=1'), 'GLB artifact chip must link to download=1');
+  const blImgs = inst.panel.findAll(n => n.tagName === 'IMG' && n.className === 'mcpw-image');
+  assert.equal(blImgs.length, 1, 'Blender run with captured PNG must render inline preview image');
+  assert.ok(blImgs[0].attrs.src.startsWith('/surface/app-runs/blob?'), 'inline preview image must use safe /surface/app-runs/blob URL');
+  assert.equal(blImgs[0].attrs.src.includes('download=1'), false, 'inline preview image must omit download=1');
 
 }
 

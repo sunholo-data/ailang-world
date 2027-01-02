@@ -367,7 +367,7 @@ printf '[{"id":"id1","title":"SENTRY_ACCESS_TOKEN","category":"API_CREDENTIAL","
 // schemas; offline CI tests validate every template and request builder.
 func TestRecordedToolFixturesAndOfflineContractCI(t *testing.T) {
 	fixturesDir := filepath.Join("testdata", "tool_fixtures")
-	allConnectors := []string{"analytics", "bigquery", "sentry", "browser", "email", "gcs", "docs", "github"}
+	allConnectors := []string{"analytics", "bigquery", "blender", "sentry", "browser", "email", "gcs", "docs", "github"}
 	recordedSet := map[string]bool{"bigquery": true, "sentry": true}
 
 	for _, name := range allConnectors {

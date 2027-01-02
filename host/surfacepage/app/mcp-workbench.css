@@ -1,6 +1,6 @@
 /* Unified Calm MCP & Confined Browser Workbench */
 
-#apps-space:not([data-active-app="analytics"]):not([data-active-app="bigquery"]):not([data-active-app="sentry"]):not([data-active-app="browser"]):not([data-active-app="email"]):not([data-active-app="gcs"]):not([data-active-app="docs"]):not([data-active-app="github"]) > #mcp-workbench {
+#apps-space:not([data-active-app="analytics"]):not([data-active-app="bigquery"]):not([data-active-app="blender"]):not([data-active-app="sentry"]):not([data-active-app="browser"]):not([data-active-app="email"]):not([data-active-app="gcs"]):not([data-active-app="docs"]):not([data-active-app="github"]) > #mcp-workbench {
   display: none !important;
 }
 
@@ -1826,5 +1826,42 @@
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--ink, var(--text));
+}
+
+.mcpw-artifact-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.mcpw-artifact-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card, var(--panel));
+  color: var(--ink, var(--text));
+  text-decoration: none;
+  font: 500 12px/1.2 var(--mono);
+}
+
+.mcpw-artifact-chip:hover {
+  border-color: var(--appEdge, var(--app, #0f766e));
+}
+
+.mcpw-artifact-kind {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--appBand, var(--panel));
+  color: var(--app, #0f766e);
+  font: 600 10.5px/1 var(--mono);
+}
+
+.mcpw-artifact-meta {
+  color: var(--sub);
+  font-size: 11px;
 }
 

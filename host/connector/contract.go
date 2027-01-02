@@ -129,6 +129,14 @@ func WorldSentToolCalls(connectorName string) []SentToolCall {
 		return []SentToolCall{
 			{Tool: "execute_sql", Args: []string{"sql"}},
 		}
+	case "blender":
+		return []SentToolCall{
+			{Tool: "get_scene_info", Args: []string{}},
+			{Tool: "get_object_info", Args: []string{"object_name"}},
+			{Tool: "get_viewport_screenshot", Args: []string{"max_size"}},
+			{Tool: "render_scene", Args: []string{"engine", "width", "height", "samples", "output_name"}},
+			{Tool: "export_glb", Args: []string{"object_name", "output_name"}},
+		}
 	case "sentry":
 		return []SentToolCall{
 			{Tool: "whoami", Args: []string{}},

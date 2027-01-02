@@ -179,6 +179,7 @@ ROOTS=(
   "apps|files"
   "apps|analytics"
   "apps|bigquery"
+  "apps|blender"
   "apps|sentry"
   "apps|browser"
   "apps|email"
@@ -193,6 +194,7 @@ ROOTS=(
 LEG1_MODULES=(
   apps/analytics/app.ail
   apps/bigquery/app.ail
+  apps/blender/app.ail
   apps/browser/app.ail
   apps/docs/app.ail
   apps/email/app.ail
@@ -519,6 +521,10 @@ REQUIRED_VERIFIED = {
     "apps/bigquery/app.ail": {
         "bqActionAllowed", "bqToolAllowed", "bqSqlReadOnlyOk",
         "bqRowLimitClamp", "bqBytesCapOk", "bqIdentifierOk"},
+    "apps/blender/app.ail": {
+        "blenderActionAllowed", "blenderToolAllowed", "blenderObjectNameOk",
+        "blenderOutputNameOk", "blenderEngineAllowed", "blenderViewportSizeClamp",
+        "blenderRenderDimClamp", "blenderSamplesClamp"},
     "apps/sentry/app.ail": {
         "sentryActionAllowed", "sentryToolAllowed", "sentrySlugOk",
         "sentryIssueLimitClamp", "sentryQueryLenOk", "sentryLevelAllowed"},
@@ -1240,6 +1246,36 @@ if passed != required or unexpected or len(tests) != len(required) or result.get
              f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
              f"failed_tests={result.get('failed_tests')}")
 print(f"   ✓ all {len(required)} apps/bigquery/app named tests pass")
+PY
+
+# ── Leg 2q1 — Blender Studio World App named inline tests ─
+echo "── Leg 2q1: apps/blender/app named inline tests"
+( cd apps && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json blender/app.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on blender/app.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"blenderActionAllowed": 6, "blenderToolAllowed": 10, "blenderObjectNameOk": 12,
+        "blenderOutputNameOk": 12, "blenderEngineAllowed": 6, "blenderViewportSizeClamp": 7,
+        "blenderRenderDimClamp": 7, "blenderSamplesClamp": 7}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ apps/blender/app test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ apps/blender/app test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} apps/blender/app named tests pass")
 PY
 
 # ── Leg 2r — Sentry World App named inline tests ─

@@ -12,7 +12,7 @@
   const CONNECTOR_ALLOW_DOMAIN_URL = '/surface/apps/connectors/allow-domain';
   const APP_RUNS_BASE_URL = '/surface/app-runs.json';
 
-  const SUPPORTED_APPS = Object.freeze(['analytics', 'bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
+  const SUPPORTED_APPS = Object.freeze(['analytics', 'bigquery', 'blender', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
 
   const APP_SPECS = Object.freeze({
     analytics: Object.freeze({
@@ -40,6 +40,19 @@
         'brew install mcp-toolbox\n' +
         'ailang-worldd connector setup bigquery\n' +
         '# Detects your gcloud default project (billed for queries) and verifies mode-0600 ADC.',
+    }),
+    blender: Object.freeze({
+      slug: 'blender',
+      title: 'Blender Studio',
+      subtitle: 'On-prem Blender scene inspection · confined .png renders & .glb exports · zero Python exec',
+      ailAction: 'scene_plan',
+      defaultTool: 'get_scene_info',
+      runLabel: 'Run Blender',
+      busyRunLabel: 'Rendering…',
+      fallbackHint:
+        'brew install uv\n' +
+        'ailang-worldd connector setup blender\n' +
+        '# Connects over local loopback (127.0.0.1:9876) to BlenderMCP with zero arbitrary code execution.',
     }),
     sentry: Object.freeze({
       slug: 'sentry',
@@ -112,6 +125,14 @@
   });
 
   const BQ_LIMIT_OPTIONS = Object.freeze([50, 100, 500]);
+  const BLENDER_TOOL_OPTIONS = Object.freeze([
+    Object.freeze({ value: 'get_scene_info', label: 'Inspect active scene' }),
+    Object.freeze({ value: 'get_object_info', label: 'Inspect object' }),
+    Object.freeze({ value: 'get_viewport_screenshot', label: 'Capture viewport (.png)' }),
+    Object.freeze({ value: 'render_scene', label: 'Render scene (.png)' }),
+    Object.freeze({ value: 'export_glb', label: 'Export 3D model (.glb)' }),
+  ]);
+  const BLENDER_ENGINE_OPTIONS = Object.freeze(['BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE', 'CYCLES', 'WORKBENCH']);
   const GA_TOOL_OPTIONS = Object.freeze([
     Object.freeze({ value: 'run_report', label: 'Run GA4 report' }),
     Object.freeze({ value: 'run_realtime_report', label: 'Realtime report (30m)' }),
@@ -349,6 +370,24 @@
         },
       };
     }
+    if (key === 'blender') {
+      const tool = String(fv.tool || 'get_scene_info').trim();
+      const defaultOut = tool === 'export_glb' ? 'scene.glb' : 'render.png';
+      return {
+        app: 'blender',
+        action: 'scene_plan',
+        params: {
+          tool,
+          object_name: String(fv.objectName || '').trim(),
+          max_size: Number(fv.maxSize) || 800,
+          engine: String(fv.engine || 'BLENDER_EEVEE_NEXT').trim(),
+          width: Number(fv.width) || 1024,
+          height: Number(fv.height) || 768,
+          samples: Number(fv.samples) || 32,
+          output_name: String(fv.outputName || defaultOut).trim() || defaultOut,
+        },
+      };
+    }
     if (key === 'sentry') {
       return {
         app: 'sentry',
@@ -493,6 +532,44 @@
         connector: 'bigquery',
         tool,
         args: { sql, limit },
+      };
+    }
+    if (key === 'blender') {
+      const tool = typeof plan.tool === 'string' && plan.tool.trim() ? plan.tool.trim() : String(fv.tool || spec.defaultTool).trim();
+      if (tool === 'get_scene_info') {
+        return { connector: 'blender', tool, args: {} };
+      }
+      if (tool === 'get_object_info') {
+        return {
+          connector: 'blender',
+          tool,
+          args: { object_name: String(plan.object_name || fv.objectName || '').trim() },
+        };
+      }
+      if (tool === 'get_viewport_screenshot') {
+        return {
+          connector: 'blender',
+          tool,
+          args: { max_size: Number(plan.max_size) || Number(fv.maxSize) || 800 },
+        };
+      }
+      if (tool === 'export_glb') {
+        const objName = String(plan.object_name || fv.objectName || '').trim();
+        const outputName = String(plan.output_name || fv.outputName || 'scene.glb').trim() || 'scene.glb';
+        const args = { output_name: outputName };
+        if (objName) args.object_name = objName;
+        return { connector: 'blender', tool, args };
+      }
+      return {
+        connector: 'blender',
+        tool,
+        args: {
+          engine: String(plan.engine || fv.engine || 'BLENDER_EEVEE_NEXT').trim(),
+          width: Number(plan.width) || Number(fv.width) || 1024,
+          height: Number(plan.height) || Number(fv.height) || 768,
+          samples: Number(plan.samples) || Number(fv.samples) || 32,
+          output_name: String(plan.output_name || fv.outputName || 'render.png').trim() || 'render.png',
+        },
       };
     }
     if (key === 'sentry') {
@@ -3137,6 +3214,16 @@
           sql: 'SELECT current_date() AS today LIMIT 10',
           limit: 100,
         },
+        blender: {
+          tool: 'get_scene_info',
+          objectName: '',
+          maxSize: 800,
+          engine: 'BLENDER_EEVEE_NEXT',
+          width: 1024,
+          height: 768,
+          samples: 32,
+          outputName: 'render.png',
+        },
         sentry: {
           org: '',
           project: '',
@@ -3742,6 +3829,115 @@
         formFieldsSlot.appendChild(row2);
         return;
       }
+      if (slug === 'blender') {
+        const f = state.forms.blender;
+        const row1 = el('div', 'mcpw-field-row');
+
+        const toolGroup = el('label', 'mcpw-field mcpw-field-compact');
+        toolGroup.appendChild(el('span', 'mcpw-label', 'Action'));
+        const toolSel = el('select', 'mcpw-select');
+        toolSel.id = 'mcpw-blender-tool';
+        for (const item of BLENDER_TOOL_OPTIONS) {
+          const opt = el('option', '', item.label);
+          opt.value = item.value;
+          toolSel.appendChild(opt);
+        }
+        toolSel.value = f.tool || 'get_scene_info';
+        toolSel.addEventListener('change', () => {
+          f.tool = toolSel.value;
+          if (f.tool === 'export_glb' && !String(f.outputName || '').toLowerCase().endsWith('.glb')) {
+            f.outputName = 'scene.glb';
+          } else if (f.tool === 'render_scene' && String(f.outputName || '').toLowerCase().endsWith('.glb')) {
+            f.outputName = 'render.png';
+          }
+          renderFormFields();
+        });
+        toolGroup.appendChild(toolSel);
+
+        const objGroup = el('label', 'mcpw-field');
+        objGroup.appendChild(el('span', 'mcpw-label', 'Object name'));
+        const objInput = el('input', 'mcpw-input');
+        objInput.type = 'text';
+        objInput.id = 'mcpw-blender-object';
+        objInput.placeholder = f.tool === 'get_object_info' ? 'Camera or Hero_Mesh (required)' : 'Optional (blank = whole scene)';
+        objInput.value = f.objectName || '';
+        objInput.addEventListener('input', () => { f.objectName = objInput.value; });
+        objGroup.appendChild(objInput);
+
+        const outGroup = el('label', 'mcpw-field mcpw-field-compact');
+        outGroup.appendChild(el('span', 'mcpw-label', 'Output file'));
+        const outInput = el('input', 'mcpw-input');
+        outInput.type = 'text';
+        outInput.id = 'mcpw-blender-output';
+        outInput.placeholder = f.tool === 'export_glb' ? 'scene.glb' : 'render.png';
+        outInput.value = f.outputName || (f.tool === 'export_glb' ? 'scene.glb' : 'render.png');
+        outInput.addEventListener('input', () => { f.outputName = outInput.value; });
+        outGroup.appendChild(outInput);
+
+        row1.appendChild(toolGroup);
+        row1.appendChild(objGroup);
+        row1.appendChild(outGroup);
+
+        const row2 = el('div', 'mcpw-field-row');
+        const engGroup = el('label', 'mcpw-field mcpw-field-compact');
+        engGroup.appendChild(el('span', 'mcpw-label', 'Engine'));
+        const engSel = el('select', 'mcpw-select');
+        engSel.id = 'mcpw-blender-engine';
+        for (const eng of BLENDER_ENGINE_OPTIONS) {
+          const opt = el('option', '', eng);
+          opt.value = eng;
+          engSel.appendChild(opt);
+        }
+        engSel.value = f.engine || 'BLENDER_EEVEE_NEXT';
+        engSel.addEventListener('change', () => { f.engine = engSel.value; });
+        engGroup.appendChild(engSel);
+
+        const wGroup = el('label', 'mcpw-field mcpw-field-compact');
+        wGroup.appendChild(el('span', 'mcpw-label', 'Width (64..2048)'));
+        const wInput = el('input', 'mcpw-input');
+        wInput.type = 'number';
+        wInput.id = 'mcpw-blender-width';
+        wInput.value = String(f.width || 1024);
+        wInput.addEventListener('input', () => { f.width = Number(wInput.value) || 1024; });
+        wGroup.appendChild(wInput);
+
+        const hGroup = el('label', 'mcpw-field mcpw-field-compact');
+        hGroup.appendChild(el('span', 'mcpw-label', 'Height (64..2048)'));
+        const hInput = el('input', 'mcpw-input');
+        hInput.type = 'number';
+        hInput.id = 'mcpw-blender-height';
+        hInput.value = String(f.height || 768);
+        hInput.addEventListener('input', () => { f.height = Number(hInput.value) || 768; });
+        hGroup.appendChild(hInput);
+
+        const smpGroup = el('label', 'mcpw-field mcpw-field-compact');
+        smpGroup.appendChild(el('span', 'mcpw-label', 'Samples (1..128)'));
+        const smpInput = el('input', 'mcpw-input');
+        smpInput.type = 'number';
+        smpInput.id = 'mcpw-blender-samples';
+        smpInput.value = String(f.samples || 32);
+        smpInput.addEventListener('input', () => { f.samples = Number(smpInput.value) || 32; });
+        smpGroup.appendChild(smpInput);
+
+        const vpGroup = el('label', 'mcpw-field mcpw-field-compact');
+        vpGroup.appendChild(el('span', 'mcpw-label', 'Viewport px'));
+        const vpInput = el('input', 'mcpw-input');
+        vpInput.type = 'number';
+        vpInput.id = 'mcpw-blender-max-size';
+        vpInput.value = String(f.maxSize || 800);
+        vpInput.addEventListener('input', () => { f.maxSize = Number(vpInput.value) || 800; });
+        vpGroup.appendChild(vpInput);
+
+        row2.appendChild(engGroup);
+        row2.appendChild(wGroup);
+        row2.appendChild(hGroup);
+        row2.appendChild(smpGroup);
+        row2.appendChild(vpGroup);
+
+        formFieldsSlot.appendChild(row1);
+        formFieldsSlot.appendChild(row2);
+        return;
+      }
 
       if (slug === 'bigquery') {
         const f = state.forms.bigquery;
@@ -4141,6 +4337,12 @@
         ? extractBrowserCaptureData(rawText, { url: out.url || '', screenshotUrl: out.screenshotUrl || '' })
         : null;
       const images = extractMCPImages(rawText);
+      const capturedOutputs = Array.isArray(out.capturedOutputs) ? out.capturedOutputs : [];
+      const creativeBlobImages = (state.activeApp === 'blender' && images.length === 0)
+        ? capturedOutputs
+          .filter(o => o && /^image\/(png|jpeg|webp)$/i.test(String(o.mime_type || '')) && safeInlineBlobHref(o.download_url || ''))
+          .map(o => ({ src: safeInlineBlobHref(o.download_url || ''), alt: `${o.name || 'Blender render'}` }))
+        : [];
       let a2uiCards = Array.isArray(out.a2uiCards) ? out.a2uiCards : [];
       let a2uiSummary = typeof out.summaryMarkdown === 'string' ? out.summaryMarkdown : '';
       if (a2uiCards.length === 0 && out.previewJSON) {
@@ -4156,8 +4358,8 @@
       }
       const tab = emailData || docsData || a2uiCards.length > 0 ? null : extractTabularRows(rawText);
       const prettyText = formatPrettyOutput(rawText) || '';
-      const isRichMarkdown = !emailData && !docsData && a2uiCards.length === 0 && !tab && images.length === 0 && prettyText !== '' && prettyText[0] !== '{' && prettyText[0] !== '[';
-      const hasRichView = Boolean(browserData || emailData || docsData || a2uiCards.length > 0 || tab || images.length > 0 || isRichMarkdown);
+      const isRichMarkdown = !emailData && !docsData && a2uiCards.length === 0 && !tab && images.length === 0 && creativeBlobImages.length === 0 && prettyText !== '' && prettyText[0] !== '{' && prettyText[0] !== '[';
+      const hasRichView = Boolean(browserData || emailData || docsData || a2uiCards.length > 0 || tab || images.length > 0 || creativeBlobImages.length > 0 || (state.activeApp === 'blender' && capturedOutputs.length > 0) || isRichMarkdown);
       if (hasRichView) {
         viewToggleBtn.hidden = false;
         viewToggleBtn.textContent = state.outputMode === 'table'
@@ -4168,10 +4370,39 @@
       }
 
       outputSlot.replaceChildren();
+      if (state.outputMode === 'table' && state.activeApp === 'blender' && capturedOutputs.length > 0) {
+        const strip = el('div', 'mcpw-artifact-strip');
+        let chipCount = 0;
+        for (const art of capturedOutputs) {
+          const href = safeBlobHref(art.download_url || '');
+          if (!href) continue;
+          const chip = el('a', 'mcpw-artifact-chip');
+          chip.setAttribute('href', href);
+          chip.setAttribute('download', art.name || 'artifact');
+          chip.setAttribute('data-creative-artifact', String(art.name || ''));
+          const isGLB = /\.glb$/i.test(String(art.name || '')) || String(art.mime_type || '').toLowerCase() === 'model/gltf-binary';
+          chip.appendChild(el('span', 'mcpw-artifact-kind', isGLB ? 'GLB 3D' : 'RENDER'));
+          chip.appendChild(el('span', '', String(art.name || 'artifact')));
+          const metaItems = [];
+          if (typeof art.bytes === 'number' && art.bytes > 0) {
+            metaItems.push(art.bytes >= 1024 ? `${(art.bytes / 1024).toFixed(1)} KB` : `${art.bytes} B`);
+          }
+          if (art.sha256) metaItems.push(String(art.sha256).slice(0, 8));
+          if (metaItems.length > 0) {
+            chip.appendChild(el('span', 'mcpw-artifact-meta', metaItems.join(' · ')));
+          }
+          chip.appendChild(el('span', 'mcpw-artifact-meta', '↓'));
+          strip.appendChild(chip);
+          chipCount += 1;
+        }
+        if (chipCount > 0) {
+          outputSlot.appendChild(strip);
+        }
+      }
       if (state.outputMode === 'table' && browserData) {
         renderBrowserCaptureToDOM(outputSlot, browserData, doc, {
           onNavigate: navigateBrowser,
-          capturedOutputs: Array.isArray(out.capturedOutputs) ? out.capturedOutputs : [],
+          capturedOutputs,
           onCopyRef: (ref) => {
             if (win.navigator && win.navigator.clipboard && win.navigator.clipboard.writeText) {
               win.navigator.clipboard.writeText(ref).catch(() => {});
@@ -4182,7 +4413,7 @@
         renderEmailResultsToDOM(outputSlot, emailData, doc);
       } else if (state.outputMode === 'table' && docsData) {
         renderDocsResultsToDOM(outputSlot, docsData, doc, win);
-      } else if (state.outputMode === 'table' && images.length > 0) {
+      } else if (state.outputMode === 'table' && (images.length > 0 || creativeBlobImages.length > 0)) {
         const gallery = el('div', 'mcpw-image-gallery');
         for (const imgObj of images) {
           const fig = el('figure', 'mcpw-image-card');
@@ -4190,6 +4421,15 @@
           img.className = 'mcpw-image';
           img.setAttribute('src', `data:${imgObj.mimeType};base64,${imgObj.data}`);
           img.setAttribute('alt', `${state.activeApp || 'MCP'} captured image`);
+          fig.appendChild(img);
+          gallery.appendChild(fig);
+        }
+        for (const blobImg of creativeBlobImages) {
+          const fig = el('figure', 'mcpw-image-card');
+          const img = doc.createElement('img');
+          img.className = 'mcpw-image';
+          img.setAttribute('src', blobImg.src);
+          img.setAttribute('alt', blobImg.alt);
           fig.appendChild(img);
           gallery.appendChild(fig);
         }

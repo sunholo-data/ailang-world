@@ -1,0 +1,9 @@
+{
+  "schema": "world/connector-tool-fixture/v1",
+  "connector": "blender",
+  "recorded": false,
+  "source": "",
+  "recorded_at": "",
+  "notes": "Not yet recorded: episode has no local Blender instance running on 127.0.0.1:9876 to query blender-mcp tools/list. Run `ailang-worldd doctor --online` on a host with Blender + blender-mcp installed to verify live and record.",
+  "tools": []
+}

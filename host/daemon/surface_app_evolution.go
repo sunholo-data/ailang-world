@@ -134,6 +134,16 @@ func appEvolutionSourceFiles(app string) []string {
 			"host/surfacepage/app/mcp-workbench.js",
 			"host/surfacepage/app/mcp-workbench.css",
 		}
+	case "blender":
+		return []string{
+			"apps/blender/app.json",
+			"apps/blender/blender.connector.json",
+			"apps/blender/app.ail",
+			"host/connector/blender_artifacts.go",
+			"host/daemon/surface_app_connectors.go",
+			"host/surfacepage/app/mcp-workbench.js",
+			"host/surfacepage/app/mcp-workbench.css",
+		}
 	case "sentry":
 		return []string{
 			"apps/sentry/app.json",
@@ -561,6 +571,8 @@ func appEvolutionDisplayName(slug string) string {
 		return "Google Analytics (GA4)"
 	case "bigquery":
 		return "BigQuery"
+	case "blender":
+		return "Blender Studio"
 	case "sentry":
 		return "Sentry"
 	case "browser":

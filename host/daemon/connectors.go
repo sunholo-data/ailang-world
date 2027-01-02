@@ -373,6 +373,9 @@ func (dc *daemonConnectors) persistCapturedBrowserArtifacts(
 	artifacts := rec.CapturedArtifacts
 	if len(artifacts) == 0 && (connName == "browser" || strings.HasPrefix(toolName, "browser_")) {
 		artifacts = connector.ExtractAllMCPImageArtifacts(rec.Response)
+	} else if len(artifacts) == 0 && connName == "blender" {
+		prefName, _ := args["output_name"].(string)
+		artifacts = connector.ExtractBlenderArtifacts(rec.Response, prefName)
 	}
 	defer func() { rec.CapturedArtifacts = nil }()
 	if len(artifacts) == 0 {
@@ -442,7 +445,13 @@ func (dc *daemonConnectors) persistCapturedBrowserArtifacts(
 		DownloadURL: appRunBlobURL(connName, runID, "output.json", true),
 	}}
 
-	savedOutputs, savedRefs := persistCapturedArtifactFiles(connName, runID, outputsDir, artifacts, map[string]bool{"output.json": true})
+	var savedOutputs []AppRunArtifact
+	var savedRefs []connector.ArtifactRef
+	if connName == "blender" {
+		savedOutputs, savedRefs = persistCreativeArtifactFiles(connName, runID, outputsDir, artifacts, map[string]bool{"output.json": true})
+	} else {
+		savedOutputs, savedRefs = persistCapturedArtifactFiles(connName, runID, outputsDir, artifacts, map[string]bool{"output.json": true})
+	}
 	if len(savedRefs) == 0 {
 		return
 	}
@@ -532,6 +541,93 @@ func persistCapturedArtifactFiles(
 			stem := strings.TrimSuffix(safeName, filepath.Ext(safeName))
 			origExt := filepath.Ext(safeName)
 			for i := 2; i <= connector.MaxBrowserCaptureArtifacts+2; i++ {
+				cand := fmt.Sprintf("%s-%d%s", stem, i, origExt)
+				if !usedNames[cand] {
+					finalName = cand
+					break
+				}
+			}
+		}
+		if usedNames[finalName] {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(outputsDir, finalName), art.Data, 0o600); err != nil {
+			continue
+		}
+		usedNames[finalName] = true
+		seenSHA[shaHex] = true
+		mimeType := art.MimeType
+		if mimeType == "" {
+			mimeType = detectArtifactMimeType(finalName)
+		}
+		dlURL := appRunBlobURL(appName, runID, finalName, true)
+		outArtifacts = append(outArtifacts, AppRunArtifact{
+			Name:        finalName,
+			Bytes:       int64(len(art.Data)),
+			SHA256:      shaHex,
+			MimeType:    mimeType,
+			DownloadURL: dlURL,
+		})
+		outRefs = append(outRefs, connector.ArtifactRef{
+			Name:        finalName,
+			Kind:        kind,
+			Ref:         formatAppRunRef(appName, runID, finalName),
+			SHA256:      shaHex,
+			Bytes:       int64(len(art.Data)),
+			MimeType:    mimeType,
+			DownloadURL: dlURL,
+		})
+	}
+	return outArtifacts, outRefs
+}
+
+// persistCreativeArtifactFiles writes validated on-prem creative artifacts
+// (.png/.jpg/.webp renders and .glb 3D deliverables) into outputsDir with mode 0600,
+// avoiding collisions with reservedNames, and returning world/app-run/v1 records.
+func persistCreativeArtifactFiles(
+	appName, runID, outputsDir string,
+	artifacts []connector.CapturedArtifact,
+	reservedNames map[string]bool,
+) ([]AppRunArtifact, []connector.ArtifactRef) {
+	usedNames := make(map[string]bool, len(reservedNames)+len(artifacts))
+	for k, v := range reservedNames {
+		usedNames[k] = v
+	}
+	seenSHA := map[string]bool{}
+	var outArtifacts []AppRunArtifact
+	var outRefs []connector.ArtifactRef
+
+	for _, art := range artifacts {
+		if len(outArtifacts) >= connector.MaxBlenderCaptureArtifacts {
+			break
+		}
+		if len(art.Data) == 0 || len(art.Data) > connector.MaxBlenderArtifactBytes {
+			continue
+		}
+		sum := sha256.Sum256(art.Data)
+		shaHex := hex.EncodeToString(sum[:])
+		if seenSHA[shaHex] {
+			continue
+		}
+		safeName, ok := sanitizeAppInputFilename(art.Name)
+		if !ok {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(safeName))
+		var kind string
+		switch ext {
+		case ".png", ".jpg", ".webp":
+			kind = "render"
+		case ".glb":
+			kind = "model"
+		default:
+			continue
+		}
+		finalName := safeName
+		if usedNames[finalName] {
+			stem := strings.TrimSuffix(safeName, filepath.Ext(safeName))
+			origExt := filepath.Ext(safeName)
+			for i := 2; i <= connector.MaxBlenderCaptureArtifacts+2; i++ {
 				cand := fmt.Sprintf("%s-%d%s", stem, i, origExt)
 				if !usedNames[cand] {
 					finalName = cand

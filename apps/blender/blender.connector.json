@@ -1,0 +1,36 @@
+{
+  "schema": "world/connector/v1",
+  "name": "blender",
+  "transport": "stdio",
+  "command": [
+    "/opt/homebrew/bin/uvx",
+    "blender-mcp"
+  ],
+  "env": {
+    "BLENDER_HOST": "127.0.0.1",
+    "BLENDER_PORT": "9876"
+  },
+  "timeout_ms": 60000,
+  "tools": {
+    "get_scene_info": {
+      "mode": "read",
+      "description": "Inspect the active Blender scene hierarchy, objects, cameras, and render settings (grant scope: connector:blender:read)."
+    },
+    "get_object_info": {
+      "mode": "read",
+      "description": "Inspect one named Blender object's transform, mesh bounds, and materials (grant scope: connector:blender:read)."
+    },
+    "get_viewport_screenshot": {
+      "mode": "read",
+      "description": "Capture a bounded PNG screenshot of the active Blender 3D viewport into world/app-run/v1 (grant scope: connector:blender:read)."
+    },
+    "render_scene": {
+      "mode": "read",
+      "description": "Render the active Blender scene to a confined PNG/JPG/WebP artifact persisted into world/app-run/v1 (grant scope: connector:blender:read)."
+    },
+    "export_glb": {
+      "mode": "read",
+      "description": "Export the active Blender scene or a named object to a confined glTF binary (.glb) deliverable persisted into world/app-run/v1 (grant scope: connector:blender:read)."
+    }
+  }
+}
