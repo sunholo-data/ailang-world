@@ -137,6 +137,19 @@ type builtinConnectorTemplate struct {
 
 var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 	{
+		Name:         "analytics",
+		Transport:    connector.TransportStdio,
+		SecretStatus: secretStatusMissingSecret,
+		SetupHint:    "brew install uv\nailang-worldd connector setup analytics\n# Resolves analytics-mcp (or uvx analytics-mcp) and verifies mode-0600 ADC with analytics.readonly scope.\n# Verify live: ailang-worldd doctor --online",
+		Tools: []surfaceAppConnectorTool{
+			{Name: "get_account_summaries", Mode: connector.ModeRead, Description: "List accessible Google Analytics accounts and GA4 property IDs"},
+			{Name: "get_custom_dimensions_and_metrics", Mode: connector.ModeRead, Description: "List custom dimensions and metrics defined on a GA4 property"},
+			{Name: "get_property_details", Mode: connector.ModeRead, Description: "Inspect configuration metadata for one GA4 property"},
+			{Name: "run_realtime_report", Mode: connector.ModeRead, Description: "Run a read-only GA4 realtime report over recent activity"},
+			{Name: "run_report", Mode: connector.ModeRead, Description: "Run a read-only GA4 Data API report (official analytics-mcp)"},
+		},
+	},
+	{
 		Name:         "bigquery",
 		Transport:    connector.TransportStdio,
 		SecretStatus: secretStatusMissingSecret,

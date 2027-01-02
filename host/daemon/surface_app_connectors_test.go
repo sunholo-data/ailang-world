@@ -210,10 +210,14 @@ func TestSurfaceAppConnectorsListTemplatesAndSecretStatus(t *testing.T) {
 		t.Fatalf("expected broken config error, got: %+v", broken)
 	}
 
-	// Browser was not installed, so it must appear as built-in uninstalled template with setup_hint.
+	// Browser and analytics were not installed, so they must appear as built-in uninstalled templates with setup_hint.
 	browser := byName["browser"]
 	if browser.Installed || browser.SetupHint == "" || len(browser.Tools) == 0 {
 		t.Fatalf("expected uninstalled browser template with setup_hint, got: %+v", browser)
+	}
+	analytics := byName["analytics"]
+	if analytics.Installed || !strings.Contains(analytics.SetupHint, "connector setup analytics") || len(analytics.Tools) != 5 {
+		t.Fatalf("expected uninstalled analytics template with 5 read-only tools and setup_hint, got: %+v", analytics)
 	}
 }
 

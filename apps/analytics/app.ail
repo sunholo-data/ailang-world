@@ -1,0 +1,503 @@
+module analytics/app
+
+import std/json (Json, decode, encode, jo, ja, kv, js, jb, jint, getString, getInt, getArray, getObject, getStringArrayOrEmpty)
+import std/string (length as strLength, trim, toLower, endsWith, startsWith, contains, split, join, substring)
+import std/list (length as listLength, map, take, filter)
+import std/io (println)
+
+-- Google Analytics (GA4) (apps/analytics/app.ail) — Live-executed AILANG World App.
+-- Pure read-only GA4 report planning, property/metric/dimension/date validation,
+-- row/cardinality cap guards, and A2UI card/table rendering executed directly by
+-- ailang-worldd via host/worldappail under --caps IO (zero FS/Net/Env capabilities).
+
+export func gaActionAllowed(action: string) -> bool ! {}
+ensures {
+  result == (action == "describe" || action == "report_plan" || action == "format_results")
+}
+tests [
+  ("describe", true),
+  ("report_plan", true),
+  ("format_results", true),
+  ("exec", false),
+  ("mutate", false),
+  ("", false)
+]
+{
+  action == "describe" || action == "report_plan" || action == "format_results"
+}
+
+export func gaToolAllowed(tool: string) -> bool ! {}
+ensures {
+  result == (
+    tool == "get_account_summaries"
+    || tool == "get_property_details"
+    || tool == "get_custom_dimensions_and_metrics"
+    || tool == "run_report"
+    || tool == "run_realtime_report"
+  )
+}
+tests [
+  ("get_account_summaries", true),
+  ("get_property_details", true),
+  ("get_custom_dimensions_and_metrics", true),
+  ("run_report", true),
+  ("run_realtime_report", true),
+  ("create_property", false),
+  ("delete_property", false),
+  ("update_property", false),
+  ("run_pivot_report", false),
+  ("", false)
+]
+{
+  tool == "get_account_summaries"
+    || tool == "get_property_details"
+    || tool == "get_custom_dimensions_and_metrics"
+    || tool == "run_report"
+    || tool == "run_realtime_report"
+}
+
+export func gaPropertyIdOk(propId: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(propId) >= 1 && strLength(propId) <= 20
+    && !(startsWith(propId, "0"))
+    && !(startsWith(propId, "-"))
+    && !(startsWith(propId, "."))
+    && !(contains(propId, " "))
+    && !(contains(propId, "/"))
+    && !(contains(propId, "\\"))
+    && !(contains(propId, ".."))
+    && !(contains(propId, ";"))
+    && !(contains(propId, "'"))
+    && !(contains(propId, "\""))
+    && !(contains(propId, "`"))
+    && !(contains(propId, "$"))
+    && !(contains(propId, "?"))
+    && !(contains(propId, "#"))
+    && !(contains(propId, ":"))
+  )
+}
+tests [
+  ("123456789", true),
+  ("401234567", true),
+  ("", false),
+  ("012345", false),
+  ("-12345", false),
+  (".12345", false),
+  ("properties/12345", false),
+  ("123 456", false),
+  ("123..456", false),
+  ("123;drop", false),
+  ("123$var", false),
+  ("123456789012345678901", false)
+]
+{
+  strLength(propId) >= 1 && strLength(propId) <= 20
+    && !(startsWith(propId, "0"))
+    && !(startsWith(propId, "-"))
+    && !(startsWith(propId, "."))
+    && !(contains(propId, " "))
+    && !(contains(propId, "/"))
+    && !(contains(propId, "\\"))
+    && !(contains(propId, ".."))
+    && !(contains(propId, ";"))
+    && !(contains(propId, "'"))
+    && !(contains(propId, "\""))
+    && !(contains(propId, "`"))
+    && !(contains(propId, "$"))
+    && !(contains(propId, "?"))
+    && !(contains(propId, "#"))
+    && !(contains(propId, ":"))
+}
+
+export func gaIdentifierOk(ident: string) -> bool ! {}
+ensures {
+  result == (
+    strLength(ident) >= 1 && strLength(ident) <= 64
+    && !(startsWith(ident, "-"))
+    && !(startsWith(ident, "."))
+    && !(endsWith(ident, "."))
+    && !(contains(ident, " "))
+    && !(contains(ident, ";"))
+    && !(contains(ident, ".."))
+    && !(contains(ident, "/"))
+    && !(contains(ident, "\\"))
+    && !(contains(ident, "'"))
+    && !(contains(ident, "\""))
+    && !(contains(ident, "`"))
+    && !(contains(ident, "$"))
+    && !(contains(ident, "?"))
+    && !(contains(ident, "#"))
+  )
+}
+tests [
+  ("activeUsers", true),
+  ("sessions", true),
+  ("pagePath", true),
+  ("customEvent:plan_tier", true),
+  ("", false),
+  ("-bad", false),
+  (".bad", false),
+  ("bad.", false),
+  ("has space", false),
+  ("bad;drop", false),
+  ("path/traversal", false),
+  ("bad$var", false)
+]
+{
+  strLength(ident) >= 1 && strLength(ident) <= 64
+    && !(startsWith(ident, "-"))
+    && !(startsWith(ident, "."))
+    && !(endsWith(ident, "."))
+    && !(contains(ident, " "))
+    && !(contains(ident, ";"))
+    && !(contains(ident, ".."))
+    && !(contains(ident, "/"))
+    && !(contains(ident, "\\"))
+    && !(contains(ident, "'"))
+    && !(contains(ident, "\""))
+    && !(contains(ident, "`"))
+    && !(contains(ident, "$"))
+    && !(contains(ident, "?"))
+    && !(contains(ident, "#"))
+}
+
+export func gaDateSpecOk(spec: string) -> bool ! {}
+ensures {
+  result == (
+    !(contains(spec, " "))
+    && !(contains(spec, ";"))
+    && !(contains(spec, "/"))
+    && !(contains(spec, "\\"))
+    && !(contains(spec, ".."))
+    && !(contains(spec, "'"))
+    && !(contains(spec, "\""))
+    && !(contains(spec, "$"))
+    && (
+      spec == "today"
+      || spec == "yesterday"
+      || (strLength(spec) >= 8 && strLength(spec) <= 12 && endsWith(spec, "daysAgo"))
+      || (strLength(spec) == 10 && contains(spec, "-") && !(startsWith(spec, "-")) && !(endsWith(spec, "-")))
+    )
+  )
+}
+tests [
+  ("today", true),
+  ("yesterday", true),
+  ("7daysAgo", true),
+  ("30daysAgo", true),
+  ("2026-12-01", true),
+  ("", false),
+  ("daysAgo", false),
+  ("tomorrow", false),
+  ("2026/12/01", false),
+  ("7daysAgo;drop", false)
+]
+{
+  !(contains(spec, " "))
+    && !(contains(spec, ";"))
+    && !(contains(spec, "/"))
+    && !(contains(spec, "\\"))
+    && !(contains(spec, ".."))
+    && !(contains(spec, "'"))
+    && !(contains(spec, "\""))
+    && !(contains(spec, "$"))
+    && (
+      spec == "today"
+      || spec == "yesterday"
+      || (strLength(spec) >= 8 && strLength(spec) <= 12 && endsWith(spec, "daysAgo"))
+      || (strLength(spec) == 10 && contains(spec, "-") && !(startsWith(spec, "-")) && !(endsWith(spec, "-")))
+    )
+}
+
+export func gaRowLimitClamp(limit: int) -> int ! {}
+ensures {
+  result >= 1 && result <= 1000
+  && (limit <= 0 || limit > 1000 || result == limit)
+  && (limit > 0 || result == 100)
+  && (limit <= 1000 || result == 1000)
+}
+tests [
+  (-5, 100),
+  (0, 100),
+  (1, 1),
+  (25, 25),
+  (100, 100),
+  (1000, 1000),
+  (5000, 1000)
+]
+{
+  if limit <= 0 then 100
+  else if limit > 1000 then 1000
+  else limit
+}
+
+export func gaMetricCountOk(count: int) -> bool ! {}
+ensures {
+  result == (count >= 1 && count <= 10)
+}
+tests [
+  (-1, false),
+  (0, false),
+  (1, true),
+  (5, true),
+  (10, true),
+  (11, false)
+]
+{
+  count >= 1 && count <= 10
+}
+
+export func gaDimensionCountOk(count: int) -> bool ! {}
+ensures {
+  result == (count >= 0 && count <= 9)
+}
+tests [
+  (-1, false),
+  (0, true),
+  (3, true),
+  (9, true),
+  (10, false),
+  (20, false)
+]
+{
+  count >= 0 && count <= 9
+}
+
+func strOr(j: Json, key: string, fallback: string) -> string ! {} {
+  match getString(j, key) {
+    Some(s) => trim(s),
+    None => fallback
+  }
+}
+
+func intOr(j: Json, key: string, fallback: int) -> int ! {} {
+  match getInt(j, key) {
+    Some(n) => n,
+    None => fallback
+  }
+}
+
+func arrOr(j: Json, key: string) -> list[Json] ! {} {
+  match getArray(j, key) {
+    Some(xs) => xs,
+    None => []
+  }
+}
+
+func truncStr(s: string, maxLen: int) -> string ! {} {
+  if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
+}
+
+func stripPropertiesPrefix(raw: string) -> string ! {} {
+  let clean = trim(raw);
+  if startsWith(clean, "properties/") then substring(clean, 11, strLength(clean))
+  else clean
+}
+
+func parseCsvOrList(params: Json, key: string) -> list[string] ! {} {
+  let arr = getStringArrayOrEmpty(params, key);
+  if listLength(arr) > 0 then
+    filter(\x. x != "", map(\s. trim(s), arr))
+  else {
+    let raw = strOr(params, key, "");
+    if raw == "" then []
+    else filter(\x. x != "", map(\s. trim(s), split(raw, ",")))
+  }
+}
+
+func allIdentifiersOk(xs: list[string]) -> bool ! {} {
+  let bad = filter(\x. !(gaIdentifierOk(x)), xs);
+  listLength(bad) == 0
+}
+
+func cellToString(cell: Json) -> string ! {} {
+  let wrapped = jo([kv("c", cell)]);
+  match getString(wrapped, "c") {
+    Some(s) => truncStr(trim(s), 160),
+    None => match getInt(wrapped, "c") {
+      Some(n) => show(n),
+      None => truncStr(encode(cell), 160)
+    }
+  }
+}
+
+func handleDescribe() -> Json ! {} {
+  let card = jo([
+    kv("title", js("Google Analytics (GA4) (AILANG)")),
+    kv("subtitle", js("Read-only GA4 report planner & A2UI table renderer powered by apps/analytics/app.ail")),
+    kv("badge", js("analytics/app.ail")),
+    kv("kpis", ja([
+      jo([kv("label", js("Mode")), kv("value", js("Read-only")), kv("tone", js("ok"))]),
+      jo([kv("label", js("Row limit")), kv("value", js("1..1000 (def 100)")), kv("tone", js("neutral"))]),
+      jo([kv("label", js("Metrics / Dims")), kv("value", js("1..10 / 0..9")), kv("tone", js("neutral"))])
+    ])),
+    kv("checklist", ja([
+      jo([kv("label", js("Read-only GA4 tool allowlist (Z3-verified)")), kv("status", js("done"))]),
+      jo([kv("label", js("Property ID, metric/dimension & date guards (Z3-verified)")), kv("status", js("done"))]),
+      jo([kv("label", js("Blind host credentials via file0600_path (GOOGLE_APPLICATION_CREDENTIALS)")), kv("status", js("done"))]),
+      jo([kv("label", js("Official Google Analytics MCP tools: get_account_summaries, get_property_details, run_report, run_realtime_report")), kv("status", js("done"))])
+    ]))
+  ]);
+  jo([
+    kv("ok", jb(true)),
+    kv("app", js("analytics")),
+    kv("action", js("describe")),
+    kv("plan", jo([
+      kv("runtime", js("ailang")),
+      kv("module", js("analytics/app")),
+      kv("connector", js("analytics")),
+      kv("default_tool", js("run_report")),
+      kv("default_row_limit", jint(100)),
+      kv("max_row_limit", jint(1000)),
+      kv("max_metrics", jint(10)),
+      kv("max_dimensions", jint(9))
+    ])),
+    kv("a2ui_cards", ja([card])),
+    kv("summary_markdown", js("Google Analytics (GA4) validates read-only GA4 tools, property IDs, date ranges, and row/metric/dimension caps live in `apps/analytics/app.ail` before chaining `analytics/run_report`."))
+  ])
+}
+
+func handleReportPlan(params: Json) -> Json ! {} {
+  let tool = strOr(params, "tool", "run_report");
+  let rawProp = strOr(params, "property_id", strOr(params, "propertyId", ""));
+  let propId = stripPropertiesPrefix(rawProp);
+  let startDate = strOr(params, "start_date", "7daysAgo");
+  let endDate = strOr(params, "end_date", "today");
+  let metrics = parseCsvOrList(params, "metrics");
+  let dimensions = parseCsvOrList(params, "dimensions");
+  let reqLimit = intOr(params, "limit", intOr(params, "row_limit", 100));
+  let clampedLimit = gaRowLimitClamp(reqLimit);
+  let needsProp = tool != "get_account_summaries";
+  let isReportTool = tool == "run_report" || tool == "run_realtime_report";
+  let needsDates = tool == "run_report";
+
+  if !(gaToolAllowed(tool)) then
+    jo([kv("ok", jb(false)), kv("error", js("disallowed Google Analytics tool: ${tool}"))])
+  else if needsProp && !(gaPropertyIdOk(propId)) then
+    jo([kv("ok", jb(false)), kv("error", js("invalid or missing GA4 property_id: must be a numeric property ID (e.g. 123456789)"))])
+  else if needsDates && (!(gaDateSpecOk(startDate)) || !(gaDateSpecOk(endDate))) then
+    jo([kv("ok", jb(false)), kv("error", js("invalid GA4 date range: use YYYY-MM-DD, today, yesterday, or NdaysAgo"))])
+  else if isReportTool && !(gaMetricCountOk(listLength(metrics))) then
+    jo([kv("ok", jb(false)), kv("error", js("GA4 report requires between 1 and 10 metrics"))])
+  else if isReportTool && !(gaDimensionCountOk(listLength(dimensions))) then
+    jo([kv("ok", jb(false)), kv("error", js("GA4 report allows at most 9 dimensions"))])
+  else if isReportTool && !(allIdentifiersOk(metrics)) then
+    jo([kv("ok", jb(false)), kv("error", js("invalid GA4 metric identifier"))])
+  else if isReportTool && !(allIdentifiersOk(dimensions)) then
+    jo([kv("ok", jb(false)), kv("error", js("invalid GA4 dimension identifier"))])
+  else {
+    let targetScope = if propId != "" then "properties/${propId}" else "all accessible accounts";
+    let dateLabel = if needsDates then "${startDate}..${endDate}" else if tool == "run_realtime_report" then "realtime (last 30m)" else "metadata";
+    let metricsJson = ja(map(\m. js(m), metrics));
+    let dimsJson = ja(map(\d. js(d), dimensions));
+    let card = jo([
+      kv("title", js("Google Analytics (GA4) Plan")),
+      kv("subtitle", js("${targetScope} · ${tool} · ${dateLabel}")),
+      kv("badge", js("analytics/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Policy")), kv("value", js("Read-only")), kv("tone", js("ok"))]),
+        jo([kv("label", js("Row Limit")), kv("value", js("${show(clampedLimit)}")), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Metrics / Dims")), kv("value", js("${show(listLength(metrics))} / ${show(listLength(dimensions))}")), kv("tone", js("neutral"))])
+      ])),
+      kv("checklist", ja([
+        jo([kv("label", js("Read-only GA4 tool allowlist verified (${tool})")), kv("status", js("done"))]),
+        jo([kv("label", js("Property scope & identifier policy verified")), kv("status", js("done"))]),
+        jo([kv("label", js("Row limit clamped to ${show(clampedLimit)} (1..1000)")), kv("status", js("done"))]),
+        jo([kv("label", js("Chain target: analytics/${tool}")), kv("status", js("done")), kv("detail", js("Host injects GOOGLE_APPLICATION_CREDENTIALS from file0600_path"))])
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("analytics")),
+      kv("action", js("report_plan")),
+      kv("plan", jo([
+        kv("connector", js("analytics")),
+        kv("tool", js(tool)),
+        kv("property_id", js(propId)),
+        kv("start_date", js(startDate)),
+        kv("end_date", js(endDate)),
+        kv("metrics", metricsJson),
+        kv("dimensions", dimsJson),
+        kv("limit", jint(clampedLimit)),
+        kv("read_only_verified", jb(true))
+      ])),
+      kv("chain", jo([
+        kv("next_app", js("analytics/${tool}")),
+        kv("mode", js("read"))
+      ])),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Read-only GA4 plan approved for `analytics/${tool}` on **${targetScope}** (${dateLabel}, limit **${show(clampedLimit)}** rows)."))
+    ])
+  }
+}
+
+func handleFormatResults(params: Json) -> Json ! {} {
+  let title = strOr(params, "title", "Google Analytics (GA4) Report");
+  let rawCols = take(10, getStringArrayOrEmpty(params, "columns"));
+  let colCount = listLength(rawCols);
+  let rawRows = take(25, arrOr(params, "rows"));
+  let rowCount = listLength(rawRows);
+  let totalRows = intOr(params, "total_rows", rowCount);
+  let propId = stripPropertiesPrefix(strOr(params, "property_id", ""));
+
+  if colCount == 0 then
+    jo([kv("ok", jb(false)), kv("error", js("format_results requires at least one column"))])
+  else {
+    let colJson = map(\c. js(truncStr(trim(c), 64)), rawCols);
+    let rowJson = map(
+      \r. {
+        let cells = take(colCount, arrOr(jo([kv("r", r)]), "r"));
+        ja(map(\c. js(cellToString(c)), cells))
+      },
+      rawRows
+    );
+    let propLabel = if propId != "" then "properties/${propId}" else "GA4";
+    let card = jo([
+      kv("title", js(truncStr(title, 96))),
+      kv("subtitle", js("${propLabel} · ${show(rowCount)} of ${show(totalRows)} rows · ${show(colCount)} columns")),
+      kv("badge", js("analytics/app.ail")),
+      kv("kpis", ja([
+        jo([kv("label", js("Rows shown")), kv("value", js("${show(rowCount)}")), kv("tone", js("ok"))]),
+        jo([kv("label", js("Columns")), kv("value", js("${show(colCount)}")), kv("tone", js("neutral"))]),
+        jo([kv("label", js("Property")), kv("value", js(propLabel)), kv("tone", js("neutral"))])
+      ])),
+      kv("table", jo([
+        kv("columns", ja(colJson)),
+        kv("rows", ja(rowJson))
+      ]))
+    ]);
+    jo([
+      kv("ok", jb(true)),
+      kv("app", js("analytics")),
+      kv("action", js("format_results")),
+      kv("plan", jo([
+        kv("columns_count", jint(colCount)),
+        kv("rows_shown", jint(rowCount)),
+        kv("total_rows", jint(totalRows)),
+        kv("property_id", js(propId))
+      ])),
+      kv("a2ui_cards", ja([card])),
+      kv("summary_markdown", js("Rendered **${show(rowCount)}** GA4 report rows across **${show(colCount)}** columns."))
+    ])
+  }
+}
+
+export func runApp(raw: string) -> string ! {} {
+  match decode(raw) {
+    Err(e) => encode(jo([kv("ok", jb(false)), kv("error", js(e))])),
+    Ok(req) => {
+      let action = strOr(req, "action", "describe");
+      let params = match getObject(req, "params") { Some(o) => o, None => jo([]) };
+      if !(gaActionAllowed(action)) then
+        encode(jo([kv("ok", jb(false)), kv("error", js("unsupported analytics app action: ${action}"))]))
+      else if action == "describe" then encode(handleDescribe())
+      else if action == "report_plan" then encode(handleReportPlan(params))
+      else encode(handleFormatResults(params))
+    }
+  }
+}
+
+export func main(raw: string) -> () ! {IO} {
+  println(runApp(raw))
+}

@@ -504,3 +504,129 @@ func TestRunEmailGcsDocsGitHubAppsLiveAILANG(t *testing.T) {
 		t.Fatalf("hot-reload did not pick up modified app.ail: %+v", hotResp)
 	}
 }
+
+func TestRunAnalyticsAppLiveAILANG(t *testing.T) {
+	bin := resolvePinnedAilang(t)
+	appsDir := filepath.Join("..", "..", "apps")
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	// 1. Describe action
+	desc, err := Run(ctx, bin, appsDir, Request{App: "analytics", Action: "describe"})
+	if err != nil {
+		t.Fatalf("analytics describe failed: %v", err)
+	}
+	if !desc.OK || desc.App != "analytics" || len(desc.A2UICards) != 1 {
+		t.Fatalf("unexpected analytics describe response: %+v", desc)
+	}
+	if desc.Plan["connector"] != "analytics" || desc.Plan["default_tool"] != "run_report" {
+		t.Fatalf("unexpected analytics describe plan: %+v", desc.Plan)
+	}
+
+	// 2. Valid run_report plan with properties/ prefix stripping and limit clamping (5000 -> 1000)
+	rp, err := Run(ctx, bin, appsDir, Request{
+		App:    "analytics",
+		Action: "report_plan",
+		Params: map[string]any{
+			"tool":        "run_report",
+			"property_id": "properties/123456789",
+			"start_date":  "30daysAgo",
+			"end_date":    "today",
+			"metrics":     []string{"activeUsers", "sessions"},
+			"dimensions":  []string{"pagePath"},
+			"limit":       5000,
+		},
+	})
+	if err != nil {
+		t.Fatalf("analytics report_plan failed: %v", err)
+	}
+	if !rp.OK {
+		t.Fatalf("expected valid report_plan OK, got error: %s", rp.Error)
+	}
+	if rp.Plan["property_id"] != "123456789" {
+		t.Fatalf("property_id = %v, want 123456789", rp.Plan["property_id"])
+	}
+	if rp.Plan["limit"] != float64(1000) {
+		t.Fatalf("limit = %v, want 1000 (clamped)", rp.Plan["limit"])
+	}
+	if rp.Chain == nil || rp.Chain.NextApp != "analytics/run_report" || rp.Chain.Mode != "read" {
+		t.Fatalf("expected chain to analytics/run_report (read), got %+v", rp.Chain)
+	}
+	if len(rp.A2UICards) != 1 || !strings.Contains(string(rp.A2UICards[0]), "Google Analytics (GA4) Plan") {
+		t.Fatalf("expected GA4 Plan A2UI card, got %+v", rp.A2UICards)
+	}
+
+	// 3. Account summaries discovery requires no property_id or metrics
+	acct, err := Run(ctx, bin, appsDir, Request{
+		App:    "analytics",
+		Action: "report_plan",
+		Params: map[string]any{"tool": "get_account_summaries"},
+	})
+	if err != nil || !acct.OK || acct.Chain == nil || acct.Chain.NextApp != "analytics/get_account_summaries" {
+		t.Fatalf("unexpected get_account_summaries plan: err=%v resp=%+v", err, acct)
+	}
+
+	// 4. Realtime report requires no date range and clamps limit 0 -> 100
+	rt, err := Run(ctx, bin, appsDir, Request{
+		App:    "analytics",
+		Action: "report_plan",
+		Params: map[string]any{
+			"tool":        "run_realtime_report",
+			"property_id": "401234567",
+			"metrics":     "activeUsers",
+			"dimensions":  "city",
+			"limit":       0,
+		},
+	})
+	if err != nil || !rt.OK || rt.Plan["limit"] != float64(100) || rt.Chain.NextApp != "analytics/run_realtime_report" {
+		t.Fatalf("unexpected run_realtime_report plan: err=%v resp=%+v", err, rt)
+	}
+
+	// 5. Refusals: mutation tool, invalid property_id, invalid date, zero metrics, >10 metrics, >9 dimensions, unsafe identifier
+	refusals := []struct {
+		name   string
+		params map[string]any
+		want   string
+	}{
+		{"mutation tool", map[string]any{"tool": "delete_property", "property_id": "123456789"}, "disallowed Google Analytics tool"},
+		{"bad property", map[string]any{"tool": "run_report", "property_id": "123;drop", "metrics": []string{"activeUsers"}}, "property_id"},
+		{"bad date", map[string]any{"tool": "run_report", "property_id": "123456789", "start_date": "2026/01/01", "metrics": []string{"activeUsers"}}, "date range"},
+		{"zero metrics", map[string]any{"tool": "run_report", "property_id": "123456789", "metrics": []string{}}, "between 1 and 10 metrics"},
+		{"too many metrics", map[string]any{"tool": "run_report", "property_id": "123456789", "metrics": []string{"m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11"}}, "between 1 and 10 metrics"},
+		{"too many dims", map[string]any{"tool": "run_report", "property_id": "123456789", "metrics": []string{"activeUsers"}, "dimensions": []string{"d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10"}}, "at most 9 dimensions"},
+		{"bad metric ident", map[string]any{"tool": "run_report", "property_id": "123456789", "metrics": []string{"activeUsers;drop"}}, "metric identifier"},
+		{"bad dim ident", map[string]any{"tool": "run_report", "property_id": "123456789", "metrics": []string{"activeUsers"}, "dimensions": []string{"../secret"}}, "dimension identifier"},
+	}
+	for _, tc := range refusals {
+		resp, err := Run(ctx, bin, appsDir, Request{App: "analytics", Action: "report_plan", Params: tc.params})
+		if err != nil {
+			t.Fatalf("analytics refusal %q run error: %v", tc.name, err)
+		}
+		if resp.OK || !strings.Contains(resp.Error, tc.want) {
+			t.Fatalf("analytics refusal %q: got OK=%v err=%q, want substring %q", tc.name, resp.OK, resp.Error, tc.want)
+		}
+	}
+
+	// 6. format_results renders A2UI table card
+	fmtResp, err := Run(ctx, bin, appsDir, Request{
+		App:    "analytics",
+		Action: "format_results",
+		Params: map[string]any{
+			"title":       "Top Pages (7d)",
+			"property_id": "123456789",
+			"columns":     []string{"pagePath", "activeUsers", "sessions"},
+			"rows":        [][]any{{"/docs", 120, 145}, {"/pricing", 44, 52}},
+			"total_rows":  2,
+		},
+	})
+	if err != nil {
+		t.Fatalf("analytics format_results failed: %v", err)
+	}
+	if !fmtResp.OK || len(fmtResp.A2UICards) != 1 {
+		t.Fatalf("expected OK format_results with 1 A2UI card, got %+v", fmtResp)
+	}
+	cardStr := string(fmtResp.A2UICards[0])
+	if !strings.Contains(cardStr, `"table"`) || !strings.Contains(cardStr, `"/docs"`) || !strings.Contains(cardStr, `"properties/123456789"`) {
+		t.Fatalf("expected A2UI table card with GA4 rows, got %s", cardStr)
+	}
+}

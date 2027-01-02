@@ -177,6 +177,7 @@ ROOTS=(
   "host|assistantail"
   "host|connector"
   "apps|files"
+  "apps|analytics"
   "apps|bigquery"
   "apps|sentry"
   "apps|browser"
@@ -190,6 +191,7 @@ ROOTS=(
 # add/remove is a ONE-LINE edit here, in the SAME commit. Repo-relative paths, matching
 # the sweep's $mod key.
 LEG1_MODULES=(
+  apps/analytics/app.ail
   apps/bigquery/app.ail
   apps/browser/app.ail
   apps/docs/app.ail
@@ -503,6 +505,10 @@ REQUIRED_VERIFIED = {
     "apps/files/app.ail": {
         "filesExportExtAllowed", "filesExportChainsDocparse",
         "filesContentBytesOk", "filesChainDepthOk", "filesActionAllowed"},
+    "apps/analytics/app.ail": {
+        "gaActionAllowed", "gaToolAllowed", "gaPropertyIdOk",
+        "gaIdentifierOk", "gaDateSpecOk", "gaRowLimitClamp",
+        "gaMetricCountOk", "gaDimensionCountOk"},
     "apps/bigquery/app.ail": {
         "bqActionAllowed", "bqToolAllowed", "bqSqlReadOnlyOk",
         "bqRowLimitClamp", "bqBytesCapOk", "bqIdentifierOk"},
@@ -1168,6 +1174,36 @@ if passed != required or unexpected or len(tests) != len(required) or result.get
              f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
              f"failed_tests={result.get('failed_tests')}")
 print(f"   ✓ all {len(required)} apps/files/app named tests pass")
+PY
+
+# ── Leg 2q0 — Google Analytics (GA4) World App named inline tests ─
+echo "── Leg 2q0: apps/analytics/app named inline tests"
+( cd apps && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json analytics/app.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on analytics/app.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {"gaActionAllowed": 6, "gaToolAllowed": 10, "gaPropertyIdOk": 12,
+        "gaIdentifierOk": 12, "gaDateSpecOk": 10, "gaRowLimitClamp": 7,
+        "gaMetricCountOk": 6, "gaDimensionCountOk": 6}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ apps/analytics/app test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ apps/analytics/app test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} apps/analytics/app named tests pass")
 PY
 
 # ── Leg 2q — BigQuery World App named inline tests ─

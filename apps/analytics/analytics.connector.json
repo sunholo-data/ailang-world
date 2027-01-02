@@ -1,0 +1,38 @@
+{
+  "schema": "world/connector/v1",
+  "name": "analytics",
+  "transport": "stdio",
+  "command": [
+    "/opt/homebrew/bin/uvx",
+    "analytics-mcp"
+  ],
+  "timeout_ms": 30000,
+  "secrets": {
+    "GOOGLE_APPLICATION_CREDENTIALS": {
+      "provider": "file0600_path",
+      "path": "/Users/operator/.config/gcloud/application_default_credentials.json"
+    }
+  },
+  "tools": {
+    "get_account_summaries": {
+      "mode": "read",
+      "description": "List accessible Google Analytics accounts and GA4 properties (official analytics-mcp, grant scope: connector:analytics:read)."
+    },
+    "get_property_details": {
+      "mode": "read",
+      "description": "Inspect timezone, currency, and configuration metadata for one GA4 property (official analytics-mcp, grant scope: connector:analytics:read)."
+    },
+    "get_custom_dimensions_and_metrics": {
+      "mode": "read",
+      "description": "List custom dimensions and metrics defined on a GA4 property (official analytics-mcp, grant scope: connector:analytics:read)."
+    },
+    "run_report": {
+      "mode": "read",
+      "description": "Run a read-only GA4 Data API report validated by apps/analytics/app.ail (official analytics-mcp, grant scope: connector:analytics:read)."
+    },
+    "run_realtime_report": {
+      "mode": "read",
+      "description": "Run a read-only GA4 realtime report over recent activity validated by apps/analytics/app.ail (official analytics-mcp, grant scope: connector:analytics:read)."
+    }
+  }
+}

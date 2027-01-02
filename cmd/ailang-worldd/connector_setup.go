@@ -23,11 +23,11 @@ import (
 	"github.com/sunholo-data/ailang-world/host/verbs"
 )
 
-var supportedSetupConnectors = []string{"bigquery", "browser", "docs", "email", "gcs", "github", "sentry"}
+var supportedSetupConnectors = []string{"analytics", "bigquery", "browser", "docs", "email", "gcs", "github", "sentry"}
 
 const connectorHelp = `usage: ailang-worldd connector <setup|status|verify> [name] [flags]
 
-Manage host-side MCP connector apps (bigquery, sentry, browser, email, gcs, docs, github).
+Manage host-side MCP connector apps (analytics, bigquery, sentry, browser, email, gcs, docs, github).
 
   setup <name>   Interactively configure one connector in ~/.ailang-world/connectors:
                  - Offers matching 1Password items (op://) first when op CLI is installed
@@ -348,6 +348,11 @@ func runConnectorSetup(name, connectorsDir, secretsDir, account string, force bo
 
 	// Per-connector interactive detection & configuration.
 	switch name {
+	case "analytics":
+		if err := setupAnalyticsConnector(&cfg, reader, home, stdout); err != nil {
+			fmt.Fprintf(stderr, "analytics setup failed: %v\n", err)
+			return exitUsage
+		}
 	case "bigquery":
 		if err := setupBigQueryConnector(&cfg, reader, home, stdout); err != nil {
 			fmt.Fprintf(stderr, "bigquery setup failed: %v\n", err)
@@ -429,6 +434,37 @@ func runConnectorSetup(name, connectorsDir, secretsDir, account string, force bo
 	fmt.Fprintf(stdout, "✓ Installed %s connector at %s (ready, source=%s, not yet verified live)\n", name, destPath, rep.SecretSource)
 	fmt.Fprintf(stdout, "  Verify live against upstream tools/list: ailang-worldd connector verify %s (or ailang-worldd doctor --online)\n", name)
 	return exitOK
+}
+
+func setupAnalyticsConnector(cfg *connector.Config, reader *bufio.Reader, home string, stdout io.Writer) error {
+	if bin, err := connectorLookPathFn("analytics-mcp"); err == nil && bin != "" {
+		cfg.Command = []string{bin}
+	} else if uvx, err := connectorLookPathFn("uvx"); err == nil && uvx != "" {
+		cfg.Command = []string{uvx, "analytics-mcp"}
+	} else {
+		fmt.Fprintln(stdout, "Neither `analytics-mcp` nor `uvx` was found on PATH or /opt/homebrew/bin.")
+		fmt.Fprintln(stdout, "Install uv with: brew install uv  (runs official googleanalytics/google-analytics-mcp via `uvx analytics-mcp`).")
+		defBin := "/opt/homebrew/bin/uvx"
+		if len(cfg.Command) > 0 && cfg.Command[0] != "" {
+			defBin = cfg.Command[0]
+		}
+		custom, err := promptLine(reader, stdout, fmt.Sprintf("Path to uvx or analytics-mcp binary [%s]: ", defBin))
+		if err != nil {
+			return err
+		}
+		chosen := defBin
+		if custom != "" {
+			chosen = custom
+		}
+		if filepath.Base(chosen) == "analytics-mcp" {
+			cfg.Command = []string{chosen}
+		} else {
+			cfg.Command = []string{chosen, "analytics-mcp"}
+		}
+	}
+
+	fmt.Fprintln(stdout, "Note: Google Analytics (GA4) queries require credentials with the analytics.readonly scope and Viewer access on your GA4 property.")
+	return ensureADCFile0600(cfg, "GOOGLE_APPLICATION_CREDENTIALS", home, reader, stdout)
 }
 
 func setupBigQueryConnector(cfg *connector.Config, reader *bufio.Reader, home string, stdout io.Writer) error {
