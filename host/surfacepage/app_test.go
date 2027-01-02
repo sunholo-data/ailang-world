@@ -178,8 +178,8 @@ const seams = require('./surface.js');
 const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
-assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'REPO_ACCENTS', 'activityElevationOf', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appHashURL', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appChainBrief', 'approvalEvidencePath', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'createOverviewViews', 'crumbsHTML', 'decidedHTML', 'decisionNodesOf', 'episodeLifecyclePill', 'episodeLivePath', 'episodePrimaryActionHTML', 'episodeViewsPath', 'esc', 'evaluateApprovalGate', 'evaluateEvidenceFreshness', 'evidenceDigestShapeOk', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
-  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'clampTip', 'liveRefreshDelay', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'nowHealthHTML', 'openRunningHTML', 'parseAppHash', 'parseAppQuery', 'parseReviewHash', 'prettyModel', 'projectHeadsModel', 'railHTML', 'refusedReposHTML', 'renderReviewEvidencePanel', 'replaceNowCard', 'repoAccentFor', 'reviewHashURL', 'reviewViewHTML', 'rowLabel', 'serviceLineHTML', 'shortEvidenceDigest', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'todayHTML', 'verdict', 'waitingOnYouLabel',
+assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'REPO_ACCENTS', 'activityElevationOf', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appHashURL', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appChainBrief', 'approvalEvidencePath', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'buildReviewFollowUpPayload', 'cleanTitle', 'createOverviewViews', 'crumbsHTML', 'decidedHTML', 'decisionNodesOf', 'episodeLifecyclePill', 'episodeLivePath', 'episodePrimaryActionHTML', 'episodeViewsPath', 'esc', 'evaluateApprovalGate', 'evaluateEvidenceFreshness', 'evidenceDigestShapeOk', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
+  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'clampTip', 'liveRefreshDelay', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'nowHealthHTML', 'openRunningHTML', 'parseAppHash', 'parseAppQuery', 'parseReviewHash', 'prettyModel', 'projectHeadsModel', 'railHTML', 'refusedReposHTML', 'renderReviewEvidencePanel', 'renderReviewFollowUpPanel', 'replaceNowCard', 'repoAccentFor', 'reviewHashURL', 'reviewNotificationTarget', 'reviewViewHTML', 'rowLabel', 'serviceLineHTML', 'shortEvidenceDigest', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'todayHTML', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY', 'projectFilter', 'osLauncher'].sort());
 assert.equal(app.operatorCardHref(null, 'ep'), '');
@@ -1687,6 +1687,152 @@ process.stdout.write('REVIEW EVIDENCE M2 DOM PASS\n');
 		t.Fatalf("node review evidence M2 check: %v\n%s", err, out)
 	}
 	if !strings.Contains(string(out), "REVIEW EVIDENCE M2 DOM PASS") {
+		t.Fatalf("unexpected output: %s", out)
+	}
+}
+
+func TestReviewFollowUpAndDeepLinkedNotificationsM3(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		if _, statErr := os.Stat("/opt/homebrew/bin/node"); statErr == nil {
+			node = "/opt/homebrew/bin/node"
+		} else {
+			t.Skip("node unavailable locally")
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "app.js"), AppScript, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `
+const assert = require('node:assert/strict');
+const app = require('./app.js');
+
+const d1 = 'sha256:' + 'a'.repeat(64);
+const d2 = 'sha256:' + 'b'.repeat(64);
+
+// 1. reviewNotificationTarget mirrors design_docs/sketches/approvalevidence.ail.
+assert.equal(app.reviewNotificationTarget(true, false, false, true, true), 'review_hash');
+assert.equal(app.reviewNotificationTarget(true, false, false, true, false), 'none');
+assert.equal(app.reviewNotificationTarget(false, true, false, true, true), 'review_hash');
+assert.equal(app.reviewNotificationTarget(false, true, false, true, false), 'approve_card');
+assert.equal(app.reviewNotificationTarget(false, false, true, false, true), 'decide_card');
+
+// 2. Deep-linked mobile Passkey notifications when { reviewDeepLinks: true }.
+const confirmRow = {
+  id: 'vr-0123456789abcdef',
+  episode: 'ep-295-mobile',
+  repository: 'ailang-world',
+  head: 'world/ep-295',
+  sha: '1234567890abcdef',
+  expires: 50520,
+};
+const mintRow = { id: 'mr-1', episode: 'ep-295-mint', grants: 2, expires: 50580 };
+const reqs = { pending: [mintRow], decisions: [], confirmations: [confirmRow] };
+// Legacy 3-arg call still preserves non-notifying confirmations & /surface/approve/ hrefs.
+const legacy = app.notifications(reqs, new Set(), 'granted');
+assert.equal(legacy.notes.length, 1);
+assert.equal(legacy.notes[0].href, '/surface/approve/mr-1');
+
+// M3 deep-linked call notifies for both mint and finish confirmation with /surface#review/<ep>.
+const deep = app.notifications(reqs, new Set(), 'granted', { reviewDeepLinks: true });
+assert.equal(deep.notes.length, 2);
+assert.equal(deep.notes[0].href, '/surface#review/ep-295-mint');
+assert.equal(deep.notes[0].requireInteraction, true);
+assert.equal(deep.notes[1].title, 'Approve PR · ep-295-mobile');
+assert.equal(deep.notes[1].href, '/surface#review/ep-295-mobile');
+assert.equal(deep.notes[1].tag, 'vr-0123456789abcdef');
+assert.equal(deep.notes[1].requireInteraction, true);
+assert(deep.notes[1].body.includes('Passkey'), deep.notes[1].body);
+// Seen deduplication suppresses repeat notifications.
+assert.deepEqual(app.notifications(reqs, deep.seen, 'granted', { reviewDeepLinks: true }).notes, []);
+
+// 3. buildReviewFollowUpPayload validates & attaches selected verified evidence refs.
+const manifest = {
+  evidence_digest: d1,
+  evidence: [
+    { id: 'ev-a2ui-brief', kind: 'a2ui', title: 'Review Brief', digest: d2 },
+    { id: 'ev-img-1', kind: 'image', title: 'shot.png', path: 'out/shot.png', digest: d2 },
+  ],
+};
+assert.equal(app.buildReviewFollowUpPayload({ episode: '../bad', message: 'fix' }).error, 'invalid_episode');
+assert.equal(app.buildReviewFollowUpPayload({ episode: 'ep-295', message: '   ' }).error, 'empty_message');
+const built = app.buildReviewFollowUpPayload({
+  episode: 'ep-295',
+  message: 'Please update the screenshot contrast.',
+  selectedRefIds: ['ev-img-1'],
+  evidence: manifest,
+  resume: true,
+});
+assert.equal(built.error, undefined);
+assert.deepEqual(built.payload, {
+  episode: 'ep-295',
+  message: 'Please update the screenshot contrast.',
+  evidence_refs: [{ id: 'ev-img-1', kind: 'image', title: 'shot.png', path: 'out/shot.png', digest: d2 }],
+  evidence_digest: d1,
+  resume: true,
+});
+
+// 4. Strict 100% DOM-only rendering check for renderReviewFollowUpPanel (throws on innerHTML).
+function makeNode(tag) {
+  const node = {
+    tag, className: '', textContent: '', value: '', type: '', checked: false, disabled: false, attrs: {}, children: [],
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    appendChild(c) { this.children.push(c); return c; },
+    replaceChildren(...cs) { this.children = cs; },
+  };
+  Object.defineProperty(node, 'innerHTML', {
+    set() { throw new Error('innerHTML is forbidden in renderReviewFollowUpPanel'); },
+    get() { return ''; },
+  });
+  return node;
+}
+const mockDoc = { createElement: (tag) => makeNode(tag) };
+const slot = makeNode('div');
+
+// Collapsed state shows Request changes button + mobile alert opt-in ONLY when permission is default.
+app.renderReviewFollowUpPanel(slot, { hasPR: false, open: false, notifyPermission: 'default' }, mockDoc);
+assert.equal(slot.children.length, 1);
+assert.equal(slot.children[0].children.length, 2);
+assert.equal(slot.children[0].children[0].attrs['data-review-followup-toggle'], '1');
+assert.equal(slot.children[0].children[1].attrs['data-review-enable-notify'], '1');
+
+// Once granted, alert opt-in self-hides (UI Restraint).
+app.renderReviewFollowUpPanel(slot, { hasPR: false, open: false, notifyPermission: 'granted' }, mockDoc);
+assert.equal(slot.children[0].children.length, 1);
+
+// Expanded state renders evidence chips, textarea, resume checkbox, and submit/cancel buttons.
+app.renderReviewFollowUpPanel(slot, {
+  hasPR: false,
+  open: true,
+  evidence: manifest,
+  selectedRefs: new Set(['ev-img-1']),
+  draftMessage: 'Fix contrast',
+  sessionLive: false,
+  resume: true,
+}, mockDoc);
+assert.equal(slot.children.length, 1);
+assert.equal(slot.children[0].attrs['data-review-followup-form'], '1');
+
+// When PR is already open, slot is emptied.
+app.renderReviewFollowUpPanel(slot, { hasPR: true, open: true }, mockDoc);
+assert.equal(slot.children.length, 0);
+
+// 5. reviewViewHTML includes the M3 follow-up mount slot.
+const html = app.reviewViewHTML('ep-295', { node: { id: 'world:episode:ep-295', brane: 'world:brane:open', title: 'Test' } });
+assert(html.includes('data-review-followup-slot'), 'reviewViewHTML must include data-review-followup-slot');
+
+process.stdout.write('REVIEW M3 FOLLOWUP AND NOTIFICATIONS PASS\n');
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "-e", script)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node review M3 check: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "REVIEW M3 FOLLOWUP AND NOTIFICATIONS PASS") {
 		t.Fatalf("unexpected output: %s", out)
 	}
 }

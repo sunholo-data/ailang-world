@@ -70,11 +70,14 @@ type liveFeedEntry struct {
 }
 
 type episodeNote struct {
-	Episode   string `json:"episode"`
-	Message   string `json:"message"`
-	CreatedAt string `json:"createdAt"`
-	Actor     string `json:"actor"`
-	Previous  string `json:"previous,omitempty"`
+	Episode        string              `json:"episode"`
+	Message        string              `json:"message"`
+	CreatedAt      string              `json:"createdAt"`
+	Actor          string              `json:"actor"`
+	Previous       string              `json:"previous,omitempty"`
+	Kind           string              `json:"kind,omitempty"`
+	EvidenceDigest string              `json:"evidenceDigest,omitempty"`
+	EvidenceRefs   []reviewEvidenceRef `json:"evidenceRefs,omitempty"`
 }
 
 type episodeLiveNoteRequest struct {
@@ -649,16 +652,22 @@ func (d *Daemon) readEpisodeNotes(ctx context.Context, episode string, through t
 			}
 		}
 		if include {
+			title := "Guidance"
+			detail := "Recorded human note (" + EpisodeNoteV1 + ") · " + obj.Hash.String()
+			if note.Kind == "change_request" {
+				title = "Requested changes"
+				detail = formatChangeRequestNoteDetail(obj.Hash.String(), note.EvidenceDigest, len(note.EvidenceRefs))
+			}
 			rev = append(rev, liveFeedEntry{
 				ID:      "note:" + obj.Hash.Digest()[:16],
 				Kind:    "note",
 				Actor:   "human",
 				At:      note.CreatedAt,
-				Title:   "Guidance",
+				Title:   title,
 				Summary: sanitizeLiveNoteText(note.Message),
 				Status:  "recorded",
 				Ref:     obj.Hash.String(),
-				Detail:  "Recorded human note (" + EpisodeNoteV1 + ") · " + obj.Hash.String(),
+				Detail:  detail,
 			})
 		}
 		if note.Previous == "" {

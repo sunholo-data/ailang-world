@@ -166,3 +166,116 @@ tests [
   else if hasBoundDigest && not boundDigestMatches then "digest_mismatch"
   else "allow"
 }
+
+-- Row 295 M3 (design_docs/planned/w-evidence-backed-approvals.md §6 M3):
+-- Deterministic refusal order for a #review/<id> "Request changes" submission.
+-- Every referenced evidence item and optional evidence_digest must be valid
+-- before recording the follow-up turn or resuming a paused episode.
+export func changeRequestRefusal(
+  episodeOk: bool,
+  messageOk: bool,
+  refCountOk: bool,
+  refsOk: bool,
+  digestOk: bool
+) -> string ! {}
+ensures {
+  ((result == "allow") == (episodeOk && messageOk && refCountOk && refsOk && digestOk))
+  && (episodeOk || result == "invalid_episode")
+  && (not episodeOk || messageOk || result == "empty_message")
+  && (not episodeOk || not messageOk || refCountOk || result == "too_many_refs")
+  && (not episodeOk || not messageOk || not refCountOk || refsOk || result == "invalid_ref")
+  && (not episodeOk || not messageOk || not refCountOk || not refsOk || digestOk || result == "invalid_digest")
+}
+tests [
+  ((false, true, true, true, true), "invalid_episode"),
+  ((false, false, false, false, false), "invalid_episode"),
+  ((true, false, true, true, true), "empty_message"),
+  ((true, true, false, true, true), "too_many_refs"),
+  ((true, true, true, false, true), "invalid_ref"),
+  ((true, true, true, true, false), "invalid_digest"),
+  ((true, true, true, true, true), "allow")
+]
+{
+  if not episodeOk then "invalid_episode"
+  else if not messageOk then "empty_message"
+  else if not refCountOk then "too_many_refs"
+  else if not refsOk then "invalid_ref"
+  else if not digestOk then "invalid_digest"
+  else "allow"
+}
+
+-- Row 295 M3: deterministic dispatch mode for a validated "Request changes" turn.
+-- Live episodes receive the structured follow-up turn directly on their immutable note
+-- chain without spawning a duplicate runner; paused episodes may resume only under an
+-- installed preset with an active standing allowance.
+export func changeRequestDispatchMode(
+  sessionLive: bool,
+  resumeRequested: bool,
+  hasPreset: bool,
+  hasAllowance: bool
+) -> string ! {}
+ensures {
+  (not sessionLive || result == "note_open_episode")
+  && (sessionLive || resumeRequested || result == "note_only")
+  && (sessionLive || not resumeRequested || hasPreset || result == "refuse_no_preset")
+  && (sessionLive || not resumeRequested || not hasPreset || hasAllowance || result == "refuse_no_allowance")
+  && (sessionLive || not resumeRequested || not hasPreset || not hasAllowance || result == "note_and_resume")
+}
+tests [
+  ((true, false, false, false), "note_open_episode"),
+  ((true, true, true, true), "note_open_episode"),
+  ((true, true, false, false), "note_open_episode"),
+  ((false, false, false, false), "note_only"),
+  ((false, false, true, true), "note_only"),
+  ((false, true, false, false), "refuse_no_preset"),
+  ((false, true, true, false), "refuse_no_allowance"),
+  ((false, true, true, true), "note_and_resume")
+]
+{
+  if sessionLive then "note_open_episode"
+  else if not resumeRequested then "note_only"
+  else if not hasPreset then "refuse_no_preset"
+  else if not hasAllowance then "refuse_no_allowance"
+  else "note_and_resume"
+}
+
+-- Row 295 M3: deep-link notification target routing for Needs-you items.
+-- When preferReview is true (live Surface), episode-bound confirmations, mints,
+-- and decisions deep-link directly to /surface#review/<episode-id> for mobile
+-- Passkey review-and-approve; when preferReview is false, legacy routing holds.
+export func reviewNotificationTarget(
+  isConfirm: bool,
+  isMint: bool,
+  isDecision: bool,
+  hasEpisode: bool,
+  preferReview: bool
+) -> string ! {}
+ensures {
+  (not (isConfirm && hasEpisode && preferReview) || result == "review_hash")
+  && (not (isConfirm && not (hasEpisode && preferReview)) || result == "none")
+  && (not (not isConfirm && isMint && hasEpisode && preferReview) || result == "review_hash")
+  && (not (not isConfirm && isMint && not (hasEpisode && preferReview)) || result == "approve_card")
+  && (not (not isConfirm && not isMint && isDecision && hasEpisode && preferReview) || result == "review_hash")
+  && (not (not isConfirm && not isMint && isDecision && not (hasEpisode && preferReview)) || result == "decide_card")
+  && (not (not isConfirm && not isMint && not isDecision) || result == "none")
+}
+tests [
+  ((true, false, false, true, true), "review_hash"),
+  ((true, false, false, true, false), "none"),
+  ((true, false, false, false, true), "none"),
+  ((false, true, false, true, true), "review_hash"),
+  ((false, true, false, true, false), "approve_card"),
+  ((false, true, false, false, true), "approve_card"),
+  ((false, false, true, true, true), "review_hash"),
+  ((false, false, true, false, true), "decide_card"),
+  ((false, false, false, true, true), "none")
+]
+{
+  if isConfirm then
+    if hasEpisode && preferReview then "review_hash" else "none"
+  else if isMint then
+    if hasEpisode && preferReview then "review_hash" else "approve_card"
+  else if isDecision then
+    if hasEpisode && preferReview then "review_hash" else "decide_card"
+  else "none"
+}
