@@ -485,6 +485,7 @@ type Daemon struct {
 	schedules                 *schedule.Store
 	githubApp                 *githubapp.Client
 	schedulerLogReasons       map[string]string
+	schedulerBriefSignals     map[string]scheduleBriefSignalState
 	schedulerMu               sync.Mutex
 	schedulerCancel           context.CancelFunc
 	schedulerDone             chan struct{}

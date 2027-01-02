@@ -474,7 +474,8 @@ REQUIRED_VERIFIED = {
         "cloudEpisodeOverlayState", "cloudEpisodeRetained", "clearOrphanAllowed",
         "outboxInboxLenOk", "outboxInboxByteOk", "outboxAllowlistCountOk",
         "outboxTargetAdmitted", "outboxBatchAdmitted",
-        "normalizeRoutingMode", "headroomCandidateBeats", "estimateCloudRunCostMicroUSD"},
+        "normalizeRoutingMode", "headroomCandidateBeats", "estimateCloudRunCostMicroUSD",
+        "reviewBriefSignalTag", "reviewBriefSignalTier", "scheduleDeliveryNeedsNotice"},
     "host/connector/contract.ail": {
         "classifyLiveContractStatus", "contractPassed"},
     "host/connector/readiness.ail": {
@@ -1106,7 +1107,9 @@ rows = {"actionKindAllowed": 9, "cliCommandAllowed": 12, "finishOutcomeFailed": 
         "outboxTargetAdmitted": 9, "outboxBatchAdmitted": 8,
         "outboxInboxAllowed": 7, "classifySummarySignal": 15,
         "normalizeRoutingMode": 6, "headroomCandidateBeats": 16,
-        "estimateCloudRunCostMicroUSD": 10}
+        "estimateCloudRunCostMicroUSD": 10,
+        "reviewBriefSignalTag": 12, "reviewBriefSignalTier": 12,
+        "scheduleDeliveryNeedsNotice": 8}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:

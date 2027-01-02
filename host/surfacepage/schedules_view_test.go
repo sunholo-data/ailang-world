@@ -227,6 +227,80 @@ assert.equal(sv.isOptionalUnconfiguredProvider({ state: 'ok', enforced: false })
   assert.equal(lockNotices[0].tone, 'warn');
   assert.ok(lockNotices[0].text.includes('Credentials store busy'));
   assert.ok(lockNotices[0].text.includes('without tripping breaker'));
+
+  // Row 296(b) + Row 317: reviewBriefSignalTier, scheduleDeliveryNeedsNotice, downgrade & high-signal notices
+  assert.equal(sv.reviewBriefSignalTier('[DECISION]'), 'high');
+  assert.equal(sv.reviewBriefSignalTier('[ROADMAP-GAP]'), 'high');
+  assert.equal(sv.reviewBriefSignalTier('[DOWNGRADED]'), 'high');
+  assert.equal(sv.reviewBriefSignalTier('[REVIEW-HOLD]'), 'high');
+  assert.equal(sv.reviewBriefSignalTier('[fyi]'), 'fyi');
+  assert.equal(sv.reviewBriefSignalTier(''), 'fyi');
+  assert.equal(sv.scheduleDeliveryNeedsNotice('downgraded_to_draft', false), true);
+  assert.equal(sv.scheduleDeliveryNeedsNotice('delivery_failed', false), true);
+  assert.equal(sv.scheduleDeliveryNeedsNotice('merged', true), true);
+  assert.equal(sv.scheduleDeliveryNeedsNotice('merged', false), false);
+
+  const downgradedItem = {
+    spec: { id: 'docs-mission', preset: 'docs-codex' },
+    last_delivery_status: 'downgraded_to_draft',
+    last_delivery_note: 'outside allowed_paths: design_docs/docs-mission-log.md',
+    last_pr_url: 'https://github.com/sunholo-data/ailang-world/pull/2793',
+    last_signal_tag: '[DOWNGRADED]',
+    last_signal_tier: 'high',
+    last_signal_episode: 'sched-docs-1',
+  };
+  const dgInfo = sv.scheduleStatusInfo(downgradedItem);
+  assert.equal(dgInfo.status, 'downgraded');
+  assert.equal(dgInfo.needsAttention, true);
+  const dgNotices = sv.buildScheduleNotices(downgradedItem, dgInfo, { tier: 'ok', label: 'ok' });
+  assert.equal(dgNotices.length, 1);
+  assert.equal(dgNotices[0].tone, 'warn');
+  assert.ok(dgNotices[0].text.includes('Delivery downgraded to draft PR'));
+  assert.equal(dgNotices[0].actions[0].kind, 'pr_link');
+  assert.equal(dgNotices[0].actions[0].url, 'https://github.com/sunholo-data/ailang-world/pull/2793');
+  assert.equal(dgNotices[0].actions[1].kind, 'episode');
+  assert.equal(dgNotices[0].actions[1].episode, 'sched-docs-1');
+
+  // Unsafe PR URL is never emitted as pr_link action
+  const badURLItem = { ...downgradedItem, last_pr_url: 'javascript:alert(1)' };
+  const badURLNotices = sv.buildScheduleNotices(badURLItem, sv.scheduleStatusInfo(badURLItem), { tier: 'ok', label: 'ok' });
+  assert.equal(badURLNotices[0].actions.some(a => a.kind === 'pr_link'), false);
+
+  // High-signal [ROADMAP-GAP] raises notice + attention; routine [fyi] stays quiet
+  const gapItem = {
+    spec: { id: 'world-mission', preset: 'world-codex' },
+    last_delivery_status: 'merged',
+    last_signal_tag: '[ROADMAP-GAP]',
+    last_signal_tier: 'high',
+    last_signal_episode: 'sched-gap-1',
+    last_signal_summary: '[ROADMAP-GAP] Need regex capture groups',
+  };
+  const gapInfo = sv.scheduleStatusInfo(gapItem);
+  assert.equal(gapInfo.needsAttention, true);
+  assert.equal(gapInfo.hasHighSignal, true);
+  const gapNotices = sv.buildScheduleNotices(gapItem, gapInfo, { tier: 'ok', label: 'ok' });
+  assert.equal(gapNotices.length, 1);
+  assert.equal(gapNotices[0].tone, 'warn');
+  assert.equal(gapNotices[0].text, '[ROADMAP-GAP] Need regex capture groups');
+  assert.equal(gapNotices[0].actions[0].kind, 'episode');
+  assert.equal(gapNotices[0].actions[0].episode, 'sched-gap-1');
+
+  const fyiItem = {
+    spec: { id: 'quiet-audit', preset: 'world-codex' },
+    last_delivery_status: 'merged',
+    last_signal_tag: '[fyi]',
+    last_signal_tier: 'fyi',
+    last_signal_episode: 'sched-fyi-1',
+  };
+  const fyiInfo = sv.scheduleStatusInfo(fyiItem);
+  assert.equal(fyiInfo.needsAttention, false);
+  assert.equal(fyiInfo.hasHighSignal, false);
+  assert.equal(sv.buildScheduleNotices(fyiItem, fyiInfo, { tier: 'ok', label: 'ok' }).length, 0);
+
+  // Attention filter keeps high-signal & downgraded schedules while hiding quiet [fyi]
+  const mixed = [gapItem, downgradedItem, fyiItem];
+  assert.equal(sv.filterSchedules(mixed, { filter: 'attention' }).length, 2);
+  assert.equal(sv.filterSchedules(mixed, { query: '[roadmap-gap]' }).length, 1);
 }
 
 // 5. buildUpsertSpec preserves advanced fields on edit and handles trigger switching

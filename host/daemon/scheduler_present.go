@@ -9,14 +9,48 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/sunholo-data/ailang-world/host/assistantail"
 	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/surface"
 )
 
 const (
-	schedulerReviewBriefPurpose  = "review-brief"
-	maxScheduledReviewBriefFiles = 12
+	schedulerReviewBriefPurpose    = "review-brief"
+	maxScheduledReviewBriefFiles   = 12
+	maxScheduledReviewBriefSignals = 8
 )
+
+type scheduleBriefSignalState struct {
+	EpisodeID      string
+	HasDecision    bool
+	HasRoadmapGap  bool
+	HasNeedsDesign bool
+	HasQuestion    bool
+	Summary        string
+}
+
+type scheduleBriefSignalView struct {
+	EpisodeID string
+	Tag       string
+	Tier      string
+	Summary   string
+}
+
+type scheduledReviewBriefSignals struct {
+	Tag                string
+	Tier               string
+	Tags               []string
+	SummaryTags        []string
+	Lines              []string
+	DeliveryStatus     string
+	DeliveryNote       string
+	AwaitingReview     bool
+	HasDecision        bool
+	HasRoadmapGap      bool
+	HasNeedsDesign     bool
+	HasQuestion        bool
+	HasSummaryHighTags bool
+}
 
 var (
 	schedSanitizeSchemeRe = regexp.MustCompile(`(?i)\b(?:https?|javascript|vbscript|data)\s*:`)
@@ -31,10 +65,16 @@ var (
 // never fail the scheduler tick. If the episode already has a review-brief
 // view, it is left untouched.
 func (d *Daemon) presentFinishedScheduledEpisode(ctx context.Context, rec schedule.ScheduleRecord, episodeID, outcome string) {
-	if d == nil || d.store == nil || episodeID == "" || !surface.EpisodeGrammar.MatchString(episodeID) {
+	d.presentFinishedScheduledEpisodeWithSummary(ctx, rec, episodeID, outcome, "")
+}
+
+func (d *Daemon) presentFinishedScheduledEpisodeWithSummary(ctx context.Context, rec schedule.ScheduleRecord, episodeID, outcome, summaryMD string) {
+	if d == nil || episodeID == "" || !surface.EpisodeGrammar.MatchString(episodeID) {
 		return
 	}
-	if ctx.Err() != nil {
+	sig := extractScheduledReviewBriefSignals(rec, episodeID, outcome, summaryMD)
+	d.recordScheduleBriefSignal(rec.Spec.ID, episodeID, sig)
+	if d.store == nil || ctx.Err() != nil {
 		return
 	}
 
@@ -65,7 +105,7 @@ func (d *Daemon) presentFinishedScheduledEpisode(ctx context.Context, rec schedu
 		rep.Episode = episodeID
 	}
 
-	view := buildScheduledReviewBriefView(rec, rep, outcome)
+	view := buildScheduledReviewBriefViewWithSummary(rec, rep, outcome, summaryMD)
 	payload, err := json.Marshal(view)
 	if err != nil {
 		d.logSchedulerPresentWarning(episodeID, fmt.Errorf("marshal review-brief: %w", err))
@@ -81,6 +121,84 @@ func (d *Daemon) presentFinishedScheduledEpisode(ctx context.Context, rec schedu
 	}
 }
 
+func (d *Daemon) recordScheduleBriefSignal(scheduleID, episodeID string, sig scheduledReviewBriefSignals) {
+	if d == nil || scheduleID == "" {
+		return
+	}
+	summary := ""
+	if len(sig.Lines) > 0 {
+		summary = sig.Lines[0]
+	}
+	d.schedulerMu.Lock()
+	if d.schedulerBriefSignals == nil {
+		d.schedulerBriefSignals = map[string]scheduleBriefSignalState{}
+	}
+	d.schedulerBriefSignals[scheduleID] = scheduleBriefSignalState{
+		EpisodeID:      episodeID,
+		HasDecision:    sig.HasDecision,
+		HasRoadmapGap:  sig.HasRoadmapGap,
+		HasNeedsDesign: sig.HasNeedsDesign,
+		HasQuestion:    sig.HasQuestion,
+		Summary:        summary,
+	}
+	d.schedulerMu.Unlock()
+}
+
+func (d *Daemon) forgetScheduleBriefSignal(scheduleID string) {
+	if d == nil || scheduleID == "" {
+		return
+	}
+	d.schedulerMu.Lock()
+	delete(d.schedulerBriefSignals, scheduleID)
+	d.schedulerMu.Unlock()
+}
+
+func (d *Daemon) scheduleBriefSignalFor(rec schedule.ScheduleRecord) scheduleBriefSignalView {
+	var st scheduleBriefSignalState
+	var hasState bool
+	if d != nil && rec.Spec.ID != "" {
+		d.schedulerMu.Lock()
+		st, hasState = d.schedulerBriefSignals[rec.Spec.ID]
+		d.schedulerMu.Unlock()
+	}
+	deliveryStatus := strings.TrimSpace(rec.LastDeliveryStatus)
+	deliveryDowngraded := deliveryStatus == "downgraded_to_draft"
+	deliveryFailed := deliveryStatus == "delivery_failed"
+	awaitingReview := strings.TrimSpace(rec.AwaitingReviewEpisode) != ""
+	outcomeFailed := strings.TrimSpace(rec.LastOutcome) != "" &&
+		strings.TrimSpace(rec.LastOutcome) != schedule.OutcomeOK &&
+		strings.TrimSpace(rec.LastOutcome) != schedule.OutcomeRunning &&
+		strings.TrimSpace(rec.LastOutcome) != schedule.OutcomeSkipped
+	if !hasState && rec.LastRunAtUnix == 0 && rec.LastOutcome == "" && !awaitingReview && deliveryStatus == "" {
+		return scheduleBriefSignalView{}
+	}
+	tag := assistantail.ReviewBriefSignalTag(
+		st.HasDecision,
+		st.HasRoadmapGap,
+		st.HasNeedsDesign,
+		st.HasQuestion,
+		deliveryDowngraded,
+		deliveryFailed,
+		awaitingReview,
+		outcomeFailed,
+	)
+	tier := assistantail.ReviewBriefSignalTier(tag)
+	ep := st.EpisodeID
+	if ep == "" {
+		ep = strings.TrimSpace(rec.AwaitingReviewEpisode)
+	}
+	summary := st.Summary
+	if summary == "" && (deliveryDowngraded || deliveryFailed) && strings.TrimSpace(rec.LastDeliveryNote) != "" {
+		summary = sanitizeSchedulerA2UIText(redactOutboxText(rec.LastDeliveryNote), 180)
+	}
+	return scheduleBriefSignalView{
+		EpisodeID: ep,
+		Tag:       tag,
+		Tier:      tier,
+		Summary:   summary,
+	}
+}
+
 func (d *Daemon) logSchedulerPresentWarning(episodeID string, err error) {
 	if d != nil && d.errLog != nil {
 		fmt.Fprintf(d.errLog, "ailang-worldd: scheduler review-brief for %s failed: %v\n", episodeID, err)
@@ -92,25 +210,147 @@ type scheduledReviewFile struct {
 	Op   string
 }
 
+func extractScheduledReviewBriefSignals(rec schedule.ScheduleRecord, episodeID, outcome, summaryMD string) scheduledReviewBriefSignals {
+	var sig scheduledReviewBriefSignals
+	addTag := func(list *[]string, tag string) {
+		for _, existing := range *list {
+			if existing == tag {
+				return
+			}
+		}
+		*list = append(*list, tag)
+	}
+	seenLines := map[string]struct{}{}
+	addLine := func(line string) {
+		if len(sig.Lines) >= maxScheduledReviewBriefSignals {
+			return
+		}
+		clean := sanitizeSchedulerA2UIText(line, 240)
+		if clean == "" {
+			return
+		}
+		if _, dup := seenLines[clean]; dup {
+			return
+		}
+		seenLines[clean] = struct{}{}
+		sig.Lines = append(sig.Lines, clean)
+	}
+
+	scanSource := func(raw string) {
+		redacted := redactOutboxText(raw)
+		if redacted == "" {
+			return
+		}
+		for _, rawLine := range strings.Split(strings.ReplaceAll(redacted, "\r\n", "\n"), "\n") {
+			trimmed := strings.TrimSpace(rawLine)
+			if trimmed == "" {
+				continue
+			}
+			kind := assistantail.ClassifySummarySignal(trimmed)
+			switch kind {
+			case "decision":
+				sig.HasDecision = true
+				sig.HasSummaryHighTags = true
+				addTag(&sig.SummaryTags, "[DECISION]")
+				addTag(&sig.Tags, "[DECISION]")
+				addLine(stripSummaryBullet(trimmed))
+			case "roadmap_gap":
+				sig.HasRoadmapGap = true
+				sig.HasSummaryHighTags = true
+				addTag(&sig.SummaryTags, "[ROADMAP-GAP]")
+				addTag(&sig.Tags, "[ROADMAP-GAP]")
+				addLine(stripSummaryBullet(trimmed))
+			case "needs_design":
+				sig.HasNeedsDesign = true
+				sig.HasSummaryHighTags = true
+				addTag(&sig.SummaryTags, "[NEEDS-DESIGN]")
+				addTag(&sig.Tags, "[NEEDS-DESIGN]")
+				addLine(stripSummaryBullet(trimmed))
+			case "question":
+				sig.HasQuestion = true
+				sig.HasSummaryHighTags = true
+				addTag(&sig.SummaryTags, "[QUESTION]")
+				addTag(&sig.Tags, "[QUESTION]")
+				addLine(stripSummaryBullet(trimmed))
+			}
+		}
+	}
+
+	scanSource(summaryMD)
+	scanSource(rec.LastDeliveryNote)
+
+	sig.DeliveryStatus = strings.TrimSpace(rec.LastDeliveryStatus)
+	sig.DeliveryNote = sanitizeSchedulerA2UIText(redactOutboxText(rec.LastDeliveryNote), 200)
+	deliveryDowngraded := sig.DeliveryStatus == "downgraded_to_draft"
+	deliveryFailed := sig.DeliveryStatus == "delivery_failed"
+	sig.AwaitingReview = episodeID != "" && strings.TrimSpace(rec.AwaitingReviewEpisode) == episodeID
+	outcomeTrim := strings.TrimSpace(outcome)
+	outcomeFailed := outcomeTrim != "" && outcomeTrim != schedule.OutcomeOK
+
+	if deliveryFailed {
+		addTag(&sig.Tags, "[DELIVERY-FAILED]")
+		if sig.DeliveryNote != "" {
+			addLine("Delivery failed: " + sig.DeliveryNote)
+		} else {
+			addLine("Delivery failed")
+		}
+	}
+	if deliveryDowngraded {
+		addTag(&sig.Tags, "[DOWNGRADED]")
+		if sig.DeliveryNote != "" {
+			addLine("Delivery downgraded to draft PR: " + sig.DeliveryNote)
+		} else {
+			addLine("Delivery downgraded to draft PR")
+		}
+	}
+	if sig.AwaitingReview {
+		addTag(&sig.Tags, "[REVIEW-HOLD]")
+		addLine("Schedule parked awaiting operator review")
+	}
+
+	sig.Tag = assistantail.ReviewBriefSignalTag(
+		sig.HasDecision,
+		sig.HasRoadmapGap,
+		sig.HasNeedsDesign,
+		sig.HasQuestion,
+		deliveryDowngraded,
+		deliveryFailed,
+		sig.AwaitingReview,
+		outcomeFailed,
+	)
+	sig.Tier = assistantail.ReviewBriefSignalTier(sig.Tag)
+	return sig
+}
+
 func buildScheduledReviewBriefView(rec schedule.ScheduleRecord, rep EpisodeReport, outcome string) surface.A2UIView {
+	return buildScheduledReviewBriefViewWithSummary(rec, rep, outcome, "")
+}
+
+func buildScheduledReviewBriefViewWithSummary(rec schedule.ScheduleRecord, rep EpisodeReport, outcome, summaryMD string) surface.A2UIView {
 	files := collectScheduledReviewFiles(rep)
 	extraTruncated := rep.Writes.WrittenTruncated + rep.Writes.ProducedTruncated
 	totalFiles := len(files) + extraTruncated
 	refusals := rep.PlanRefusals.Count + rep.HandlerRefusals.Count
 
-	schedName := sanitizeSchedulerA2UIText(strings.TrimSpace(rec.Spec.Name), 80)
-	if schedName == "" {
-		schedName = sanitizeSchedulerA2UIText(strings.TrimSpace(rec.Spec.ID), 80)
-	}
-	title := "Review Brief"
-	if schedName != "" {
-		title = clipUTF8Bytes("Review Brief · "+schedName, surface.MaxA2UIViewTitleLen)
-	}
-
 	outcomeLabel := strings.TrimSpace(outcome)
 	if outcomeLabel == "" {
 		outcomeLabel = schedule.OutcomeOK
 	}
+	sig := extractScheduledReviewBriefSignals(rec, rep.Episode, outcomeLabel, summaryMD)
+
+	schedName := sanitizeSchedulerA2UIText(strings.TrimSpace(rec.Spec.Name), 80)
+	if schedName == "" {
+		schedName = sanitizeSchedulerA2UIText(strings.TrimSpace(rec.Spec.ID), 80)
+	}
+	baseTitle := "Review Brief"
+	if schedName != "" {
+		baseTitle = "Review Brief · " + schedName
+	}
+	title := clipUTF8Bytes(baseTitle, surface.MaxA2UIViewTitleLen)
+	if sig.Tier == "high" {
+		title = clipUTF8Bytes(sig.Tag+" "+baseTitle, surface.MaxA2UIViewTitleLen)
+	}
+
 	outcomeTone := "warn"
 	if outcomeLabel == schedule.OutcomeOK {
 		outcomeTone = "good"
@@ -120,12 +360,17 @@ func buildScheduledReviewBriefView(rec schedule.ScheduleRecord, rep EpisodeRepor
 		outcomeBadgeLabel = sanitizeSchedulerA2UIText(schedName+" · "+outcomeLabel, 96)
 	}
 
+	signalTone := "neutral"
+	if sig.Tier == "high" {
+		signalTone = "warn"
+	}
+
 	refusalTone := "good"
 	if refusals > 0 {
 		refusalTone = "warn"
 	}
 
-	badgeChildren := []string{"badge-outcome", "badge-calls", "badge-files", "badge-refusals"}
+	badgeChildren := []string{"badge-outcome", "badge-signal", "badge-calls", "badge-files", "badge-refusals"}
 	badgeComponents := []surface.A2UIComponent{
 		{
 			ID:   "badge-outcome",
@@ -134,6 +379,16 @@ func buildScheduledReviewBriefView(rec schedule.ScheduleRecord, rep EpisodeRepor
 				"label":  outcomeBadgeLabel,
 				"tone":   outcomeTone,
 				"metric": "outcome",
+			},
+		},
+		{
+			ID:   "badge-signal",
+			Type: "grade-badge",
+			Props: map[string]any{
+				"label":  sig.Tag,
+				"tone":   signalTone,
+				"metric": "signal",
+				"tier":   sig.Tier,
 			},
 		},
 		{
@@ -179,9 +434,40 @@ func buildScheduledReviewBriefView(rec schedule.ScheduleRecord, rep EpisodeRepor
 	}
 
 	summaryText := buildScheduledSummaryLine(rec, rep, outcomeLabel, totalFiles, refusals)
-	checklistItems := buildScheduledChecklist(rec, rep, outcomeLabel, refusals)
+	checklistItems := buildScheduledChecklistWithSignals(rec, rep, outcomeLabel, refusals, sig)
 
-	rootChildren := []string{"badges", "summary", "checklist"}
+	rootChildren := []string{"badges"}
+	var signalComponents []surface.A2UIComponent
+	if sig.Tier == "high" && len(sig.Lines) > 0 {
+		rootChildren = append(rootChildren, "signals")
+		cardTitle := "Needs attention"
+		if len(sig.Tags) > 0 {
+			cardTitle = sanitizeSchedulerA2UIText("Needs attention · "+strings.Join(sig.Tags, " "), 96)
+		}
+		listItems := make([]any, 0, len(sig.Lines))
+		for _, line := range sig.Lines {
+			listItems = append(listItems, line)
+		}
+		signalComponents = append(signalComponents,
+			surface.A2UIComponent{
+				ID:       "signals",
+				Type:     "card",
+				Children: []string{"signals-list"},
+				Props: map[string]any{
+					"title": cardTitle,
+				},
+			},
+			surface.A2UIComponent{
+				ID:   "signals-list",
+				Type: "list",
+				Props: map[string]any{
+					"items": listItems,
+				},
+			},
+		)
+	}
+	rootChildren = append(rootChildren, "summary", "checklist")
+
 	var fileComponents []surface.A2UIComponent
 	if len(files) > 0 {
 		rootChildren = append(rootChildren, "files")
@@ -203,7 +489,7 @@ func buildScheduledReviewBriefView(rec schedule.ScheduleRecord, rep EpisodeRepor
 		})
 	}
 
-	components := make([]surface.A2UIComponent, 0, 5+len(badgeComponents)+len(fileComponents))
+	components := make([]surface.A2UIComponent, 0, 5+len(badgeComponents)+len(signalComponents)+len(fileComponents))
 	components = append(components,
 		surface.A2UIComponent{
 			ID:       "root",
@@ -217,6 +503,7 @@ func buildScheduledReviewBriefView(rec schedule.ScheduleRecord, rep EpisodeRepor
 		},
 	)
 	components = append(components, badgeComponents...)
+	components = append(components, signalComponents...)
 	components = append(components,
 		surface.A2UIComponent{
 			ID:       "summary",
@@ -272,8 +559,8 @@ func buildScheduledSummaryLine(rec schedule.ScheduleRecord, rep EpisodeReport, o
 	return strings.Join(parts, " · ")
 }
 
-func buildScheduledChecklist(rec schedule.ScheduleRecord, rep EpisodeReport, outcome string, refusals int) []any {
-	items := make([]any, 0, 3)
+func buildScheduledChecklistWithSignals(rec schedule.ScheduleRecord, rep EpisodeReport, outcome string, refusals int, sig scheduledReviewBriefSignals) []any {
+	items := make([]any, 0, 6)
 
 	// 1. Scheduled run completed.
 	runState := "blocked"
@@ -305,7 +592,40 @@ func buildScheduledChecklist(rec schedule.ScheduleRecord, rep EpisodeReport, out
 		})
 	}
 
-	// 3. Review / export-patch ready.
+	// 3. High-signal tags & delivery/review holds (Rows 296b & 317).
+	if sig.HasSummaryHighTags && len(sig.SummaryTags) > 0 {
+		items = append(items, map[string]any{
+			"label": sanitizeSchedulerA2UIText("High-signal items raised: "+strings.Join(sig.SummaryTags, " "), 200),
+			"state": "waiting",
+		})
+	}
+	if sig.DeliveryStatus == "downgraded_to_draft" {
+		lbl := "Delivery downgraded to draft PR"
+		if sig.DeliveryNote != "" {
+			lbl += ": " + sig.DeliveryNote
+		}
+		items = append(items, map[string]any{
+			"label": sanitizeSchedulerA2UIText(lbl, 200),
+			"state": "blocked",
+		})
+	} else if sig.DeliveryStatus == "delivery_failed" {
+		lbl := "Delivery failed"
+		if sig.DeliveryNote != "" {
+			lbl += ": " + sig.DeliveryNote
+		}
+		items = append(items, map[string]any{
+			"label": sanitizeSchedulerA2UIText(lbl, 200),
+			"state": "blocked",
+		})
+	}
+	if sig.AwaitingReview {
+		items = append(items, map[string]any{
+			"label": "Schedule parked awaiting operator review",
+			"state": "waiting",
+		})
+	}
+
+	// 4. Review / export-patch ready.
 	items = append(items, map[string]any{
 		"label": sanitizeSchedulerA2UIText("Review ready · ailang-worldd episode export-patch "+rep.Episode, 200),
 		"state": "waiting",
