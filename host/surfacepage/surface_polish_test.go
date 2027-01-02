@@ -33,6 +33,16 @@ func TestA2UICardHeaderReadability(t *testing.T) {
 	}
 }
 
+func TestA2UITableLongValues(t *testing.T) {
+	// A digest must be able to shrink without splitting adjacent CLAIMED badges.
+	css := readAppFile(t, "a2ui.css")
+	_, block, found := strings.Cut(css, "\n.a2ui-table td .a2ui-text-span {")
+	block, _, _ = strings.Cut(block, "}")
+	if !found || !strings.Contains(block, "overflow-wrap: anywhere;") {
+		t.Error("long table values should wrap within the workspace column")
+	}
+}
+
 func TestA2UIClaimedBadgeContrast(t *testing.T) {
 	// Unbound data must be identifiable without hovering, even in dense tables.
 	css := readAppFile(t, "a2ui.css")
