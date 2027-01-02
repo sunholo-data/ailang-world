@@ -186,6 +186,28 @@ func minimalMessageProjection(id, inbox string, bytes int) string {
 	return fmt.Sprintf(`{"id":"%s","to_inbox":"%s","from_agent_claimed":"","status":"","created_at":"","correlation_id":"","message_type":"","category":"","payload_bytes":%d,"title":{"untrusted_text":""}`, id, inbox, bytes)
 }
 
+func TestMessagesAmbiguousOutputFields(t *testing.T) {
+	readArgs := map[string]any{"inbox": messagesFixtureInbox, "id": "msg-one"}
+	listArgs := map[string]any{"inbox": messagesFixtureInbox, "limit": 1}
+	const valid = `{"to_inbox":"mission-world","id":"msg-one","inputs":1,"inputs":2,"extra":{"id":"nested"}}`
+	projection := minimalMessageProjection("msg-one", messagesFixtureInbox, 0)
+	checkMessagesOutput(t, "read_message", readArgs, valid, projection+emptyMessagePayload, nil)
+	for name, fields := range map[string]string{
+		"conflicting IDs":  `"id":"msg-one","id":"msg-two"`,
+		"escaped payload":  `"payload":{"private":true},"pay\u006coad":"replacement"`,
+		"third occurrence": `"title":null,"title":"one","title":"two"`,
+		"identical sender": `"from_agent":"a","from_agent":"a"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			row := `{"to_inbox":"mission-world",` + fields + `}`
+			checkMessagesOutput(t, "read_message", readArgs, row, "", MessagesStoreUnavailable)
+			checkMessagesOutput(t, "list_messages", listArgs, "["+row+","+valid+"]", `{"messages":[`+projection+`}],"dropped":1}`, nil)
+		})
+	}
+	// A foreign inbox must still be refused before inspecting projected fields.
+	checkMessagesOutput(t, "read_message", readArgs, `{"id":"a","id":"b","to_inbox":"other"}`, "", MessageNotInGrantedInbox)
+}
+
 func TestMessagesOutputAllowlist(t *testing.T) {
 	readArgs := map[string]any{"inbox": messagesFixtureInbox, "id": "msg-fat"}
 	listArgs := map[string]any{"inbox": messagesFixtureInbox, "limit": 1}

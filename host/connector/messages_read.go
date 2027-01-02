@@ -48,8 +48,9 @@ func readMessageMiss(id, stdout string, err error) bool {
 type messageOutputRow map[string]json.RawMessage
 
 // UnmarshalJSON receives one syntax-checked value. Decode top-level keys before
-// map insertion so a second to_inbox cannot overwrite the first, even when
-// escaped. An ambiguous row has no usable inbox, just like a missing key.
+// map insertion so even escaped duplicates are detected. A nil RawMessage
+// marks a repeated key as present but undecodable. This preserves inbox
+// checks before projection and leaves unprojected fields irrelevant.
 func (row *messageOutputRow) UnmarshalJSON(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
@@ -62,13 +63,12 @@ func (row *messageOutputRow) UnmarshalJSON(data []byte) error {
 		if err != nil || !ok {
 			return MessagesStoreUnavailable
 		}
-		if _, seen := fields[key]; key == "to_inbox" && seen {
-			*row = messageOutputRow{}
-			return nil
-		}
 		var value json.RawMessage
 		if err := dec.Decode(&value); err != nil {
 			return err
+		}
+		if _, seen := fields[key]; seen {
+			value = nil
 		}
 		fields[key] = value
 	}
