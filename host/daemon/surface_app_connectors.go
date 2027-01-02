@@ -163,6 +163,19 @@ var builtinSurfaceConnectorTemplates = []builtinConnectorTemplate{
 		},
 	},
 	{
+		Name:         "blender",
+		Transport:    connector.TransportStdio,
+		SecretStatus: secretStatusReady,
+		SetupHint:    "brew install uv\nailang-worldd connector setup blender\n# Connects over local loopback (127.0.0.1:9876) to BlenderMCP with zero Python exec and zero secrets.\n# Verify live: ailang-worldd doctor --online",
+		Tools: []surfaceAppConnectorTool{
+			{Name: "export_glb", Mode: connector.ModeRead, Description: "Export active scene or named object to a confined glTF binary (.glb) in world/app-run/v1"},
+			{Name: "get_object_info", Mode: connector.ModeRead, Description: "Inspect one named Blender object's transform, mesh stats, and materials"},
+			{Name: "get_scene_info", Mode: connector.ModeRead, Description: "Inspect active Blender scene hierarchy, cameras, lights, and render settings"},
+			{Name: "get_viewport_screenshot", Mode: connector.ModeRead, Description: "Capture a bounded Blender viewport screenshot (.png) into world/app-run/v1"},
+			{Name: "render_scene", Mode: connector.ModeRead, Description: "Render the active Blender scene to a confined .png/.jpg/.webp artifact in world/app-run/v1"},
+		},
+	},
+	{
 		Name:           "browser",
 		Transport:      connector.TransportStdio,
 		SecretStatus:   secretStatusReady,
@@ -972,13 +985,20 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 			DownloadURL: appRunBlobURL(cfg.Name, runID, "output.json", true),
 		})
 		previewBytes := outBytes
-		if cfg.Name == "browser" {
+		if cfg.Name == "browser" || cfg.Name == "blender" {
 			previewBytes = withoutMCPImageData(outBytes)
 		}
 		rec.PreviewJSON = boundedUTF8Preview(previewBytes, maxAppRunPreviewBytes)
 		runRef = formatAppRunRef(cfg.Name, runID, "output.json")
 
-		if cfg.Name == "browser" || (callRec != nil && len(callRec.CapturedArtifacts) > 0) {
+		if cfg.Name == "blender" {
+			prefName, _ := args["output_name"].(string)
+			captured := connector.ExtractBlenderArtifacts(redactedResp, prefName)
+			if len(captured) > 0 {
+				savedOutputs, _ := persistCreativeArtifactFiles(cfg.Name, runID, outputsDir, captured, map[string]bool{"output.json": true})
+				rec.Outputs = append(rec.Outputs, savedOutputs...)
+			}
+		} else if cfg.Name == "browser" || (callRec != nil && len(callRec.CapturedArtifacts) > 0) {
 			var captured []connector.CapturedArtifact
 			if callRec != nil && len(callRec.CapturedArtifacts) > 0 {
 				captured = append(captured, callRec.CapturedArtifacts...)
@@ -1138,12 +1158,34 @@ func withoutMCPImageData(raw []byte) []byte {
 	}
 	kept := []any{}
 	for _, b := range blocks {
-		if bm, ok := b.(map[string]any); ok && bm["type"] == "image" {
-			continue
+		if bm, ok := b.(map[string]any); ok {
+			if bm["type"] == "image" {
+				continue
+			}
+			if bm["type"] == "resource" {
+				if res, ok := bm["resource"].(map[string]any); ok {
+					if _, hasBlob := res["blob"]; hasBlob {
+						cloned := map[string]any{}
+						for k, v := range res {
+							if k != "blob" {
+								cloned[k] = v
+							}
+						}
+						bmCopy := map[string]any{}
+						for k, v := range bm {
+							bmCopy[k] = v
+						}
+						bmCopy["resource"] = cloned
+						kept = append(kept, bmCopy)
+						continue
+					}
+				}
+			}
 		}
 		kept = append(kept, b)
 	}
 	target["content"] = kept
+	delete(target, "glb_base64")
 	out, err := json.Marshal(doc)
 	// Shorten the text rather than the JSON, so a long page's preview still parses.
 	for err == nil && len(out) > maxAppRunPreviewBytes {

@@ -257,6 +257,69 @@ func TestConnectorSetupAnalyticsResolvesUvxAndADC(t *testing.T) {
 	}
 }
 
+func TestConnectorSetupBlenderLocalStdioConfinement(t *testing.T) {
+	dir := t.TempDir()
+	connDir := filepath.Join(dir, "connectors")
+
+	fakeUvx := filepath.Join(dir, "uvx")
+	if err := os.WriteFile(fakeUvx, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	prevIn := connectorSetupIn
+	prevHome := connectorHomeDirFn
+	prevLook := connectorLookPathFn
+	connectorHomeDirFn = func() (string, error) { return dir, nil }
+	connectorLookPathFn = func(name string) (string, error) {
+		if name == "uvx" {
+			return fakeUvx, nil
+		}
+		return "", os.ErrNotExist
+	}
+	connectorSetupIn = strings.NewReader("")
+	defer func() {
+		connectorSetupIn = prevIn
+		connectorHomeDirFn = prevHome
+		connectorLookPathFn = prevLook
+	}()
+
+	var out, errw bytes.Buffer
+	code := run([]string{"connector", "setup", "blender", "--connectors-dir", connDir}, &out, &errw)
+	if code != exitOK {
+		t.Fatalf("blender setup rc=%d\nout:\n%s\nerr:\n%s", code, out.String(), errw.String())
+	}
+	if !strings.Contains(out.String(), "127.0.0.1:9876") {
+		t.Fatalf("expected loopback guidance in output:\n%s", out.String())
+	}
+
+	raw, err := os.ReadFile(filepath.Join(connDir, "blender.connector.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := connector.ParseConfig(raw)
+	if err != nil {
+		t.Fatalf("ParseConfig installed blender: %v", err)
+	}
+	if len(cfg.Command) != 2 || cfg.Command[0] != fakeUvx || cfg.Command[1] != "blender-mcp" {
+		t.Fatalf("command = %v, want [%s blender-mcp]", cfg.Command, fakeUvx)
+	}
+	if cfg.Env["BLENDER_HOST"] != "127.0.0.1" || cfg.Env["BLENDER_PORT"] != "9876" {
+		t.Fatalf("unexpected blender env: %+v", cfg.Env)
+	}
+	if len(cfg.Secrets) != 0 {
+		t.Fatalf("blender connector should require zero external secrets, got %+v", cfg.Secrets)
+	}
+	if _, bad := cfg.Tools["execute_blender_code"]; bad {
+		t.Fatalf("execute_blender_code must never be allowlisted in blender connector")
+	}
+	for _, tool := range []string{"get_scene_info", "get_object_info", "get_viewport_screenshot", "render_scene", "export_glb"} {
+		spec, ok := cfg.Tools[tool]
+		if !ok || spec.Mode != connector.ModeRead {
+			t.Fatalf("tool %q = %+v (ok=%v), want read-only", tool, spec, ok)
+		}
+	}
+}
+
 // Regression (Item 5): `ailang-worldd connector verify` and `doctor --online`
 // distinguish mismatch, unauthenticated, unreachable, and ok.
 type testRoundTripFunc func(*http.Request) (*http.Response, error)

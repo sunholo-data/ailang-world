@@ -23,11 +23,11 @@ import (
 	"github.com/sunholo-data/ailang-world/host/verbs"
 )
 
-var supportedSetupConnectors = []string{"analytics", "bigquery", "browser", "docs", "email", "gcs", "github", "sentry"}
+var supportedSetupConnectors = []string{"analytics", "bigquery", "blender", "browser", "docs", "email", "gcs", "github", "sentry"}
 
 const connectorHelp = `usage: ailang-worldd connector <setup|status|verify> [name] [flags]
 
-Manage host-side MCP connector apps (analytics, bigquery, sentry, browser, email, gcs, docs, github).
+Manage host-side MCP connector apps (analytics, bigquery, blender, sentry, browser, email, gcs, docs, github).
 
   setup <name>   Interactively configure one connector in ~/.ailang-world/connectors:
                  - Offers matching 1Password items (op://) first when op CLI is installed
@@ -358,6 +358,11 @@ func runConnectorSetup(name, connectorsDir, secretsDir, account string, force bo
 			fmt.Fprintf(stderr, "bigquery setup failed: %v\n", err)
 			return exitUsage
 		}
+	case "blender":
+		if err := setupBlenderConnector(&cfg, reader, stdout); err != nil {
+			fmt.Fprintf(stderr, "blender setup failed: %v\n", err)
+			return exitUsage
+		}
 	case "sentry":
 		if err := setupSecretBearingConnector(&cfg, "sentry", "SENTRY_AUTH_TOKEN", "sentry.token", secretsDir, account, force, reader, stdout); err != nil {
 			fmt.Fprintf(stderr, "sentry setup failed: %v\n", err)
@@ -465,6 +470,49 @@ func setupAnalyticsConnector(cfg *connector.Config, reader *bufio.Reader, home s
 
 	fmt.Fprintln(stdout, "Note: Google Analytics (GA4) queries require credentials with the analytics.readonly scope and Viewer access on your GA4 property.")
 	return ensureADCFile0600(cfg, "GOOGLE_APPLICATION_CREDENTIALS", home, reader, stdout)
+}
+
+func setupBlenderConnector(cfg *connector.Config, reader *bufio.Reader, stdout io.Writer) error {
+	if bin, err := connectorLookPathFn("blender-mcp"); err == nil && bin != "" {
+		cfg.Command = []string{bin}
+	} else if uvx, err := connectorLookPathFn("uvx"); err == nil && uvx != "" {
+		cfg.Command = []string{uvx, "blender-mcp"}
+	} else {
+		fmt.Fprintln(stdout, "Neither `blender-mcp` nor `uvx` was found on PATH or /opt/homebrew/bin.")
+		fmt.Fprintln(stdout, "Install uv with: brew install uv  (runs local blender-mcp via `uvx blender-mcp`).")
+		defBin := "/opt/homebrew/bin/uvx"
+		if len(cfg.Command) > 0 && cfg.Command[0] != "" {
+			defBin = cfg.Command[0]
+		}
+		custom, err := promptLine(reader, stdout, fmt.Sprintf("Path to uvx or blender-mcp binary [%s]: ", defBin))
+		if err != nil {
+			return err
+		}
+		chosen := defBin
+		if custom != "" {
+			chosen = custom
+		}
+		if filepath.Base(chosen) == "blender-mcp" {
+			cfg.Command = []string{chosen}
+		} else {
+			cfg.Command = []string{chosen, "blender-mcp"}
+		}
+	}
+	if cfg.Env == nil {
+		cfg.Env = map[string]string{}
+	}
+	defHost := strings.TrimSpace(cfg.Env["BLENDER_HOST"])
+	if defHost == "" {
+		defHost = "127.0.0.1"
+	}
+	defPort := strings.TrimSpace(cfg.Env["BLENDER_PORT"])
+	if defPort == "" {
+		defPort = "9876"
+	}
+	cfg.Env["BLENDER_HOST"] = defHost
+	cfg.Env["BLENDER_PORT"] = defPort
+	fmt.Fprintf(stdout, "Note: Blender Studio connects over local loopback (%s:%s) with zero arbitrary Python execution and zero external credentials.\n", defHost, defPort)
+	return nil
 }
 
 func setupBigQueryConnector(cfg *connector.Config, reader *bufio.Reader, home string, stdout io.Writer) error {

@@ -228,6 +228,18 @@ func detectArtifactMimeType(name string) string {
 		return "application/dxf"
 	case ".ifc":
 		return "application/x-step"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	case ".glb":
+		return "model/gltf-binary"
+	case ".gltf":
+		return "model/gltf+json; charset=utf-8"
+	case ".blend":
+		return "application/octet-stream"
 	case ".xml":
 		return "application/xml; charset=utf-8"
 	}

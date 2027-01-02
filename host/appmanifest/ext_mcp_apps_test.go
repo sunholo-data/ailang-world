@@ -26,6 +26,11 @@ func TestExternalMCPAppManifestsValid(t *testing.T) {
 			wantViews: []string{"card", "table", "list", "output-link"},
 		},
 		{
+			slug:      "blender",
+			wantTitle: "Blender Studio",
+			wantViews: []string{"card", "media", "table", "list", "output-link"},
+		},
+		{
 			slug:      "sentry",
 			wantTitle: "Sentry Error Triage",
 			wantViews: []string{"card", "table", "list", "checklist", "output-link"},
@@ -106,6 +111,12 @@ func TestExternalMCPConnectorConfigsValidAndReadOnly(t *testing.T) {
 			wantSecretEnv: "GOOGLE_APPLICATION_CREDENTIALS",
 			wantProvider:  connector.SecretProviderFile0600Path,
 			wantTools:     []string{"list_dataset_ids", "list_table_ids", "get_dataset_info", "get_table_info", "execute_sql"},
+		},
+		{
+			slug:          "blender",
+			file:          "blender.connector.json",
+			wantTransport: connector.TransportStdio,
+			wantTools:     []string{"get_scene_info", "get_object_info", "get_viewport_screenshot", "render_scene", "export_glb"},
 		},
 		{
 			slug:          "sentry",

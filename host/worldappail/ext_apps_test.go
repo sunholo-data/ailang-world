@@ -630,3 +630,118 @@ func TestRunAnalyticsAppLiveAILANG(t *testing.T) {
 		t.Fatalf("expected A2UI table card with GA4 rows, got %s", cardStr)
 	}
 }
+
+func TestRunBlenderAppLiveAILANG(t *testing.T) {
+	bin := resolvePinnedAilang(t)
+	appsDir := filepath.Join("..", "..", "apps")
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	// 1. Describe action
+	desc, err := Run(ctx, bin, appsDir, Request{App: "blender", Action: "describe"})
+	if err != nil {
+		t.Fatalf("blender describe failed: %v", err)
+	}
+	if !desc.OK || desc.App != "blender" || len(desc.A2UICards) != 1 {
+		t.Fatalf("unexpected blender describe response: %+v", desc)
+	}
+
+	// 2. render_scene clamps oversized dimensions and samples and verifies output_name
+	renderPlan, err := Run(ctx, bin, appsDir, Request{
+		App:    "blender",
+		Action: "scene_plan",
+		Params: map[string]any{
+			"tool":        "render_scene",
+			"engine":      "CYCLES",
+			"width":       8192,
+			"height":      32,
+			"samples":     500,
+			"output_name": "Hero_Shot.PNG",
+		},
+	})
+	if err != nil {
+		t.Fatalf("blender render_scene plan failed: %v", err)
+	}
+	if !renderPlan.OK || renderPlan.Plan["width"] != float64(2048) || renderPlan.Plan["height"] != float64(64) ||
+		renderPlan.Plan["samples"] != float64(128) || renderPlan.Plan["output_name"] != "hero_shot.png" ||
+		renderPlan.Chain == nil || renderPlan.Chain.NextApp != "blender/render_scene" {
+		t.Fatalf("unexpected blender render_scene plan: %+v", renderPlan)
+	}
+
+	// 3. export_glb happy path with object_name
+	glbPlan, err := Run(ctx, bin, appsDir, Request{
+		App:    "blender",
+		Action: "scene_plan",
+		Params: map[string]any{
+			"tool":        "export_glb",
+			"object_name": "Hero_Mesh",
+			"output_name": "hero_mesh.glb",
+		},
+	})
+	if err != nil || !glbPlan.OK || glbPlan.Plan["output_name"] != "hero_mesh.glb" || glbPlan.Chain.NextApp != "blender/export_glb" {
+		t.Fatalf("unexpected export_glb plan: err=%v resp=%+v", err, glbPlan)
+	}
+
+	// 4. get_viewport_screenshot clamps max_size
+	vpPlan, err := Run(ctx, bin, appsDir, Request{
+		App:    "blender",
+		Action: "scene_plan",
+		Params: map[string]any{
+			"tool":     "get_viewport_screenshot",
+			"max_size": 4096,
+		},
+	})
+	if err != nil || !vpPlan.OK || vpPlan.Plan["max_size"] != float64(1600) {
+		t.Fatalf("unexpected viewport plan: err=%v resp=%+v", err, vpPlan)
+	}
+
+	// 5. Refusals: arbitrary Python execution, network download, traversal/bad extension, bad engine, bad object_name
+	refusals := []struct {
+		name   string
+		params map[string]any
+		want   string
+	}{
+		{"python exec", map[string]any{"tool": "execute_blender_code"}, "disallowed Blender tool"},
+		{"network download", map[string]any{"tool": "download_sketchfab_model"}, "disallowed Blender tool"},
+		{"missing object_name", map[string]any{"tool": "get_object_info"}, "object_name"},
+		{"shell object_name", map[string]any{"tool": "get_object_info", "object_name": "Cube;import os"}, "object_name"},
+		{"bad engine", map[string]any{"tool": "render_scene", "engine": "SHELL", "output_name": "render.png"}, "render engine"},
+		{"render glb mismatch", map[string]any{"tool": "render_scene", "output_name": "render.glb"}, "invalid render output_name"},
+		{"export png mismatch", map[string]any{"tool": "export_glb", "output_name": "scene.png"}, "invalid GLB export output_name"},
+		{"traversal output", map[string]any{"tool": "export_glb", "output_name": "../escape.glb"}, "invalid GLB export output_name"},
+		{"python script output", map[string]any{"tool": "render_scene", "output_name": "evil.py"}, "invalid render output_name"},
+	}
+	for _, tc := range refusals {
+		resp, err := Run(ctx, bin, appsDir, Request{App: "blender", Action: "scene_plan", Params: tc.params})
+		if err != nil {
+			t.Fatalf("blender refusal %q run error: %v", tc.name, err)
+		}
+		if resp.OK || !strings.Contains(resp.Error, tc.want) {
+			t.Fatalf("blender refusal %q: got OK=%v err=%q, want substring %q", tc.name, resp.OK, resp.Error, tc.want)
+		}
+	}
+
+	// 6. format_results renders A2UI table card for scene objects
+	fmtResp, err := Run(ctx, bin, appsDir, Request{
+		App:    "blender",
+		Action: "format_results",
+		Params: map[string]any{
+			"title": "Active Blender Scene",
+			"tool":  "get_scene_info",
+			"items": []map[string]any{
+				{"name": "Camera", "type": "CAMERA", "material": "-", "location": "[7.3, -6.9, 4.9]"},
+				{"name": "Hero_Mesh", "type": "MESH", "material": "Brushed_Steel", "location": "[0, 0, 1]"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("blender format_results failed: %v", err)
+	}
+	if !fmtResp.OK || len(fmtResp.A2UICards) != 1 {
+		t.Fatalf("expected OK format_results with 1 A2UI card, got %+v", fmtResp)
+	}
+	cardStr := string(fmtResp.A2UICards[0])
+	if !strings.Contains(cardStr, `"Hero_Mesh"`) || !strings.Contains(cardStr, `"Brushed_Steel"`) {
+		t.Fatalf("expected A2UI table card with Blender objects, got %s", cardStr)
+	}
+}

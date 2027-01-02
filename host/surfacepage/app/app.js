@@ -599,6 +599,16 @@
       runAppKey: 'bigquery',
     }),
     Object.freeze({
+      slug: 'blender',
+      icon: '◈',
+      title: 'Blender Studio',
+      summary: 'On-prem Blender scene inspection, confined renders (.png) & 3D exports (.glb) with zero Python exec',
+      badge: 'MCP App',
+      badgeTone: 'workbench',
+      hash: '#apps/blender',
+      runAppKey: 'blender',
+    }),
+    Object.freeze({
       slug: 'sentry',
       icon: '△',
       title: 'Sentry',
@@ -675,6 +685,7 @@
     if (raw === '#agentq') return 'agentq';
     if (raw === '#analytics') return 'analytics';
     if (raw === '#bigquery') return 'bigquery';
+    if (raw === '#blender') return 'blender';
     if (raw === '#sentry') return 'sentry';
     if (raw === '#browser') return 'browser';
     if (raw === '#email') return 'email';
@@ -6032,7 +6043,7 @@
       }
     } else if (
       (window.WorldMCPWorkbench && typeof window.WorldMCPWorkbench.isSupportedMCPApp === 'function' && window.WorldMCPWorkbench.isSupportedMCPApp(appDef.slug))
-      || appDef.slug === 'analytics' || appDef.slug === 'bigquery' || appDef.slug === 'sentry' || appDef.slug === 'browser'
+      || appDef.slug === 'analytics' || appDef.slug === 'bigquery' || appDef.slug === 'blender' || appDef.slug === 'sentry' || appDef.slug === 'browser'
       || appDef.slug === 'email' || appDef.slug === 'gcs' || appDef.slug === 'docs' || appDef.slug === 'github'
     ) {
       const inst = window.WorldMCPWorkbench?._instance;

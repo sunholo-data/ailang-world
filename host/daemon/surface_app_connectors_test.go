@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -218,6 +219,10 @@ func TestSurfaceAppConnectorsListTemplatesAndSecretStatus(t *testing.T) {
 	analytics := byName["analytics"]
 	if analytics.Installed || !strings.Contains(analytics.SetupHint, "connector setup analytics") || len(analytics.Tools) != 5 {
 		t.Fatalf("expected uninstalled analytics template with 5 read-only tools and setup_hint, got: %+v", analytics)
+	}
+	blender := byName["blender"]
+	if blender.Installed || !strings.Contains(blender.SetupHint, "connector setup blender") || len(blender.Tools) != 5 {
+		t.Fatalf("expected uninstalled blender template with 5 read-only tools and setup_hint, got: %+v", blender)
 	}
 }
 
@@ -612,5 +617,129 @@ done
 	}
 	if blockedReply.Error == "" || !strings.Contains(blockedReply.Error, "allowed_domains") {
 		t.Fatalf("expected allowed_domains block error, got: %+v", blockedReply)
+	}
+}
+
+func TestSurfaceAppConnectorBlenderCapturesPNGAndGLBToAppRun(t *testing.T) {
+	connDir := t.TempDir()
+	writeTestConnectorJSON(t, connDir, "blender.connector.json", map[string]any{
+		"schema":     connector.SchemaV1,
+		"name":       "blender",
+		"transport":  connector.TransportStdio,
+		"command":    []string{"/usr/bin/true"},
+		"timeout_ms": 5000,
+		"tools": map[string]any{
+			"render_scene": map[string]any{"mode": connector.ModeRead},
+			"export_glb":   map[string]any{"mode": connector.ModeRead},
+		},
+	})
+
+	pngBytes := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 1}
+	glbBytes := []byte{'g', 'l', 'T', 'F', 2, 0, 0, 0, 12, 0, 0, 0}
+	mcpResp, err := json.Marshal(map[string]any{
+		"content": []any{
+			map[string]any{
+				"type": "text",
+				"text": `{"scene":"Studio","render_time_ms":420}`,
+			},
+			map[string]any{
+				"type":     "image",
+				"mimeType": "image/png",
+				"data":     base64.StdEncoding.EncodeToString(pngBytes),
+			},
+			map[string]any{
+				"type": "resource",
+				"resource": map[string]any{
+					"name":     "hero_asset.glb",
+					"mimeType": "model/gltf-binary",
+					"blob":     base64.StdEncoding.EncodeToString(glbBytes),
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	surfaceConnectorCallFn = func(_ context.Context, cfg *connector.Config, toolName string, args map[string]any) (*connector.CallRecord, error) {
+		return &connector.CallRecord{
+			Connector:       cfg.Name,
+			ConnectorDigest: cfg.Digest,
+			Tool:            toolName,
+			Mode:            connector.ModeRead,
+			EffectiveArgs:   args,
+			RequestSHA256:   "sha256:req-blender",
+			ResponseSHA256:  "sha256:resp-blender",
+			Response:        string(mcpResp),
+			Truth:           connector.TruthClaimed,
+			DurationMS:      85,
+		}, nil
+	}
+	t.Cleanup(func() { surfaceConnectorCallFn = nil })
+
+	_, h := newSurfaceConnectorTestDaemon(t, connDir)
+
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:7644/surface/apps/connectors/call",
+		strings.NewReader(`{"connector":"blender","tool":"render_scene","args":{"engine":"BLENDER_EEVEE_NEXT","width":1024,"height":768,"samples":32,"output_name":"hero.png"}}`))
+	req.Host = "localhost:7644"
+	req.Header.Set("Origin", "http://localhost:7644")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Content-Type", "application/json")
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("blender call status=%d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	var reply surfaceAppConnectorCallReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatalf("unmarshal reply: %v", err)
+	}
+	if reply.Error != "" || reply.Run.Status != "ok" {
+		t.Fatalf("unexpected blender reply: %+v", reply)
+	}
+	if strings.Contains(reply.Run.PreviewJSON, base64.StdEncoding.EncodeToString(glbBytes)) {
+		t.Fatalf("expected PreviewJSON to strip base64 GLB blob, got: %s", reply.Run.PreviewJSON)
+	}
+
+	byName := map[string]AppRunArtifact{}
+	for _, out := range reply.Run.Outputs {
+		byName[out.Name] = out
+	}
+	pngArt, ok := byName["hero.png"]
+	if !ok || pngArt.MimeType != "image/png" || pngArt.Bytes != int64(len(pngBytes)) || len(pngArt.SHA256) != 64 {
+		t.Fatalf("missing or invalid hero.png artifact: %+v", reply.Run.Outputs)
+	}
+	glbArt, ok := byName["hero_asset.glb"]
+	if !ok || glbArt.MimeType != "model/gltf-binary" || glbArt.Bytes != int64(len(glbBytes)) || len(glbArt.SHA256) != 64 {
+		t.Fatalf("missing or invalid hero_asset.glb artifact: %+v", reply.Run.Outputs)
+	}
+
+	// Verify both artifacts are served cleanly via /surface/app-runs/blob with exact MIME & bytes.
+	for _, tc := range []struct {
+		art      AppRunArtifact
+		wantBody []byte
+		wantMime string
+	}{
+		{pngArt, pngBytes, "image/png"},
+		{glbArt, glbBytes, "model/gltf-binary"},
+	} {
+		blobReq := httptest.NewRequest(http.MethodGet, "http://localhost:7644"+tc.art.DownloadURL, nil)
+		blobReq.Host = "localhost:7644"
+		blobRec := httptest.NewRecorder()
+		h.ServeHTTP(blobRec, blobReq)
+		if blobRec.Code != http.StatusOK {
+			t.Fatalf("blob %s status=%d, want 200: %s", tc.art.Name, blobRec.Code, blobRec.Body.String())
+		}
+		if gotMime := blobRec.Header().Get("Content-Type"); gotMime != tc.wantMime {
+			t.Fatalf("blob %s Content-Type=%q, want %q", tc.art.Name, gotMime, tc.wantMime)
+		}
+		if string(blobRec.Body.Bytes()) != string(tc.wantBody) {
+			t.Fatalf("blob %s bytes mismatch", tc.art.Name)
+		}
+		if gotSHA := blobRec.Header().Get("X-World-SHA256"); gotSHA != tc.art.SHA256 {
+			t.Fatalf("blob %s X-World-SHA256=%q, want %q", tc.art.Name, gotSHA, tc.art.SHA256)
+		}
 	}
 }
