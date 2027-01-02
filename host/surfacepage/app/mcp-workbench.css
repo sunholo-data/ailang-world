@@ -324,7 +324,7 @@
   padding: 0 15px;
   border: 1px solid var(--app, #1d6e62);
   background: var(--app, #1d6e62);
-  color: #ffffff;
+  color: var(--onApp, #ffffff);
   font: 650 13px/1 var(--font);
 }
 
@@ -740,7 +740,7 @@
 .mcpw-run-dl:hover {
   background: var(--app, #0f766e);
   border-color: var(--app, #0f766e);
-  color: #ffffff;
+  color: var(--onApp, #ffffff);
 }
 
 @media (max-width: 860px) {

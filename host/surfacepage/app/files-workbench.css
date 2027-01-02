@@ -222,7 +222,7 @@
   border-radius: 8px;
   border: 1px solid var(--app, #1d6e62);
   background: var(--app, #1d6e62);
-  color: #ffffff;
+  color: var(--onApp, #ffffff);
   font: 650 12.5px/1 var(--font);
   cursor: pointer;
   white-space: nowrap;
@@ -260,6 +260,12 @@
   border-bottom-color: color-mix(in srgb, #dc2626 28%, var(--line));
 }
 
+:root[data-theme="slate"] .fsw-banner.is-error,
+:root[data-theme="night"] .fsw-banner.is-error {
+  color: #fca5a5;
+  border-bottom-color: rgba(248, 113, 113, 0.35);
+}
+
 .fsw-banner.is-ok {
   background: var(--appBand, #f0fdfa);
   color: var(--app, #0f766e);
@@ -281,7 +287,7 @@
   border-radius: 6px;
   border: 1px solid var(--app, #1d6e62);
   background: var(--app, #1d6e62);
-  color: #ffffff;
+  color: var(--onApp, #ffffff);
   font: 650 11.5px/1 var(--mono);
   text-decoration: none;
 }
@@ -444,7 +450,7 @@
 .fsw-side-dl:hover {
   background: var(--app, #1d6e62);
   border-color: var(--app, #1d6e62);
-  color: #ffffff;
+  color: var(--onApp, #ffffff);
 }
 
 .fsw-side-item-title {

@@ -1516,7 +1516,7 @@
   padding: 0 6px;
   border-radius: 5px;
   background: var(--app, #0f766e);
-  color: #ffffff;
+  color: var(--onApp, #ffffff);
   font: 700 10.5px/1 var(--mono);
   flex-shrink: 0;
 }
