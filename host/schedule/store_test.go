@@ -918,3 +918,77 @@ func TestHarmAutonomySummary(t *testing.T) {
 		t.Fatalf("1x H3 summary: %+v", sumH3)
 	}
 }
+
+func TestStoreFailedReloadPreservesExternalFile(t *testing.T) {
+	const id = "daily"
+	now := time.Unix(1800000000, 0)
+	spec := testSpec(id)
+	writes := map[string]func(*Store) error{
+		"upsert":   func(s *Store) error { _, err := s.Upsert(testSpec("new"), now); return err },
+		"remove":   func(s *Store) error { return s.Remove(id) },
+		"pause":    func(s *Store) error { _, err := s.SetPaused(id, true, "hold", now); return err },
+		"review":   func(s *Store) error { _, err := s.SetAwaitingReview(id, "ep", now); return err },
+		"delivery": func(s *Store) error { return s.RecordDelivery(id, "abc", "draft", 1, "", "", now) },
+		"start":    func(s *Store) error { return s.RecordStart(id, "ep", now) },
+		"skip":     func(s *Store) error { return s.RecordSkip(id, "busy", now) },
+		"failover": func(s *Store) error { return s.RecordQuotaFailover(id, "ep", "quota", now) },
+		"finish":   func(s *Store) error { return s.RecordFinish(id, "ep", true, 0, "", now) },
+	}
+	for name, write := range writes {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "schedules.json")
+			s, err := Open(path)
+			requireStoreOK(t, err)
+			_, err = s.Upsert(spec, now)
+			requireStoreOK(t, err)
+			before, err := json.Marshal(s.data)
+			requireStoreOK(t, err)
+
+			const external = `{"schema":"future/v99","schedules":{}}`
+			requireStoreOK(t, os.WriteFile(path, []byte(external), 0600))
+			if err := write(s); err == nil || !strings.Contains(err.Error(), "unsupported schema") {
+				t.Errorf("expected reload error, got %v", err)
+			}
+			raw, err := os.ReadFile(path)
+			requireStoreOK(t, err)
+			if string(raw) != external {
+				t.Error("overwrote external file")
+			}
+			after, err := json.Marshal(s.data)
+			requireStoreOK(t, err)
+			if string(after) != string(before) {
+				t.Error("changed cached schedules or runs after failed reload")
+			}
+		})
+	}
+}
+
+func TestEvaluateDueRefusesFailedReloadUntilRepair(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	s, err := Open(path)
+	requireStoreOK(t, err)
+	spec := testSpec("daily")
+	now := time.Unix(1800000000, 0)
+	_, err = s.Upsert(spec, now)
+	requireStoreOK(t, err)
+	valid, err := os.ReadFile(path)
+	requireStoreOK(t, err)
+	dueAt := now.Add(time.Hour)
+	requireStoreOK(t, os.WriteFile(path, []byte("{"), 0600))
+	// A matching preset would launch from cache. Drift would persist an auto-pause.
+	for _, sha := range []string{spec.PresetSHA256, strings.Repeat("b", 64)} {
+		due, ref := s.EvaluateDue(spec.ID, sha, false, dueAt)
+		if due || ref.Kind != "" || !strings.Contains(ref.Text, "schedule: parse") {
+			t.Errorf("expected unevaluated schedule with reload diagnostic, got due=%v refusal=%+v", due, ref)
+		}
+	}
+	raw, err := os.ReadFile(path)
+	requireStoreOK(t, err)
+	if string(raw) != "{" {
+		t.Fatal("preset drift overwrote malformed file")
+	}
+	requireStoreOK(t, os.WriteFile(path, valid, 0600))
+	if due, ref := s.EvaluateDue(spec.ID, spec.PresetSHA256, false, dueAt); !due {
+		t.Fatalf("schedule still refused after repair: %+v", ref)
+	}
+}
