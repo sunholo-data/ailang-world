@@ -74,6 +74,7 @@ type CallRecord struct {
 	Response        string         `json:"response"`
 	Truth           string         `json:"truth"`
 	DurationMS      int64          `json:"duration_ms"`
+	Replayed        bool           `json:"replayed,omitempty"`
 	Draft           *DraftProposal `json:"draft,omitempty"`
 }
 
@@ -92,6 +93,7 @@ type Gateway struct {
 	docparseCache  *docparseCache
 	httpTransport  http.RoundTripper
 	stdioSessions  *stdioSessionPool
+	replayStore    *ReplayStore
 }
 
 // NewGateway constructs a Gateway from pinned connector configs and grants.
@@ -268,6 +270,30 @@ func (g *Gateway) SetHTTPTransport(rt http.RoundTripper) {
 	g.httpTransport = rt
 }
 
+// SetReplayStore switches this Gateway into deterministic offline replay mode
+// (Row 277 M3). While non-nil, Call enforces all allowlist, grant, pin_args,
+// and budget policies and returns recorded redacted responses from rs without
+// loading secrets, spawning upstream MCP servers, or making network calls.
+func (g *Gateway) SetReplayStore(rs *ReplayStore) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.replayStore = rs
+}
+
+// NewReplayGateway constructs a Gateway locked to offline recorded replay
+// using rs (zero upstream connectivity or secret access).
+func NewReplayGateway(configs []*Config, grants []Grant, rs *ReplayStore) (*Gateway, error) {
+	if rs == nil {
+		return nil, errors.New("connector: replay store is required")
+	}
+	gw, err := NewGateway(configs, grants)
+	if err != nil {
+		return nil, err
+	}
+	gw.SetReplayStore(rs)
+	return gw, nil
+}
+
 // ProjectedTools returns the sorted list of allowlisted tools visible to this
 // session under its Mcp.Call grants.
 func (g *Gateway) ProjectedTools() []ProjectedTool {
@@ -431,6 +457,7 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 	docparseBridge := g.docparseBridge
 	docparseCache := g.docparseCache
 	httpTransport := g.httpTransport
+	replayStore := g.replayStore
 	g.mu.Unlock()
 
 	effectiveArgs, err := cfg.ResolveArgs(toolName, epCtx, rawArgs)
@@ -488,6 +515,31 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 			Response:        string(draftBytes),
 			Truth:           TruthClaimed,
 			Draft:           draft,
+		}, nil
+	}
+
+	// Deterministic offline replay (Row 277 M3): never read secrets, never run
+	// readiness probes, and never spawn/dial upstream. Fail closed on miss.
+	if replayStore != nil {
+		entry, _, rerr := replayStore.Lookup(cfg.Name, cfg.Digest, toolName, reqHash)
+		if rerr != nil {
+			return nil, fmt.Errorf("connector %s/%s: %w", cfg.Name, toolName, rerr)
+		}
+		if err := validateBrowserPage(cfg, toolName, entry.Response); err != nil {
+			return nil, err
+		}
+		return &CallRecord{
+			Connector:       cfg.Name,
+			ConnectorDigest: cfg.Digest,
+			Tool:            toolName,
+			Mode:            spec.Mode,
+			EffectiveArgs:   effectiveArgs,
+			RequestSHA256:   reqHash,
+			ResponseSHA256:  entry.ResponseSHA256,
+			Response:        entry.Response,
+			Truth:           TruthClaimed,
+			DurationMS:      0,
+			Replayed:        true,
 		}, nil
 	}
 

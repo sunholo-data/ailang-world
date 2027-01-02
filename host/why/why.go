@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/connector"
 	"github.com/sunholo-data/ailang-world/host/coordinator"
 	"github.com/sunholo-data/ailang-world/host/egressproxy"
 	"github.com/sunholo-data/ailang-world/host/hashref"
@@ -534,6 +535,7 @@ type Link struct {
 	Worktree       *broker.WorktreeDelta `json:"worktree,omitempty"`
 	Protected      json.RawMessage       `json:"protected,omitempty"`
 	Egress         *EgressAudit          `json:"egress,omitempty"`
+	Connector      *ConnectorAudit       `json:"connector,omitempty"`
 	EvidenceDigest string                `json:"evidence_digest,omitempty"`
 	ExecResult     bool                  `json:"-"`
 }
@@ -781,6 +783,9 @@ func (r Reader) buildChain(e Entry, result []byte, scan int) (Chain, error) {
 		if ok && recObj.SemanticID == egressproxy.RecordSchema {
 			ch.Links[len(ch.Links)-1].Egress = parseEgressAudit(recObj.Payload, nil, nil)
 		}
+		if ok && recObj.SemanticID == connector.CallProvenanceSchema {
+			ch.Links[len(ch.Links)-1].Connector = parseConnectorAudit(recObj.Payload)
+		}
 		if ok && recObj.SemanticID == episodeFinishSchema {
 			ch.Links[len(ch.Links)-1].EvidenceDigest = parseFinishEvidenceDigest(recObj.Payload)
 		}
@@ -879,6 +884,7 @@ func (r Reader) buildChain(e Entry, result []byte, scan int) (Chain, error) {
 			var delta *broker.WorktreeDelta
 			var protected json.RawMessage
 			var egressAudit *EgressAudit
+			var connectorAudit *ConnectorAudit
 			execResult := false
 			if !d.ResultRef.IsZero() {
 				res, resOK, _ := r.CheckedObject(d.ResultRef.String(), broker.EffectResultV1)
@@ -890,6 +896,9 @@ func (r Reader) buildChain(e Entry, result []byte, scan int) (Chain, error) {
 						bb, ba := d.BudgetBefore, d.BudgetAfter
 						egressAudit = parseEgressAudit(res.Payload, &bb, &ba)
 					}
+					if d.Effect == connector.EffectMcpCall {
+						connectorAudit = parseConnectorAudit(res.Payload)
+					}
 				}
 			}
 			ch.add("effect", okAll, ref, "%s %s %s@%s cost %d budget %d→%d request %d B %s%s", id, verdict, d.Effect, d.Scope, d.Cost,
@@ -898,6 +907,7 @@ func (r Reader) buildChain(e Entry, result []byte, scan int) (Chain, error) {
 			ch.Links[len(ch.Links)-1].Worktree = delta
 			ch.Links[len(ch.Links)-1].Protected = protected
 			ch.Links[len(ch.Links)-1].Egress = egressAudit
+			ch.Links[len(ch.Links)-1].Connector = connectorAudit
 			ch.Links[len(ch.Links)-1].ExecResult = execResult
 			if recOK && okAll && d.Allowed && !d.Failed && d.Effect == broker.EffectWorkspaceExecLong &&
 				d.Scope == broker.WorkspaceScope && d.Cost == 0 && rec.SkillID == "workspace-exec-collect" {
@@ -972,6 +982,9 @@ func printChain(w io.Writer, ch Chain) {
 		}
 		if l.Egress != nil {
 			fmt.Fprintf(w, "            %s\n", egressLine(l.Egress))
+		}
+		if l.Connector != nil {
+			fmt.Fprintf(w, "            %s\n", connectorLine(l.Connector))
 		}
 		if l.EvidenceDigest != "" {
 			fmt.Fprintf(w, "            evidence digest: %s\n", l.EvidenceDigest)

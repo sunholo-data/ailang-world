@@ -1,0 +1,204 @@
+module sketches/connectorreplay
+
+-- Row 277 M3 (w-world-connectors.md §§2.4, 3 M3):
+-- Z3-verifiable pure policy core for Mcp.Call deterministic offline replay
+-- and Surface/why connector audit card projection.
+--
+-- Bound 1:1 to host/connector/replay_law.go by TestConnectorReplayLawDrift
+-- and design_docs/semantic-laws.json (coding-standards S3, D-WORLD-127).
+
+-- Only the Mcp.Call effect is eligible for connector provenance and replay.
+export func connectorEffectAllowed(effect: string) -> bool ! {}
+ensures { result == (effect == "Mcp.Call") }
+tests [
+  ("Mcp.Call", true),
+  ("Net.Proxy", false),
+  ("Workspace.Read", false),
+  ("Secret.Read", false),
+  ("", false)
+]
+{ effect == "Mcp.Call" }
+
+-- Connector tool modes admitted by world/connector/v1 (§2.2).
+export func connectorModeAllowed(mode: string) -> bool ! {}
+ensures { result == (mode == "read" || mode == "draft" || mode == "write") }
+tests [
+  ("read", true),
+  ("draft", true),
+  ("write", true),
+  ("exec", false),
+  ("admin", false),
+  ("", false)
+]
+{ mode == "read" || mode == "draft" || mode == "write" }
+
+-- Every external connector output carries the CLAIMED truth boundary (§2.4).
+export func connectorTruthLabelOk(truth: string) -> bool ! {}
+ensures { result == (truth == "CLAIMED") }
+tests [
+  ("CLAIMED", true),
+  ("VERIFIED", false),
+  ("TESTED", false),
+  ("ATTESTED", false),
+  ("claimed", false),
+  ("", false)
+]
+{ truth == "CLAIMED" }
+
+-- Connector execution mode: live upstream dispatch or offline recorded replay.
+export func connectorReplayModeOk(mode: string) -> bool ! {}
+ensures { result == (mode == "live" || mode == "replay") }
+tests [
+  ("live", true),
+  ("replay", true),
+  ("hybrid", false),
+  ("mock", false),
+  ("", false)
+]
+{ mode == "live" || mode == "replay" }
+
+-- Eligibility of a recorded connector provenance entry for deterministic offline replay.
+-- Every field must be verified before an entry can populate ReplayStore.
+export func connectorReplayRecordEligible(
+  schemaOk: bool,
+  effectOk: bool,
+  truthOk: bool,
+  connectorOk: bool,
+  toolOk: bool,
+  modeOk: bool,
+  requestDigestOk: bool,
+  responseDigestOk: bool,
+  refusalEmpty: bool
+) -> bool ! {}
+ensures {
+  result == (
+    schemaOk && effectOk && truthOk && connectorOk && toolOk && modeOk &&
+    requestDigestOk && responseDigestOk && refusalEmpty
+  )
+}
+tests [
+  ((true, true, true, true, true, true, true, true, true), true),
+  ((false, true, true, true, true, true, true, true, true), false),
+  ((true, false, true, true, true, true, true, true, true), false),
+  ((true, true, false, true, true, true, true, true, true), false),
+  ((true, true, true, false, true, true, true, true, true), false),
+  ((true, true, true, true, false, true, true, true, true), false),
+  ((true, true, true, true, true, false, true, true, true), false),
+  ((true, true, true, true, true, true, false, true, true), false),
+  ((true, true, true, true, true, true, true, false, true), false),
+  ((true, true, true, true, true, true, true, true, false), false)
+]
+{
+  schemaOk && effectOk && truthOk && connectorOk && toolOk && modeOk &&
+  requestDigestOk && responseDigestOk && refusalEmpty
+}
+
+-- Deterministic offline replay lookup decision:
+-- a single recorded response for a key replays idempotently;
+-- multiple recorded responses replay in FIFO order and fail loudly when exhausted;
+-- any missing key fails loudly with replay_fixture_miss (never falls back to live).
+export func connectorReplayLookupRefusal(
+  hasBucket: bool,
+  responseCount: int,
+  nextIndex: int
+) -> string ! {}
+ensures {
+  ((result == "allow") == (hasBucket && responseCount > 0 && (responseCount == 1 || (nextIndex >= 0 && nextIndex < responseCount))))
+  && ((hasBucket && responseCount > 0) || result == "replay_fixture_miss")
+  && (not hasBucket || responseCount <= 1 || (nextIndex >= 0 && nextIndex < responseCount) || result == "replay_fixture_exhausted")
+}
+tests [
+  ((true, 1, 0), "allow"),
+  ((true, 1, 4), "allow"),
+  ((true, 2, 0), "allow"),
+  ((true, 2, 1), "allow"),
+  ((false, 0, 0), "replay_fixture_miss"),
+  ((false, 1, 0), "replay_fixture_miss"),
+  ((true, 0, 0), "replay_fixture_miss"),
+  ((true, -1, 0), "replay_fixture_miss"),
+  ((true, 2, 2), "replay_fixture_exhausted"),
+  ((true, 2, -1), "replay_fixture_exhausted")
+]
+{
+  if not hasBucket || responseCount <= 0 then "replay_fixture_miss"
+  else if responseCount == 1 then "allow"
+  else if nextIndex < 0 || nextIndex >= responseCount then "replay_fixture_exhausted"
+  else "allow"
+}
+
+-- Validation precedence before projecting a connector provenance record onto
+-- /surface/trajectory.json, /surface/conversation.json, or `ailang-worldd why`.
+export func connectorAuditSummaryRefusal(
+  schemaOk: bool,
+  effectOk: bool,
+  truthOk: bool,
+  connectorOk: bool,
+  toolOk: bool,
+  modeOk: bool,
+  requestDigestOk: bool,
+  responseDigestOk: bool,
+  durationOk: bool
+) -> string ! {}
+ensures {
+  ((result == "allow") == (
+    schemaOk && effectOk && truthOk && connectorOk && toolOk && modeOk &&
+    requestDigestOk && responseDigestOk && durationOk
+  ))
+  && (schemaOk || result == "invalid_schema")
+  && (not schemaOk || effectOk || result == "effect_denied")
+  && (not schemaOk || not effectOk || truthOk || result == "invalid_truth")
+  && (not schemaOk || not effectOk || not truthOk || connectorOk || result == "invalid_connector")
+  && (not schemaOk || not effectOk || not truthOk || not connectorOk || toolOk || result == "invalid_tool")
+  && (not schemaOk || not effectOk || not truthOk || not connectorOk || not toolOk || modeOk || result == "invalid_mode")
+  && (not schemaOk || not effectOk || not truthOk || not connectorOk || not toolOk || not modeOk || requestDigestOk || result == "invalid_request_digest")
+  && (not schemaOk || not effectOk || not truthOk || not connectorOk || not toolOk || not modeOk || not requestDigestOk || responseDigestOk || result == "invalid_response_digest")
+  && (not schemaOk || not effectOk || not truthOk || not connectorOk || not toolOk || not modeOk || not requestDigestOk || not responseDigestOk || durationOk || result == "invalid_duration")
+}
+tests [
+  ((true, true, true, true, true, true, true, true, true), "allow"),
+  ((false, true, true, true, true, true, true, true, true), "invalid_schema"),
+  ((false, false, false, false, false, false, false, false, false), "invalid_schema"),
+  ((true, false, false, false, false, false, false, false, false), "effect_denied"),
+  ((true, true, false, false, false, false, false, false, false), "invalid_truth"),
+  ((true, true, true, false, false, false, false, false, false), "invalid_connector"),
+  ((true, true, true, true, false, false, false, false, false), "invalid_tool"),
+  ((true, true, true, true, true, false, false, false, false), "invalid_mode"),
+  ((true, true, true, true, true, true, false, false, false), "invalid_request_digest"),
+  ((true, true, true, true, true, true, true, false, false), "invalid_response_digest"),
+  ((true, true, true, true, true, true, true, true, false), "invalid_duration")
+]
+{
+  if not schemaOk then "invalid_schema"
+  else if not effectOk then "effect_denied"
+  else if not truthOk then "invalid_truth"
+  else if not connectorOk then "invalid_connector"
+  else if not toolOk then "invalid_tool"
+  else if not modeOk then "invalid_mode"
+  else if not requestDigestOk then "invalid_request_digest"
+  else if not responseDigestOk then "invalid_response_digest"
+  else if not durationOk then "invalid_duration"
+  else "allow"
+}
+
+-- Status badge classification for Surface timeline and #review/<id> audit cards.
+export func connectorStatusBadge(replayed: bool, isDraft: bool, refused: bool) -> string ! {}
+ensures {
+  (refused && result == "refused")
+  || (not refused && isDraft && result == "draft")
+  || (not refused && not isDraft && replayed && result == "replayed")
+  || (not refused && not isDraft && not replayed && result == "live")
+}
+tests [
+  ((false, false, false), "live"),
+  ((true, false, false), "replayed"),
+  ((false, true, false), "draft"),
+  ((true, true, false), "draft"),
+  ((false, false, true), "refused"),
+  ((true, true, true), "refused")
+]
+{
+  if refused then "refused"
+  else if isDraft then "draft"
+  else if replayed then "replayed"
+  else "live"
+}

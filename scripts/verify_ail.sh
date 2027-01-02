@@ -203,6 +203,7 @@ LEG1_MODULES=(
   design_docs/sketches/appregistry.ail
   design_docs/sketches/approvalevidence.ail
   design_docs/sketches/approvallaw.ail
+  design_docs/sketches/connectorreplay.ail
   design_docs/sketches/decisionpacket.ail
   design_docs/sketches/effectbroker.ail
   design_docs/sketches/effectplan.ail
@@ -409,6 +410,13 @@ REQUIRED_VERIFIED = {
         "egressBindingBudgetOk", "egressBindingCountOk", "egressBindingRefusal",
         "egressReplayModeOk", "egressReplayRecordEligible", "egressReplayLookupRefusal",
         "egressAuditRedactionBadge", "egressAuditSummaryRefusal"},
+    # The MCP connector deterministic replay & audit law (queue row 277 M3): Go mirrors in
+    # host/connector/replay_law.go, bound by host/connector/replay_law_drift_test.go. A sketch,
+    # so excluded from the world/ total: gated by name without moving the S8 floor.
+    "design_docs/sketches/connectorreplay.ail": {
+        "connectorEffectAllowed", "connectorModeAllowed", "connectorTruthLabelOk",
+        "connectorReplayModeOk", "connectorReplayRecordEligible", "connectorReplayLookupRefusal",
+        "connectorAuditSummaryRefusal", "connectorStatusBadge"},
     # The Workspace.Exec argument-matching law (queue row 140 M1): Go MatchExecArgs mirrors
     # these, bound by host/broker/execargs_drift_test.go. A sketch, so excluded from the
     # world/ total: gated by name without moving the S8 floor.
@@ -1523,6 +1531,43 @@ if passed != required or unexpected or len(tests) != len(required) or result.get
              f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
              f"failed_tests={result.get('failed_tests')}")
 print(f"   ✓ all {len(required)} approvalevidence sketch named tests pass")
+PY
+
+# ── Leg 2ac — Connector Replay & Audit sketch named inline tests (queue row 277 M3) ──
+echo "── Leg 2ac: connectorreplay sketch named inline tests"
+( cd design_docs && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json sketches/connectorreplay.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on sketches/connectorreplay.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {
+    "connectorEffectAllowed": 5,
+    "connectorModeAllowed": 6,
+    "connectorTruthLabelOk": 6,
+    "connectorReplayModeOk": 5,
+    "connectorReplayRecordEligible": 10,
+    "connectorReplayLookupRefusal": 10,
+    "connectorAuditSummaryRefusal": 11,
+    "connectorStatusBadge": 6,
+}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ connectorreplay sketch test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ connectorreplay sketch test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} connectorreplay sketch named tests pass")
 PY
 
 # ── Leg 2 — named inline tests (directory mode, V18/V22) ──────────────────────

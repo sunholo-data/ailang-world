@@ -471,7 +471,7 @@ func TestSurfaceTrajectoryEgressProxyAuditAndRedaction(t *testing.T) {
 	}
 	fxHash := putObj(broker.EffectRecordV1, broker.EncodeRecord(fx))
 	lookups := 64
-	target, status, reason, eg := trajectoryCallDetails(ctx, d.reads, &lookups, "egress-fetch", "", "", []string{fxHash.String()})
+	target, status, reason, eg, _ := trajectoryCallDetails(ctx, d.reads, &lookups, "egress-fetch", "", "", []string{fxHash.String()})
 	if target != "POST bigquery.googleapis.com/bigquery/v2/queries" || status != "ok" || reason != "" || eg == nil {
 		t.Fatalf("brokered egress call details = (%q, %q, %q, %+v)", target, status, reason, eg)
 	}

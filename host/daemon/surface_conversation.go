@@ -38,9 +38,10 @@ type surfaceConversation struct {
 	Status      string             `json:"status"` // "verified", "live", "unavailable"
 	SHA256      string             `json:"sha256,omitempty"`
 	Reason      string             `json:"reason,omitempty"`
-	Total       int                `json:"total"`
-	Truncated   bool               `json:"truncated,omitempty"`
-	Messages    []conversationTurn `json:"messages"`
+	Total       int                   `json:"total"`
+	Truncated   bool                  `json:"truncated,omitempty"`
+	Messages    []conversationTurn    `json:"messages"`
+	Connectors  []trajectoryConnector `json:"connectors,omitempty"`
 }
 
 type conversationMedia struct {
@@ -252,6 +253,9 @@ func (d *Daemon) readEpisodeConversation(ctx context.Context, start *store.Episo
 	if !surface.EpisodeGrammar.MatchString(start.Episode) || d.cfg.DBPath == "" {
 		out.Reason = "episode transcript path unavailable"
 		return out
+	}
+	if sec := d.readTrajectoryConnectors(ctx, start, through); sec != nil && len(sec.Calls) > 0 {
+		out.Connectors = sec.Calls
 	}
 	worldDir := filepath.Dir(d.cfg.DBPath)
 

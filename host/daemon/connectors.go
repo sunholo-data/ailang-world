@@ -15,6 +15,7 @@ import (
 
 	"github.com/sunholo-data/ailang-world/host/authority"
 	"github.com/sunholo-data/ailang-world/host/connector"
+	"github.com/sunholo-data/ailang-world/host/surface"
 	"github.com/sunholo-data/ailang-world/host/worktree"
 )
 
@@ -26,6 +27,7 @@ const EffectMcpCall = "Mcp.Call"
 // as updated allowed_domains) are picked up automatically with zero restart.
 type daemonConnectors struct {
 	dir          string
+	sessionsDir  string
 	workspace    *workspaceTools
 	store        messagesLedgerStore
 	commitBudget time.Duration
@@ -33,13 +35,15 @@ type daemonConnectors struct {
 	errLog       io.Writer
 
 	reloadMu sync.Mutex
+	auditMu  sync.Mutex
 
-	mu       sync.Mutex
-	configs  []*connector.Config
-	dirSig   string
-	gateways map[string]*connector.Gateway
-	epCtxs   map[string]connector.EpisodeContext
-	ghRunner connector.GHRunner // test override
+	mu           sync.Mutex
+	configs      []*connector.Config
+	dirSig       string
+	gateways     map[string]*connector.Gateway
+	epCtxs       map[string]connector.EpisodeContext
+	replayStores map[string]*connector.ReplayStore
+	ghRunner     connector.GHRunner // test override
 }
 
 func connectorDirSignature(dir string) string {
@@ -115,11 +119,12 @@ func loadConnectorConfigs(dir string, errLog io.Writer) []*connector.Config {
 
 func newDaemonConnectors(dir string, ws *workspaceTools, errLog io.Writer) *daemonConnectors {
 	dc := &daemonConnectors{
-		dir:       strings.TrimSpace(dir),
-		workspace: ws,
-		errLog:    errLog,
-		gateways:  map[string]*connector.Gateway{},
-		epCtxs:    map[string]connector.EpisodeContext{},
+		dir:          strings.TrimSpace(dir),
+		workspace:    ws,
+		errLog:       errLog,
+		gateways:     map[string]*connector.Gateway{},
+		epCtxs:       map[string]connector.EpisodeContext{},
+		replayStores: map[string]*connector.ReplayStore{},
 	}
 	if dc.dir == "" {
 		return dc
@@ -175,12 +180,42 @@ func (dc *daemonConnectors) reload(force bool) bool {
 	return true
 }
 
+func (dc *daemonConnectors) setDBPath(dbPath string) {
+	if dc == nil {
+		return
+	}
+	if p := strings.TrimSpace(dbPath); p != "" {
+		dc.sessionsDir = filepath.Join(filepath.Dir(p), "sessions")
+	}
+}
+
 func (dc *daemonConnectors) setGHRunner(r connector.GHRunner) {
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
 	dc.ghRunner = r
 	for _, gw := range dc.gateways {
 		gw.SetGHRunner(r)
+	}
+}
+
+// setReplayStore switches one episode's connector gateway into deterministic
+// offline replay mode (Row 277 M3). Pass nil to clear.
+func (dc *daemonConnectors) setReplayStore(episodeID string, rs *connector.ReplayStore) {
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+	if dc.replayStores == nil {
+		dc.replayStores = map[string]*connector.ReplayStore{}
+	}
+	if rs == nil {
+		delete(dc.replayStores, episodeID)
+	} else {
+		dc.replayStores[episodeID] = rs
+	}
+	prefix := episodeID + "@"
+	for key, gw := range dc.gateways {
+		if strings.HasPrefix(key, prefix) {
+			gw.SetReplayStore(rs)
+		}
 	}
 }
 
@@ -240,6 +275,9 @@ func (dc *daemonConnectors) gatewayFor(binding *authority.SessionBinding) *conne
 	if dc.ghRunner != nil {
 		gw.SetGHRunner(dc.ghRunner)
 	}
+	if rs := dc.replayStores[binding.EpisodeID]; rs != nil {
+		gw.SetReplayStore(rs)
+	}
 	if dc.workspace != nil && dc.workspace.bin != "" {
 		if bin, err := filepath.Abs(dc.workspace.bin); err == nil {
 			gw.SetMessagesBinary(bin)
@@ -285,15 +323,98 @@ func (dc *daemonConnectors) Tools(_ context.Context, binding *authority.SessionB
 }
 
 func (dc *daemonConnectors) Call(ctx context.Context, binding *authority.SessionBinding, connName, toolName string, args map[string]any) (*connector.CallRecord, error) {
+	start := time.Now()
 	gw := dc.gatewayFor(binding)
 	if gw == nil {
-		return nil, fmt.Errorf("connector %s/%s: not authorized for this session", connName, toolName)
+		err := fmt.Errorf("connector %s/%s: not authorized for this session", connName, toolName)
+		dc.recordConnectorAudit(binding, connName, toolName, nil, err, time.Since(start).Milliseconds())
+		return nil, err
 	}
 	epCtx := dc.episodeContext(ctx, binding.EpisodeID)
+	var (
+		rec *connector.CallRecord
+		err error
+	)
 	if preview, isMessages := gw.PreviewMessagesCall(epCtx, connName, toolName, args); isMessages {
-		return dc.callMessagesWithProvenance(ctx, gw, binding, epCtx, preview, connName, toolName, args)
+		rec, err = dc.callMessagesWithProvenance(ctx, gw, binding, epCtx, preview, connName, toolName, args)
+	} else {
+		rec, err = gw.Call(ctx, epCtx, connName, toolName, args)
 	}
-	return gw.Call(ctx, epCtx, connName, toolName, args)
+	dc.recordConnectorAudit(binding, connName, toolName, rec, err, time.Since(start).Milliseconds())
+	return rec, err
+}
+
+func (dc *daemonConnectors) lookupConnectorMeta(connName, toolName string) (digest, mode string) {
+	dc.mu.Lock()
+	defer dc.mu.Unlock()
+	for _, cfg := range dc.configs {
+		if cfg != nil && cfg.Name == connName {
+			digest = cfg.Digest
+			if spec, ok := cfg.Tools[toolName]; ok {
+				mode = spec.Mode
+			}
+			return digest, mode
+		}
+	}
+	return "", ""
+}
+
+// recordConnectorAudit appends one validated world/connector-call/v1 JSONL
+// provenance record to `<sessionsDir>/<episode>.connectors.jsonl` (Row 277 M3).
+// The log holds post-redaction responses for offline replay and Surface/why
+// audit cards; failure to append is logged and never blocks the call itself.
+func (dc *daemonConnectors) recordConnectorAudit(
+	binding *authority.SessionBinding,
+	connName, toolName string,
+	rec *connector.CallRecord,
+	callErr error,
+	durMS int64,
+) {
+	if dc == nil || binding == nil || dc.sessionsDir == "" || !surface.EpisodeGrammar.MatchString(binding.EpisodeID) {
+		return
+	}
+	nowUnix := dc.clockNow()
+	var prov connector.ProvenanceRecord
+	if rec != nil {
+		prov = connector.BuildProvenanceRecord(binding.EpisodeID, rec, nowUnix)
+	} else if callErr != nil {
+		digest, mode := dc.lookupConnectorMeta(connName, toolName)
+		refusal := sanitizeCallReason(callErr.Error())
+		if refusal == "" {
+			refusal = "connector_call_refused"
+		}
+		prov = connector.BuildRefusedProvenanceRecord(binding.EpisodeID, connName, digest, toolName, mode, "", refusal, durMS, nowUnix)
+	} else {
+		return
+	}
+	if connector.ValidateAuditRecord(prov) != "allow" {
+		return
+	}
+	line, err := connector.EncodeProvenanceJSONL(prov)
+	if err != nil {
+		return
+	}
+	dc.auditMu.Lock()
+	defer dc.auditMu.Unlock()
+	if err := os.MkdirAll(dc.sessionsDir, 0o700); err != nil {
+		if dc.errLog != nil {
+			fmt.Fprintf(dc.errLog, "ailang-worldd: connector audit mkdir %q: %v\n", dc.sessionsDir, err)
+		}
+		return
+	}
+	auditPath := filepath.Join(dc.sessionsDir, binding.EpisodeID+".connectors.jsonl")
+	f, err := os.OpenFile(auditPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		if dc.errLog != nil {
+			fmt.Fprintf(dc.errLog, "ailang-worldd: connector audit open %q: %v\n", auditPath, err)
+		}
+		return
+	}
+	_, werr := f.Write(line)
+	cerr := f.Close()
+	if (werr != nil || cerr != nil) && dc.errLog != nil {
+		fmt.Fprintf(dc.errLog, "ailang-worldd: connector audit write %q: %v %v\n", auditPath, werr, cerr)
+	}
 }
 
 // parseGitRemoteOwnerRepo extracts (owner, repo) from common HTTPS or SCP-style

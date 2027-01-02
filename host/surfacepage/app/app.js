@@ -3766,6 +3766,115 @@
     setChildren(nodes);
   }
 
+  // Row 277 M3: 100% DOM-only MCP connector audit cards carrying CLAIMED truth
+  // badges mounted into [data-review-connectors-slot] on #review/<id> (zero innerHTML).
+  function renderReviewConnectorCalls(container, connectors, doc = globalThis.document) {
+    if (!container || !doc || typeof doc.createElement !== 'function') return;
+    const setChildren = (list) => {
+      if (typeof container.replaceChildren === 'function') {
+        container.replaceChildren(...list);
+      } else {
+        while (container.firstChild) container.removeChild(container.firstChild);
+        for (const n of list) container.appendChild(n);
+      }
+    };
+    const calls = Array.isArray(connectors) ? connectors.filter(c => c && typeof c === 'object' && c.connector && c.tool) : [];
+    if (!calls.length) {
+      setChildren([]);
+      return;
+    }
+
+    const section = doc.createElement('section');
+    section.className = 'review-connectors-card';
+    section.setAttribute('aria-label', 'Connector calls');
+    section.setAttribute('data-review-connectors', '1');
+
+    const head = doc.createElement('div');
+    head.className = 'review-connectors-head';
+    const title = doc.createElement('h3');
+    title.className = 'review-connectors-title';
+    title.textContent = `Connector calls · ${calls.length}`;
+    head.appendChild(title);
+    const note = doc.createElement('span');
+    note.className = 'review-connectors-note';
+    note.textContent = 'External outputs are CLAIMED (World verified request & redacted response)';
+    head.appendChild(note);
+    section.appendChild(head);
+
+    const list = doc.createElement('ol');
+    list.className = 'review-connectors-list';
+    for (const cc of calls) {
+      const li = doc.createElement('li');
+      li.className = 'review-connector-row';
+      li.setAttribute('data-connector-name', String(cc.connector));
+      li.setAttribute('data-connector-tool', String(cc.tool));
+
+      const eff = doc.createElement('span');
+      eff.className = 'trajectory-tool';
+      eff.textContent = 'Mcp.Call';
+      li.appendChild(eff);
+
+      const target = doc.createElement('code');
+      target.className = 'trajectory-target';
+      target.textContent = `${cc.connector}:${cc.tool}`;
+      li.appendChild(target);
+
+      const truth = doc.createElement('span');
+      truth.className = 'trajectory-claimed-badge';
+      truth.setAttribute('data-connector-truth', 'CLAIMED');
+      truth.setAttribute('title', 'External connector output: World verified what was asked and returned, not remote service internals');
+      truth.textContent = 'CLAIMED';
+      li.appendChild(truth);
+
+      if (cc.mode) {
+        const mode = doc.createElement('span');
+        mode.className = 'trajectory-mode-badge';
+        mode.textContent = String(cc.mode);
+        li.appendChild(mode);
+      }
+
+      if (cc.replayed === true) {
+        const rep = doc.createElement('span');
+        rep.className = 'trajectory-replay-badge';
+        rep.setAttribute('data-connector-replayed', '1');
+        rep.textContent = 'replayed';
+        li.appendChild(rep);
+      } else if (cc.statusBadge === 'draft' || cc.status === 'draft') {
+        const dr = doc.createElement('span');
+        dr.className = 'trajectory-mode-badge';
+        dr.textContent = 'draft';
+        li.appendChild(dr);
+      }
+
+      if (cc.refusal) {
+        const ref = doc.createElement('span');
+        ref.className = 'trajectory-status';
+        ref.textContent = String(cc.refusal);
+        li.appendChild(ref);
+      }
+
+      const shortDig = shortEvidenceDigest(cc.responseDigest || cc.requestDigest || '');
+      if (shortDig) {
+        const dig = doc.createElement('code');
+        dig.className = 'trajectory-http-status';
+        dig.setAttribute('title', String(cc.responseDigest || cc.requestDigest));
+        dig.textContent = shortDig;
+        li.appendChild(dig);
+      }
+
+      if (Number.isSafeInteger(cc.durationMs) && cc.durationMs >= 0) {
+        const dur = doc.createElement('span');
+        dur.className = 'trajectory-meta';
+        dur.textContent = `${cc.durationMs}ms`;
+        li.appendChild(dur);
+      }
+
+      list.appendChild(li);
+    }
+    section.appendChild(list);
+    setChildren([section]);
+  }
+
   // Row 295 M2: 100% DOM-only evidence digest badge and anti-TOCTOU stale-evidence
   // banner rendered into [data-review-evidence-slot] (zero innerHTML).
   function renderReviewEvidencePanel(container, evidence, staleReason, doc = globalThis.document) {
@@ -4038,7 +4147,7 @@
     const filesPanelBody = `<div class="review-files-wrap">${commitHTML(F)}${filesTabHTML(F, activity, liveData)}</div>`;
 
     // Conversation & Tools tab content
-    const convPanelBody = `<div class="review-conv-wrap">${conversationTabHTML(F, conv, true)}</div>`;
+    const convPanelBody = `<div class="review-conv-wrap"><div class="review-connectors-slot" data-review-connectors-slot></div>${conversationTabHTML(F, conv, true)}</div>`;
 
     const activePanelHTML = activeTab === 'files'
       ? `<section class="review-tabpanel" role="tabpanel" data-review-panel="files">${filesPanelBody}</section>`
@@ -5406,7 +5515,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, decisionNodesOf, notifications, isSharedKey, sourcesHTML, todayHTML, nowHealthHTML, replaceNowCard, refusedReposHTML, openRunningHTML, agentStateOf, agentStatePillHTML, episodeLifecyclePill, episodePrimaryActionHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRefreshDelay, clampTip, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, approvalEvidencePath, evidenceDigestShapeOk, shortEvidenceDigest, evaluateEvidenceFreshness, evaluateApprovalGate, reviewNotificationTarget, buildReviewFollowUpPayload, renderReviewEvidencePanel, renderReviewFollowUpPanel, createOverviewViews, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
+    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, approvalEvidencePath, evidenceDigestShapeOk, shortEvidenceDigest, evaluateEvidenceFreshness, evaluateApprovalGate, reviewNotificationTarget, buildReviewFollowUpPayload, renderReviewEvidencePanel, renderReviewFollowUpPanel, renderReviewConnectorCalls, createOverviewViews, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview,
     projectFilter: {
       PINNED_PROJECTS_STORAGE_KEY, HIDE_SCHEDULED_STORAGE_KEY, PROJECT_FILTER_ACTIVE_THRESHOLD, ROUTINE_SCHEDULED_PREFIXES,
@@ -5599,6 +5708,10 @@
     const slot = space.querySelector('[data-review-evidence-slot]');
     if (slot) {
       renderReviewEvidencePanel(slot, reviewState.evidence, reviewState.staleReason, document);
+    }
+    const connSlot = space.querySelector('[data-review-connectors-slot]');
+    if (connSlot) {
+      renderReviewConnectorCalls(connSlot, reviewState.conv?.connectors, document);
     }
     const followSlot = space.querySelector('[data-review-followup-slot]');
     if (followSlot) {

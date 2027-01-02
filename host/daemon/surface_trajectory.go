@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sunholo-data/ailang-world/host/broker"
+	"github.com/sunholo-data/ailang-world/host/connector"
 	"github.com/sunholo-data/ailang-world/host/coordinator"
 	"github.com/sunholo-data/ailang-world/host/egressproxy"
 	"github.com/sunholo-data/ailang-world/host/hashref"
@@ -33,12 +34,34 @@ const (
 )
 
 type surfaceTrajectory struct {
-	Schema      string                   `json:"schema"`
-	Episode     string                   `json:"episode"`
-	SourceState string                   `json:"sourceState"`
-	Harness     trajectoryHarness        `json:"harness"`
-	World       trajectoryWorld          `json:"world"`
-	Egress      *trajectoryEgressSection `json:"egress,omitempty"`
+	Schema      string                      `json:"schema"`
+	Episode     string                      `json:"episode"`
+	SourceState string                      `json:"sourceState"`
+	Harness     trajectoryHarness           `json:"harness"`
+	World       trajectoryWorld             `json:"world"`
+	Egress      *trajectoryEgressSection    `json:"egress,omitempty"`
+	Connectors  *trajectoryConnectorSection `json:"connectors,omitempty"`
+}
+
+type trajectoryConnectorSection struct {
+	Available bool                  `json:"available"`
+	Calls     []trajectoryConnector `json:"calls"`
+	Truncated bool                  `json:"truncated,omitempty"`
+}
+
+type trajectoryConnector struct {
+	At             string `json:"at,omitempty"`
+	Connector      string `json:"connector"`
+	Tool           string `json:"tool"`
+	Mode           string `json:"mode"`
+	Truth          string `json:"truth"`
+	Status         string `json:"status,omitempty"`
+	StatusBadge    string `json:"statusBadge"`
+	DurationMS     int64  `json:"durationMs,omitempty"`
+	RequestDigest  string `json:"requestDigest,omitempty"`
+	ResponseDigest string `json:"responseDigest,omitempty"`
+	Replayed       bool   `json:"replayed,omitempty"`
+	Refusal        string `json:"refusal,omitempty"`
 }
 
 type trajectoryEgressSection struct {
@@ -82,14 +105,15 @@ type trajectoryWorld struct {
 }
 
 type trajectoryCall struct {
-	Entry   int64             `json:"entry"`
-	At      string            `json:"at"`
-	Tool    string            `json:"tool"`
-	Surface string            `json:"surface"`
-	Target  string            `json:"target,omitempty"`
-	Status  string            `json:"status,omitempty"`
-	Reason  string            `json:"reason,omitempty"`
-	Egress  *trajectoryEgress `json:"egress,omitempty"`
+	Entry     int64                `json:"entry"`
+	At        string               `json:"at"`
+	Tool      string               `json:"tool"`
+	Surface   string               `json:"surface"`
+	Target    string               `json:"target,omitempty"`
+	Status    string               `json:"status,omitempty"`
+	Reason    string               `json:"reason,omitempty"`
+	Egress    *trajectoryEgress    `json:"egress,omitempty"`
+	Connector *trajectoryConnector `json:"connector,omitempty"`
 }
 
 func (d *Daemon) handleSurfaceTrajectory(w http.ResponseWriter, r *http.Request) {
@@ -136,9 +160,10 @@ func (d *Daemon) handleSurfaceTrajectory(w http.ResponseWriter, r *http.Request)
 	}
 	harness := d.readTrajectoryHarness(ctx, start, through)
 	result := surfaceTrajectory{Schema: trajectorySchema, Episode: start.Episode, SourceState: selection.Front.ID,
-		Harness: harness,
-		World:   readTrajectoryWorld(ctx, d.intents, d.reads, start.Episode, through),
-		Egress:  d.readTrajectoryEgress(ctx, start, through),
+		Harness:    harness,
+		World:      readTrajectoryWorld(ctx, d.intents, d.reads, start.Episode, through),
+		Egress:     d.readTrajectoryEgress(ctx, start, through),
+		Connectors: d.readTrajectoryConnectors(ctx, start, through),
 	}
 	d.writeSurfaceJSON(w, r, http.StatusOK, trajectorySchema, result)
 }
@@ -536,12 +561,113 @@ func (d *Daemon) readTrajectoryEgress(ctx context.Context, start *store.EpisodeS
 	return sec
 }
 
+func parseTrajectoryConnector(payload []byte) *trajectoryConnector {
+	if len(payload) == 0 {
+		return nil
+	}
+	var rec connector.ProvenanceRecord
+	if err := json.Unmarshal(payload, &rec); err != nil {
+		return nil
+	}
+	if rec.Schema == "" {
+		var wrap struct {
+			Connector *connector.ProvenanceRecord `json:"connector"`
+		}
+		if err := json.Unmarshal(payload, &wrap); err != nil || wrap.Connector == nil {
+			return nil
+		}
+		rec = *wrap.Connector
+	}
+	return projectTrajectoryConnector(rec)
+}
+
+func projectTrajectoryConnector(rec connector.ProvenanceRecord) *trajectoryConnector {
+	if connector.ValidateAuditRecord(rec) != "allow" {
+		return nil
+	}
+	status := rec.Status
+	if status == "" {
+		if rec.Refusal != "" {
+			status = "refused"
+		} else if rec.Mode == connector.ModeDraft || rec.Draft != nil {
+			status = "draft"
+		} else {
+			status = "ok"
+		}
+	}
+	out := &trajectoryConnector{
+		Connector:      surface.SanitizeOpenText(rec.Connector, 64),
+		Tool:           surface.SanitizeOpenText(rec.Tool, 64),
+		Mode:           rec.Mode,
+		Truth:          rec.Truth,
+		Status:         surface.SanitizeOpenText(status, 32),
+		StatusBadge:    connector.StatusBadge(rec),
+		DurationMS:     rec.DurationMS,
+		RequestDigest:  rec.RequestSHA256,
+		ResponseDigest: rec.ResponseSHA256,
+		Replayed:       rec.Replayed,
+		Refusal:        surface.SanitizeOpenText(rec.Refusal, 120),
+	}
+	if rec.TimestampUnix > 0 {
+		out.At = time.Unix(rec.TimestampUnix, 0).UTC().Format(time.RFC3339)
+	}
+	return out
+}
+
+// readTrajectoryConnectors reads an optional episode-scoped connector audit log
+// (`<worldDir>/sessions/<episode>.connectors.jsonl`) through openSurfaceDir and
+// projects only validated, non-secret audit summaries carrying the CLAIMED
+// truth boundary (Row 277 M3). Never returns raw response bodies or args.
+func (d *Daemon) readTrajectoryConnectors(ctx context.Context, start *store.EpisodeStart, through time.Time) *trajectoryConnectorSection {
+	if start == nil || !surface.EpisodeGrammar.MatchString(start.Episode) || d.cfg.DBPath == "" {
+		return nil
+	}
+	root := openSurfaceDir(filepath.Join(filepath.Dir(d.cfg.DBPath), "sessions"))
+	if root == nil {
+		return nil
+	}
+	defer root.Close()
+	data := readSurfaceFile(root, start.Episode+".connectors.jsonl", maxSurfaceUsageBytes)
+	if len(data) == 0 || ctx.Err() != nil {
+		return nil
+	}
+	records, err := connector.DecodeProvenanceJSONL(data)
+	if err != nil {
+		return nil
+	}
+	sec := &trajectoryConnectorSection{Available: true, Calls: []trajectoryConnector{}}
+	for _, rec := range records {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if rec.EpisodeID != "" && rec.EpisodeID != start.Episode {
+			continue
+		}
+		proj := projectTrajectoryConnector(rec)
+		if proj == nil {
+			continue
+		}
+		if proj.At != "" && !trajectoryThrough(through, proj.At) {
+			continue
+		}
+		if len(sec.Calls) < maxTrajectoryEvents {
+			sec.Calls = append(sec.Calls, *proj)
+		} else {
+			sec.Truncated = true
+		}
+	}
+	if len(sec.Calls) == 0 {
+		return nil
+	}
+	return sec
+}
+
 func trajectoryCallMeta(ctx context.Context, reads objectWorldReader, lookups *int, tool, inputRef string, effects []string) (target, status string) {
-	target, status, _, _ = trajectoryCallDetails(ctx, reads, lookups, tool, inputRef, "", effects)
+	target, status, _, _, _ = trajectoryCallDetails(ctx, reads, lookups, tool, inputRef, "", effects)
 	return target, status
 }
 
-func trajectoryCallDetails(ctx context.Context, reads objectWorldReader, lookups *int, tool, inputRef, planRef string, effects []string) (target, status, reason string, egress *trajectoryEgress) {
+func trajectoryCallDetails(ctx context.Context, reads objectWorldReader, lookups *int, tool, inputRef, planRef string, effects []string) (target, status, reason string, egress *trajectoryEgress, conn *trajectoryConnector) {
 	if inHash, err := hashref.Parse(inputRef); err == nil && *lookups > 0 {
 		*lookups--
 		if inObj, ok, err := reads.GetObject(ctx, inHash); err == nil && ok && len(inObj.Payload) <= 64<<10 {
@@ -584,7 +710,7 @@ func trajectoryCallDetails(ctx context.Context, reads objectWorldReader, lookups
 				}
 			}
 		}
-		return target, "refused", reason, nil
+		return target, "refused", reason, nil, nil
 	}
 	resolved := false
 	for _, effText := range effects {
@@ -606,10 +732,10 @@ func trajectoryCallDetails(ctx context.Context, reads objectWorldReader, lookups
 		}
 		resolved = true
 		if !rec.Allowed {
-			return target, "denied", sanitizeCallReason(rec.Denial), egress
+			return target, "denied", sanitizeCallReason(rec.Denial), egress, conn
 		}
 		if rec.Failed {
-			return target, "failed", sanitizeCallReason(rec.Failure), egress
+			return target, "failed", sanitizeCallReason(rec.Failure), egress, conn
 		}
 		if rec.ResultRef != (hashref.HashRef{}) && *lookups > 0 {
 			*lookups--
@@ -621,20 +747,31 @@ func trajectoryCallDetails(ctx context.Context, reads objectWorldReader, lookups
 							target = boundEgressPath(eg.Method+" "+eg.Host+eg.Path, 240)
 						}
 						if eg.Refusal != "" {
-							return target, "refused", sanitizeCallReason(eg.Refusal), egress
+							return target, "refused", sanitizeCallReason(eg.Refusal), egress, conn
+						}
+					}
+				}
+				if rec.Effect == connector.EffectMcpCall {
+					if cc := parseTrajectoryConnector(resObj.Payload); cc != nil {
+						conn = cc
+						if target == "" {
+							target = cc.Connector + ":" + cc.Tool
+						}
+						if cc.Refusal != "" {
+							return target, "refused", sanitizeCallReason(cc.Refusal), egress, conn
 						}
 					}
 				}
 				if st, rsn := classifyHandlerResult(resObj.Payload); st != "" {
-					return target, st, rsn, egress
+					return target, st, rsn, egress, conn
 				}
 			}
 		}
 	}
 	if resolved {
-		return target, "ok", "", egress
+		return target, "ok", "", egress, conn
 	}
-	return target, "", "", egress
+	return target, "", "", egress, conn
 }
 
 // The report's journal ranges provide committed invocation receipts. Scan up to
@@ -715,7 +852,7 @@ func readTrajectoryWorld(ctx context.Context, intents intentReader, reads object
 	}
 	for _, p := range pending {
 		if p.v2 {
-			p.call.Target, p.call.Status, p.call.Reason, p.call.Egress = trajectoryCallDetails(ctx, reads, &lookups, p.call.Tool, p.input, p.plan, p.effects)
+			p.call.Target, p.call.Status, p.call.Reason, p.call.Egress, p.call.Connector = trajectoryCallDetails(ctx, reads, &lookups, p.call.Tool, p.input, p.plan, p.effects)
 		}
 		out.Calls = append(out.Calls, p.call)
 	}
