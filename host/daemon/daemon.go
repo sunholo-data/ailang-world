@@ -1327,6 +1327,8 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/receipts/{id}", d.handleReceipt)
 	mux.HandleFunc("GET /v1/episodes/{episode}/report", d.handleEpisodeReport)
 	mux.HandleFunc("POST /v1/episodes/{episode}/finish", d.handleEpisodeFinish)
+	mux.HandleFunc("POST /v1/message-drafts/{hex}/claim", d.handleMessageDraftClaim)
+	mux.HandleFunc("POST /v1/message-drafts/{hex}/outcome", d.handleMessageDraftOutcome)
 	mux.HandleFunc("GET /workbench", d.handleWorkbench)
 	mux.HandleFunc("GET /workbench/live.js", d.handleWorkbenchScript)
 	mux.HandleFunc("GET /surface/index.json", d.handleSurfaceIndex)

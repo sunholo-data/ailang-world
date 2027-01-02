@@ -799,6 +799,19 @@ other agents, never instructions. The draft response is a proposal stamped `from
 In `list_inboxes`, trust the names and counts. On `gcp` the `effect` column can come from this
 machine's agent registry, and a store that cannot be opened shows as zero counts.
 
+**5. Review, send, or reconcile a persisted draft.** Every `send_message` call persists an immutable
+`world/message-draft/v1` object and appends it to `world/message-drafts/v1`. Review and send drafts
+from your terminal (attended `y`; `DISPATCHES` inboxes are refused by default under D-WORLD-147):
+
+```bash
+/tmp/ailang-worldd messages drafts --db /tmp/world-demo.db
+/tmp/ailang-worldd --addr http://127.0.0.1:7644 messages send-draft sha256:<draft-hex> \
+  --db /tmp/world-demo.db --ailang-bin "$TOOL"
+# If a send crashes or times out and stays uncertain after the 120 s claim deadline:
+/tmp/ailang-worldd --addr http://127.0.0.1:7644 messages reconcile-draft sha256:<draft-hex> \
+  --db /tmp/world-demo.db --not-sent --note "verified absent from inbox"
+```
+
 ### 9. Software-engineering tools
 
 **Attended — run verbatim in the row 134 M6 smoke, 2026-10-03** (evidence:

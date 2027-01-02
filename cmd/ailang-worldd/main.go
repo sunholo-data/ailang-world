@@ -154,6 +154,9 @@ Usage:
                         [--allow-failing CHECK]... [--include-unattributed] [--dry-run]
   ailang-worldd preset list|show|check|init [name] [--presets-dir <dir>]
   ailang-worldd app list|show|check [name|file.json] [--apps-dir <dir>] [--json]
+  ailang-worldd [--addr <url>] messages drafts [--db <path>] [--episode <ep>] [--json]
+  ailang-worldd [--addr <url>] messages send-draft <ref> [--db <path>] [--credentials-db <path>] [--ailang-bin <path>]
+  ailang-worldd [--addr <url>] messages reconcile-draft <ref> --sent|--not-sent --note <text> [--db <path>] [--credentials-db <path>]
   ailang-worldd episode launch <episode> --preset <name> [--presets-dir <dir>] [--headless]
   ailang-worldd episode start [episode] --preset <name> [--presets-dir <dir>] [--task <file>] [--launch] [--headless] [--from-allowance]
   ailang-worldd run <preset> [<task-text>...] [--task <file>] [--episode <id>] [--interactive] [--prompt]
@@ -595,6 +598,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return exitUsage
 		}
 		return runConnector(rest[1:], stdout, stderr)
+
+	case "messages": // row 273 Phase 3 S4b: messages_drafts.go
+		return runMessages(*addr, rest[1:], stdout, stderr, defaultMessagesDraftDeps())
 
 	case "profile": // row 189 M4: profile_init.go
 		return runProfile(rest[1:], stdout, stderr)
