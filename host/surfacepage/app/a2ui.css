@@ -446,6 +446,10 @@
   vertical-align: middle;
 }
 
+.a2ui-table td .a2ui-text-span {
+  overflow-wrap: anywhere;
+}
+
 .a2ui-table tbody tr:last-child td {
   border-bottom: 0;
 }
