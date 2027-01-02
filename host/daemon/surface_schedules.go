@@ -940,7 +940,7 @@ func (d *Daemon) orderedSchedulePresetCandidates(ctx context.Context, spec appro
 			candModel := presetModel(raw, sha)
 			if bucket := assistantail.AgentModelProviderBucket(candAgent, candModel); bucket != "" {
 				if item, ok := byBucket[bucket]; ok {
-					allowed = assistantail.ProviderQuotaAllows(item.State, item.Enforced)
+					allowed = d.providerQuotaItemAllowed(item)
 					headroomBps = providerQuotaHeadroomBps(item)
 				}
 			}

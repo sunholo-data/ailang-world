@@ -569,6 +569,32 @@ tests [
   else true
 }
 
+export func providerQuotaAllowsForBucket(bucket: string, state: string, enforced: bool, hasExecutionToken: bool) -> bool ! {}
+ensures {
+  result == (
+    if state == "over" then false
+    else if state == "unknown" && enforced then (bucket == "anthropic" && hasExecutionToken)
+    else true
+  )
+}
+tests [
+  (("anthropic", "ok", true, true), true),
+  (("anthropic", "over", true, true), false),
+  (("anthropic", "over", false, true), false),
+  (("anthropic", "unknown", true, true), true),
+  (("anthropic", "unknown", true, false), false),
+  (("anthropic", "unknown", false, false), true),
+  (("codex", "unknown", true, true), false),
+  (("google", "unknown", true, true), false),
+  (("codex", "over", true, true), false),
+  (("google", "ok", true, false), true)
+]
+{
+  if state == "over" then false
+  else if state == "unknown" && enforced then (bucket == "anthropic" && hasExecutionToken)
+  else true
+}
+
 export func normalizeRunnerKind(kind: string) -> string ! {}
 ensures {
   result == (if kind == "cloud_run" then "cloud_run" else "local")
