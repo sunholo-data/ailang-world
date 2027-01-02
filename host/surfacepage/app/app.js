@@ -3565,6 +3565,207 @@
     return 'allow';
   }
 
+  // Mirrors design_docs/sketches/approvalevidence.ail :: reviewNotificationTarget.
+  function reviewNotificationTarget(isConfirm, isMint, isDecision, hasEpisode, preferReview) {
+    if (isConfirm) return hasEpisode && preferReview ? 'review_hash' : 'none';
+    if (isMint) return hasEpisode && preferReview ? 'review_hash' : 'approve_card';
+    if (isDecision) return hasEpisode && preferReview ? 'review_hash' : 'decide_card';
+    return 'none';
+  }
+
+  // Row 295 M3: pure payload builder for POST /surface/review-followup mirroring
+  // design_docs/sketches/approvalevidence.ail :: changeRequestRefusal.
+  function buildReviewFollowUpPayload({ episode, message, selectedRefIds = [], evidence = null, resume = false } = {}) {
+    const ep = String(episode || '').trim();
+    if (!ep || !EPISODE_ID.test(ep)) return { error: 'invalid_episode' };
+    const msg = String(message || '').replace(/\r\n?/g, '\n').trim();
+    if (!msg || msg.includes('\0') || new TextEncoder().encode(msg).length > 4000) {
+      return { error: 'empty_message' };
+    }
+    const want = new Set(Array.from(selectedRefIds || []).map(x => String(x || '').trim()).filter(Boolean));
+    if (want.size > 16) return { error: 'too_many_refs' };
+    const items = Array.isArray(evidence?.evidence) ? evidence.evidence : [];
+    const refs = [];
+    for (const item of items) {
+      if (!item || !want.has(String(item.id || ''))) continue;
+      const ref = { id: String(item.id || '') };
+      if (item.kind) ref.kind = String(item.kind);
+      if (item.title) ref.title = String(item.title);
+      if (item.path) ref.path = String(item.path);
+      if (evidenceDigestShapeOk(item.digest)) ref.digest = String(item.digest);
+      refs.push(ref);
+      if (refs.length >= 16) break;
+    }
+    const payload = { episode: ep, message: msg };
+    if (refs.length) payload.evidence_refs = refs;
+    const evDigest = String(evidence?.evidence_digest || '').trim();
+    if (evDigest) {
+      if (!evidenceDigestShapeOk(evDigest)) return { error: 'invalid_digest' };
+      payload.evidence_digest = evDigest;
+    }
+    if (resume) payload.resume = true;
+    return { payload };
+  }
+
+  // Row 295 M3: 100% DOM-only "Request changes" composer & mobile alert opt-in
+  // mounted into [data-review-followup-slot] (zero innerHTML).
+  function renderReviewFollowUpPanel(container, state = {}, doc = globalThis.document) {
+    if (!container || !doc || typeof doc.createElement !== 'function') return;
+    const nodes = [];
+    const setChildren = (list) => {
+      if (typeof container.replaceChildren === 'function') {
+        container.replaceChildren(...list);
+      } else {
+        while (container.firstChild) container.removeChild(container.firstChild);
+        for (const n of list) container.appendChild(n);
+      }
+    };
+    if (state.hasPR) {
+      setChildren([]);
+      return;
+    }
+    if (!state.open) {
+      const row = doc.createElement('div');
+      row.className = 'review-followup-collapsed';
+      const toggleBtn = doc.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'review-secondary-btn review-followup-toggle';
+      toggleBtn.setAttribute('data-review-followup-toggle', '1');
+      toggleBtn.setAttribute('aria-expanded', 'false');
+      toggleBtn.textContent = 'Request changes…';
+      row.appendChild(toggleBtn);
+      if (state.notifyPermission === 'default') {
+        const notifyBtn = doc.createElement('button');
+        notifyBtn.type = 'button';
+        notifyBtn.className = 'review-secondary-btn review-notify-btn';
+        notifyBtn.setAttribute('data-review-enable-notify', '1');
+        notifyBtn.textContent = 'Enable Passkey alerts';
+        row.appendChild(notifyBtn);
+      }
+      nodes.push(row);
+      if (state.statusText) {
+        const stEl = doc.createElement('div');
+        stEl.className = 'review-followup-status';
+        stEl.setAttribute('role', 'status');
+        stEl.setAttribute('aria-live', 'polite');
+        stEl.setAttribute('data-review-followup-status', '1');
+        if (state.statusKind) stEl.setAttribute('data-state', state.statusKind);
+        stEl.textContent = String(state.statusText);
+        nodes.push(stEl);
+      }
+      setChildren(nodes);
+      return;
+    }
+
+    const form = doc.createElement('form');
+    form.className = 'review-followup-form';
+    form.setAttribute('data-review-followup-form', '1');
+
+    const head = doc.createElement('div');
+    head.className = 'review-followup-head';
+    const title = doc.createElement('span');
+    title.className = 'review-followup-title';
+    title.textContent = 'Request changes';
+    head.appendChild(title);
+    form.appendChild(head);
+
+    const items = Array.isArray(state.evidence?.evidence) ? state.evidence.evidence : [];
+    const selected = state.selectedRefs instanceof Set ? state.selectedRefs : new Set(Array.isArray(state.selectedRefs) ? state.selectedRefs : []);
+    if (items.length) {
+      const refsWrap = doc.createElement('div');
+      refsWrap.className = 'review-ev-refs';
+      refsWrap.setAttribute('data-review-ev-refs', '1');
+      const refsLbl = doc.createElement('div');
+      refsLbl.className = 'review-followup-sub';
+      refsLbl.textContent = 'Attach verified evidence items:';
+      refsWrap.appendChild(refsLbl);
+      const chipList = doc.createElement('div');
+      chipList.className = 'review-ev-chip-list';
+      for (const item of items.slice(0, 16)) {
+        if (!item || !item.id) continue;
+        const lbl = doc.createElement('label');
+        lbl.className = 'review-ev-chip';
+        const cb = doc.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'review-ev-cb';
+        cb.setAttribute('data-review-ev-ref', String(item.id));
+        cb.checked = selected.has(String(item.id));
+        const kindTag = doc.createElement('span');
+        kindTag.className = 'review-ev-chip-kind mono';
+        kindTag.textContent = String(item.kind || 'item');
+        const textSpan = doc.createElement('span');
+        textSpan.className = 'review-ev-chip-label';
+        textSpan.textContent = String(item.title || item.path || item.id);
+        lbl.appendChild(cb);
+        lbl.appendChild(kindTag);
+        lbl.appendChild(textSpan);
+        chipList.appendChild(lbl);
+      }
+      refsWrap.appendChild(chipList);
+      form.appendChild(refsWrap);
+    }
+
+    const textarea = doc.createElement('textarea');
+    textarea.className = 'review-followup-input';
+    textarea.rows = 3;
+    textarea.placeholder = 'Describe the changes needed (⌘↵ to send)…';
+    textarea.setAttribute('aria-label', 'Requested changes');
+    textarea.setAttribute('data-review-followup-input', '1');
+    textarea.value = String(state.draftMessage || '');
+    if (state.busy) textarea.disabled = true;
+    form.appendChild(textarea);
+
+    if (state.sessionLive) {
+      const hint = doc.createElement('p');
+      hint.className = 'review-followup-hint';
+      hint.textContent = 'Episode is live — follow-up turn posts directly to its feed.';
+      form.appendChild(hint);
+    } else {
+      const opt = doc.createElement('label');
+      opt.className = 'review-resume-opt';
+      const resumeCb = doc.createElement('input');
+      resumeCb.type = 'checkbox';
+      resumeCb.setAttribute('data-review-followup-resume', '1');
+      resumeCb.checked = state.resume !== false;
+      if (state.busy) resumeCb.disabled = true;
+      const optText = doc.createElement('span');
+      optText.textContent = 'Resume paused episode on branch';
+      opt.appendChild(resumeCb);
+      opt.appendChild(optText);
+      form.appendChild(opt);
+    }
+
+    const btnRow = doc.createElement('div');
+    btnRow.className = 'review-followup-actions';
+    const submitBtn = doc.createElement('button');
+    submitBtn.type = 'submit';
+    submitBtn.className = 'review-followup-submit';
+    submitBtn.setAttribute('data-review-followup-submit', '1');
+    submitBtn.textContent = state.busy ? 'Sending…' : 'Send change request';
+    if (state.busy) submitBtn.disabled = true;
+    const cancelBtn = doc.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'review-secondary-btn';
+    cancelBtn.setAttribute('data-review-followup-cancel', '1');
+    cancelBtn.textContent = 'Cancel';
+    if (state.busy) cancelBtn.disabled = true;
+    btnRow.appendChild(submitBtn);
+    btnRow.appendChild(cancelBtn);
+    form.appendChild(btnRow);
+
+    const statusEl = doc.createElement('div');
+    statusEl.className = 'review-followup-status';
+    statusEl.setAttribute('role', 'status');
+    statusEl.setAttribute('aria-live', 'polite');
+    statusEl.setAttribute('data-review-followup-status', '1');
+    if (state.statusKind) statusEl.setAttribute('data-state', state.statusKind);
+    statusEl.textContent = String(state.statusText || '');
+    form.appendChild(statusEl);
+
+    nodes.push(form);
+    setChildren(nodes);
+  }
+
   // Row 295 M2: 100% DOM-only evidence digest badge and anti-TOCTOU stale-evidence
   // banner rendered into [data-review-evidence-slot] (zero innerHTML).
   function renderReviewEvidencePanel(container, evidence, staleReason, doc = globalThis.document) {
@@ -3897,6 +4098,7 @@
         ${pendingHTML}
         <div class="review-card-actions">
           ${primaryActionHTML}
+          <div class="review-followup-slot" data-review-followup-slot></div>
           <div class="review-secondary-row">
             <button type="button" class="review-secondary-btn" data-review-copy-link="${esc(reviewURL)}">Copy review link</button>
             <button type="button" class="review-secondary-btn" data-verb="episode report ${esc(ep)}">Episode report</button>
@@ -4269,15 +4471,68 @@
   // seen is null before the page's first read, which raises nothing (the page itself shows those); a read
   // that failed changes nothing. Refused and already-recorded requests are seen but raise nothing.
   // A decision (row 201 A4) is keyed by its request ref; a reserved or refused one is seen but raises nothing.
-  function notifications(r, seen, permission) {
+  function notifications(r, seen, permission, opts = {}) {
     if (!r || !Array.isArray(r.pending)) return { notes: [], seen };
     const ds = Array.isArray(r.decisions) ? r.decisions : [];
+    const cs = Array.isArray(r.confirmations) ? r.confirmations : [];
+    const preferReview = Boolean(opts && opts.reviewDeepLinks);
     const fresh = seen ? r.pending.filter(q => !seen.has(q.id) && !q.refused && !q.recorded) : [];
     const freshD = seen ? ds.filter(x => !seen.has(x.request) && !x.reserved && !x.refusal) : [];
-    return { seen: new Set([...(seen || []), ...r.pending.map(q => q.id), ...ds.map(x => x.request)]), notes: permission !== 'granted' ? [] : fresh.map(q => ({ title: 'World needs you', tag: q.id,
-      body: `Approve mint request for ${q.episode} (${q.grants} grant${q.grants === 1 ? '' : 's'}), expires ${hm(new Date(q.expires * 1000))}`, href: '/surface/approve/' + q.id }))
-      .concat(freshD.map(x => ({ title: 'World needs you', tag: x.request,
-        body: `Decide ${x.scope} requested by ${x.requester}, deadline ${hm(new Date(x.deadline * 1000))}`, href: '/surface/decide/' + x.request }))) };
+    const freshC = (seen && preferReview)
+      ? cs.filter(c => !seen.has(c.id) && !c.refused && CONFIRM_ID.test(c.id || '') && Boolean(c.episode))
+      : [];
+    const nextSeen = new Set([
+      ...(seen || []),
+      ...r.pending.map(q => q.id),
+      ...ds.map(x => x.request),
+      ...(preferReview ? cs.map(c => c.id) : []),
+    ]);
+    if (permission !== 'granted') return { seen: nextSeen, notes: [] };
+    const notes = [];
+    for (const q of fresh) {
+      const target = reviewNotificationTarget(false, true, false, Boolean(q.episode), preferReview);
+      const href = target === 'review_hash' ? reviewHashURL(q.episode) : ('/surface/approve/' + q.id);
+      const note = {
+        title: 'World needs you',
+        tag: q.id,
+        body: `Approve mint request for ${q.episode} (${q.grants} grant${q.grants === 1 ? '' : 's'}), expires ${hm(new Date(q.expires * 1000))}`,
+        href,
+      };
+      if (preferReview) {
+        note.requireInteraction = true;
+        if (q.episode) note.episode = q.episode;
+      }
+      notes.push(note);
+    }
+    for (const x of freshD) {
+      const target = reviewNotificationTarget(false, false, true, Boolean(x.episode), preferReview);
+      const href = target === 'review_hash' ? reviewHashURL(x.episode) : ('/surface/decide/' + x.request);
+      const note = {
+        title: 'World needs you',
+        tag: x.request,
+        body: `Decide ${x.scope} requested by ${x.requester}, deadline ${hm(new Date(x.deadline * 1000))}`,
+        href,
+      };
+      if (preferReview) {
+        note.requireInteraction = true;
+        if (x.episode) note.episode = x.episode;
+      }
+      notes.push(note);
+    }
+    for (const c of freshC) {
+      if (reviewNotificationTarget(true, false, false, Boolean(c.episode), preferReview) !== 'review_hash') continue;
+      const sha8 = String(c.sha || '').slice(0, 8);
+      const refBits = [c.repository, c.head ? (sha8 ? `${c.head}@${sha8}` : c.head) : sha8].filter(Boolean).join(' ');
+      notes.push({
+        title: `Approve PR · ${c.episode}`,
+        tag: c.id,
+        body: `Tap to review evidence & sign with Passkey${refBits ? ` (${refBits})` : ''}, expires ${hm(new Date(c.expires * 1000))}`,
+        href: reviewHashURL(c.episode),
+        episode: c.episode,
+        requireInteraction: true,
+      });
+    }
+    return { seen: nextSeen, notes };
   }
   // decidedHTML is the decision list under Needs you (design §2.8): the last few of GET
   // /surface/requests.json's decided requests (newest first; the daemon sends 20), and all of them on request.
@@ -5151,7 +5406,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, decisionNodesOf, notifications, isSharedKey, sourcesHTML, todayHTML, nowHealthHTML, replaceNowCard, refusedReposHTML, openRunningHTML, agentStateOf, agentStatePillHTML, episodeLifecyclePill, episodePrimaryActionHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRefreshDelay, clampTip, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, approvalEvidencePath, evidenceDigestShapeOk, shortEvidenceDigest, evaluateEvidenceFreshness, evaluateApprovalGate, renderReviewEvidencePanel, createOverviewViews, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
+    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, approvalEvidencePath, evidenceDigestShapeOk, shortEvidenceDigest, evaluateEvidenceFreshness, evaluateApprovalGate, reviewNotificationTarget, buildReviewFollowUpPayload, renderReviewEvidencePanel, renderReviewFollowUpPanel, createOverviewViews, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview,
     projectFilter: {
       PINNED_PROJECTS_STORAGE_KEY, HIDE_SCHEDULED_STORAGE_KEY, PROJECT_FILTER_ACTIVE_THRESHOLD, ROUTINE_SCHEDULED_PREFIXES,
@@ -5264,6 +5519,13 @@
     evidence: null,
     pinnedEvidence: null,
     staleReason: '',
+    followUpOpen: false,
+    followUpDraft: '',
+    followUpRefs: new Set(),
+    followUpResume: true,
+    followUpBusy: false,
+    followUpStatus: '',
+    followUpStatusKind: '',
     artifactPreviews: {},
     loading: false,
     abort: null,
@@ -5337,6 +5599,26 @@
     const slot = space.querySelector('[data-review-evidence-slot]');
     if (slot) {
       renderReviewEvidencePanel(slot, reviewState.evidence, reviewState.staleReason, document);
+    }
+    const followSlot = space.querySelector('[data-review-followup-slot]');
+    if (followSlot) {
+      const node = findReviewNode(reviewState.episodeId);
+      const F = reviewState.stack?.front || node || null;
+      const sessions = F?.run?.permissions?.sessions || [];
+      const sessionLive = Boolean(reviewState.liveData?.live) || sessions.some(s => s && s.state === 'active');
+      renderReviewFollowUpPanel(followSlot, {
+        hasPR: Boolean(F?.pr),
+        open: reviewState.followUpOpen,
+        evidence: reviewState.evidence,
+        selectedRefs: reviewState.followUpRefs,
+        draftMessage: reviewState.followUpDraft,
+        sessionLive,
+        resume: reviewState.followUpResume,
+        busy: reviewState.followUpBusy,
+        statusText: reviewState.followUpStatus,
+        statusKind: reviewState.followUpStatusKind,
+        notifyPermission: notifyPermission(),
+      }, document);
     }
     const stale = Boolean(reviewState.staleReason);
     for (const btn of space.querySelectorAll('[data-review-inline-confirm]')) {
@@ -5412,6 +5694,13 @@
     reviewState.evidence = null;
     reviewState.pinnedEvidence = null;
     reviewState.staleReason = '';
+    reviewState.followUpOpen = false;
+    reviewState.followUpDraft = '';
+    reviewState.followUpRefs = new Set();
+    reviewState.followUpResume = true;
+    reviewState.followUpBusy = false;
+    reviewState.followUpStatus = '';
+    reviewState.followUpStatusKind = '';
     reviewState.artifactPreviews = {};
     reviewState.loading = !findReviewNode(ep);
 
@@ -8713,12 +9002,37 @@
   async function loadRequests() {
     try { REQS = (await getJSON('/surface/requests.json')).body; } catch (_) { REQS = null; }
     showFinishRequests(true);
-    const n = notifications(REQS, seenIds, notifyPermission());
+    const n = notifications(REQS, seenIds, notifyPermission(), { reviewDeepLinks: true });
     seenIds = n.seen;
-    n.notes.forEach(x => { const note = new Notification(x.title, { body: x.body, tag: x.tag }); note.onclick = () => { window.focus(); location.assign(x.href); }; });
+    n.notes.forEach(x => {
+      const note = new Notification(x.title, {
+        body: x.body,
+        tag: x.tag,
+        requireInteraction: Boolean(x.requireInteraction),
+      });
+      note.onclick = () => {
+        window.focus();
+        const hashIdx = typeof x.href === 'string' ? x.href.indexOf('#') : -1;
+        const revEp = hashIdx >= 0 ? parseReviewHash(x.href.slice(hashIdx)) : '';
+        if (revEp) {
+          openReviewView(revEp, { navigate: true });
+        } else if (x.href) {
+          location.assign(x.href);
+        }
+        note.close?.();
+      };
+    });
   }
-  // askNotify asks this browser for notifications, only from the "Notify me" click (a user gesture).
-  function askNotify() { Promise.resolve(Notification.requestPermission()).then(repaintNow, repaintNow); }
+  // askNotify asks this browser for notifications, only from a user gesture.
+  function askNotify() {
+    Promise.resolve(Notification.requestPermission()).then(() => {
+      repaintNow();
+      if (reviewViewActive()) mountReviewEvidenceDOM($('review-space'));
+    }, () => {
+      repaintNow();
+      if (reviewViewActive()) mountReviewEvidenceDOM($('review-space'));
+    });
+  }
   const FOLLOW_MODEL = 'world/surface-model/v2', POLL_MS = 15000;
   let followMode = false, shownGen = null, shownLiveIndex = null, shownAt = '', pollTimer = null, liveStarted = false;
   const poll = { note: '' };
@@ -10303,6 +10617,29 @@
       if (reviewState.episodeId) openReviewView(reviewState.episodeId, { navigate: false });
       return;
     }
+    const toggleFollowBtn = event.target.closest('[data-review-followup-toggle]');
+    if (toggleFollowBtn) {
+      event.preventDefault();
+      reviewState.followUpOpen = true;
+      reviewState.followUpStatus = '';
+      reviewState.followUpStatusKind = '';
+      mountReviewEvidenceDOM($('review-space'));
+      $('review-space')?.querySelector('[data-review-followup-input]')?.focus?.();
+      return;
+    }
+    const cancelFollowBtn = event.target.closest('[data-review-followup-cancel]');
+    if (cancelFollowBtn) {
+      event.preventDefault();
+      reviewState.followUpOpen = false;
+      mountReviewEvidenceDOM($('review-space'));
+      return;
+    }
+    const enableNotifyBtn = event.target.closest('[data-review-enable-notify]');
+    if (enableNotifyBtn) {
+      event.preventDefault();
+      askNotify();
+      return;
+    }
     const inlineConfirmBtn = event.target.closest('[data-review-inline-confirm]');
     if (inlineConfirmBtn && !inlineConfirmBtn.disabled) {
       event.preventDefault();
@@ -10315,6 +10652,111 @@
       return go(verbBtn.dataset.verb);
     }
   });
+  $('review-space')?.addEventListener('input', event => {
+    const inp = event.target.closest('[data-review-followup-input]');
+    if (inp) reviewState.followUpDraft = inp.value;
+  });
+  $('review-space')?.addEventListener('change', event => {
+    const refCb = event.target.closest('[data-review-ev-ref]');
+    if (refCb) {
+      const id = refCb.getAttribute('data-review-ev-ref') || '';
+      if (id) {
+        if (refCb.checked) reviewState.followUpRefs.add(id);
+        else reviewState.followUpRefs.delete(id);
+      }
+      return;
+    }
+    const resumeCb = event.target.closest('[data-review-followup-resume]');
+    if (resumeCb) reviewState.followUpResume = Boolean(resumeCb.checked);
+  });
+  $('review-space')?.addEventListener('keydown', event => {
+    const inp = event.target.closest('[data-review-followup-input]');
+    if (inp && (event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      const form = inp.closest('[data-review-followup-form]');
+      if (form) submitReviewFollowUp(form);
+    }
+  });
+  $('review-space')?.addEventListener('submit', event => {
+    const form = event.target.closest('[data-review-followup-form]');
+    if (!form) return;
+    event.preventDefault();
+    event.stopPropagation();
+    submitReviewFollowUp(form);
+  });
+
+  // Row 295 M3: submit a structured "Request changes" follow-up turn to POST /surface/review-followup
+  // with credentials: 'omit' and referenced verified evidence items.
+  async function submitReviewFollowUp(form) {
+    if (reviewState.followUpBusy || !reviewState.episodeId) return;
+    const inp = form?.querySelector('[data-review-followup-input]');
+    if (inp) reviewState.followUpDraft = inp.value;
+    const resumeCb = form?.querySelector('[data-review-followup-resume]');
+    const wantResume = resumeCb ? Boolean(resumeCb.checked) : false;
+    const built = buildReviewFollowUpPayload({
+      episode: reviewState.episodeId,
+      message: reviewState.followUpDraft,
+      selectedRefIds: reviewState.followUpRefs,
+      evidence: reviewState.evidence,
+      resume: wantResume,
+    });
+    if (built.error) {
+      reviewState.followUpStatus = built.error === 'empty_message'
+        ? 'Describe the requested changes before sending.'
+        : `Refused locally (${built.error}).`;
+      reviewState.followUpStatusKind = 'err';
+      mountReviewEvidenceDOM($('review-space'));
+      $('review-space')?.querySelector('[data-review-followup-input]')?.focus?.();
+      return;
+    }
+    reviewState.followUpBusy = true;
+    reviewState.followUpStatus = wantResume ? 'Recording change request & resuming episode…' : 'Recording change request…';
+    reviewState.followUpStatusKind = 'busy';
+    mountReviewEvidenceDOM($('review-space'));
+    try {
+      const res = await fetch('/surface/review-followup', {
+        method: 'POST',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(built.payload),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        reviewState.followUpBusy = false;
+        reviewState.followUpStatus = body?.reason || `Change request refused (HTTP ${res.status}).`;
+        reviewState.followUpStatusKind = 'err';
+        mountReviewEvidenceDOM($('review-space'));
+        return;
+      }
+      reviewState.followUpBusy = false;
+      reviewState.followUpOpen = false;
+      reviewState.followUpDraft = '';
+      reviewState.followUpRefs = new Set();
+      const shortRef = shortEvidenceDigest(body?.noteRef || '');
+      reviewState.followUpStatus = body?.mode === 'note_and_resume'
+        ? `Changes requested & follow-up run started${body.launchId ? ` (${body.launchId})` : ''}.`
+        : `Change request recorded on episode${shortRef ? ` (${shortRef})` : ''}.`;
+      reviewState.followUpStatusKind = 'ok';
+      say(reviewState.followUpStatus);
+      mountReviewEvidenceDOM($('review-space'));
+      const liveURL = episodeLivePath(reviewState.episodeId);
+      if (liveURL) {
+        fetch(liveURL, { cache: 'no-store', credentials: 'omit', headers: { Accept: 'application/json' } })
+          .then(r => r.ok ? r.json() : null)
+          .then(d => {
+            if (d?.schema === 'world/surface-episode-live/v1') reviewState.liveData = d;
+          })
+          .catch(() => {});
+      }
+    } catch (_) {
+      reviewState.followUpBusy = false;
+      reviewState.followUpStatus = 'Could not reach the World daemon to send this change request.';
+      reviewState.followUpStatusKind = 'err';
+      mountReviewEvidenceDOM($('review-space'));
+    }
+  }
 
   // Row 295 M2: inline WebAuthn Passkey confirmation directly inside #review/<id>
   // using the exact 86-byte world-verb/v1 message and /surface/confirm/<id> contract.

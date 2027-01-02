@@ -74,3 +74,66 @@ func EvidenceApprovalGate(hasPin, isFresh, hasBoundDigest, boundDigestMatches bo
 	}
 	return "allow"
 }
+
+// ChangeRequestRefusal returns the deterministic refusal code for a #review/<id>
+// "Request changes" submission, or "allow" when every predicate holds.
+func ChangeRequestRefusal(episodeOk, messageOk, refCountOk, refsOk, digestOk bool) string {
+	if !episodeOk {
+		return "invalid_episode"
+	}
+	if !messageOk {
+		return "empty_message"
+	}
+	if !refCountOk {
+		return "too_many_refs"
+	}
+	if !refsOk {
+		return "invalid_ref"
+	}
+	if !digestOk {
+		return "invalid_digest"
+	}
+	return "allow"
+}
+
+// ChangeRequestDispatchMode selects how a validated "Request changes" follow-up
+// turn executes across live vs paused episodes and standing-allowance state.
+func ChangeRequestDispatchMode(sessionLive, resumeRequested, hasPreset, hasAllowance bool) string {
+	if sessionLive {
+		return "note_open_episode"
+	}
+	if !resumeRequested {
+		return "note_only"
+	}
+	if !hasPreset {
+		return "refuse_no_preset"
+	}
+	if !hasAllowance {
+		return "refuse_no_allowance"
+	}
+	return "note_and_resume"
+}
+
+// ReviewNotificationTarget routes a Needs-you notification to /surface#review/<id>
+// when preferReview is enabled for episode-bound items, or preserves legacy targets.
+func ReviewNotificationTarget(isConfirm, isMint, isDecision, hasEpisode, preferReview bool) string {
+	if isConfirm {
+		if hasEpisode && preferReview {
+			return "review_hash"
+		}
+		return "none"
+	}
+	if isMint {
+		if hasEpisode && preferReview {
+			return "review_hash"
+		}
+		return "approve_card"
+	}
+	if isDecision {
+		if hasEpisode && preferReview {
+			return "review_hash"
+		}
+		return "decide_card"
+	}
+	return "none"
+}

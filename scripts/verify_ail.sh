@@ -438,11 +438,12 @@ REQUIRED_VERIFIED = {
         "isKind", "isState", "isInitial", "isTerminal", "isOwned", "isApproved", "isExpirable",
         "expiresLazily", "allowed", "refusal",
         "runnerAvailable", "launchProcessStatus", "startReviewFound", "finishReviewFound"},
-    # The approval evidence manifest & anti-TOCTOU law (queue row 295 M2): Go mirrors in
-    # host/approval/evidence_law.go, bound by host/approval/evidence_law_drift_test.go.
+    # The approval evidence manifest, anti-TOCTOU, follow-up & notification laws (queue row 295 M2+M3):
+    # Go mirrors in host/approval/evidence_law.go, bound by host/approval/evidence_law_drift_test.go.
     "design_docs/sketches/approvalevidence.ail": {
         "evidenceKindOk", "evidenceDigestShapeOk", "evidenceItemRefusal",
-        "evidenceFreshness", "evidenceApprovalGate"},
+        "evidenceFreshness", "evidenceApprovalGate",
+        "changeRequestRefusal", "changeRequestDispatchMode", "reviewNotificationTarget"},
     # The approval laws (queue row 275 S4): Go mirrors in host/broker (decision_law.go,
     # finish_confirm.go, registry_publish.go, approve.go) and host/approval (admit.go, allowance.go,
     # operator_action.go, request.go, verb.go), bound by
@@ -1504,6 +1505,9 @@ rows = {
     "evidenceItemRefusal": 7,
     "evidenceFreshness": 7,
     "evidenceApprovalGate": 9,
+    "changeRequestRefusal": 7,
+    "changeRequestDispatchMode": 8,
+    "reviewNotificationTarget": 9,
 }
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()

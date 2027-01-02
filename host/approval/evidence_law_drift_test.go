@@ -43,6 +43,32 @@ func TestApprovalEvidenceLawDrift(t *testing.T) {
 				sketchtest.Bool(tb, a, 3),
 			)
 		},
-	}, 41)
+		"changeRequestRefusal": func(tb testing.TB, a []any) any {
+			return ChangeRequestRefusal(
+				sketchtest.Bool(tb, a, 0),
+				sketchtest.Bool(tb, a, 1),
+				sketchtest.Bool(tb, a, 2),
+				sketchtest.Bool(tb, a, 3),
+				sketchtest.Bool(tb, a, 4),
+			)
+		},
+		"changeRequestDispatchMode": func(tb testing.TB, a []any) any {
+			return ChangeRequestDispatchMode(
+				sketchtest.Bool(tb, a, 0),
+				sketchtest.Bool(tb, a, 1),
+				sketchtest.Bool(tb, a, 2),
+				sketchtest.Bool(tb, a, 3),
+			)
+		},
+		"reviewNotificationTarget": func(tb testing.TB, a []any) any {
+			return ReviewNotificationTarget(
+				sketchtest.Bool(tb, a, 0),
+				sketchtest.Bool(tb, a, 1),
+				sketchtest.Bool(tb, a, 2),
+				sketchtest.Bool(tb, a, 3),
+				sketchtest.Bool(tb, a, 4),
+			)
+		},
+	}, 65)
 	t.Logf("evaluated %d approvalevidence sketch rows", n)
 }
