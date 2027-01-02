@@ -711,6 +711,16 @@ func allowedTools(grants []broker.Capability) []string {
 			"mcp__"+worldMCPServer+"__workspace-restore",
 		)
 	}
+	for _, g := range live {
+		if g.Effect == broker.EffectWorkspaceRead && daemon.AppRunScopeValid(g.Scope) &&
+			broker.Allows(snap, broker.Requirement{Effect: broker.EffectWorkspaceRead, Scope: g.Scope}).Allowed {
+			out = append(out,
+				"mcp__"+worldMCPServer+"__app-run-list",
+				"mcp__"+worldMCPServer+"__app-run-read",
+			)
+			break
+		}
+	}
 	return out
 }
 

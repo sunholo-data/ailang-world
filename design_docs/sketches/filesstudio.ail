@@ -1,6 +1,6 @@
 module sketches/filesstudio
 
-import std/string (length as strLength, startsWith, contains)
+import std/string (length as strLength, startsWith, contains, substring)
 
 -- Document Studio & App-Run Chaining laws (files <-> docparse).
 -- Pure decisions over decoded extensions, sizes, actions, and app-run: refs.
@@ -145,3 +145,82 @@ tests [
   action == "open-upload" || action == "open-repo"
     || action == "open-run" || action == "save" || action == "export"
 }
+
+-- Row 323 M4: Agent-facing app-run-list / app-run-read MCP capability & bounds laws.
+
+-- Valid Workspace.Read scope for app-run MCP access: either wildcard "app-runs"
+-- or a single-app least-privilege scope "app-runs:<app>" (1..64 char app name,
+-- no path traversal, slashes, or whitespace).
+export func appRunScopeValid(scope: string) -> bool ! {}
+ensures { result == (scope == "app-runs"
+  || (startsWith(scope, "app-runs:")
+    && strLength(scope) >= 10 && strLength(scope) <= 73
+    && not contains(scope, "..") && not contains(scope, "/")
+    && not contains(scope, "\\") && not contains(scope, " ")
+    && not contains(scope, "\t") && not contains(scope, "\n"))) }
+tests [
+  ("app-runs", true),
+  ("app-runs:docparse", true),
+  ("app-runs:bigquery", true),
+  ("app-runs:a", true),
+  ("app-runs:", false),
+  ("worktree", false),
+  ("episode", false),
+  ("app-runs:../etc", false),
+  ("app-runs:a/b", false),
+  ("app-runs:a\\b", false),
+  ("app-runs:a b", false),
+  ("", false)
+]
+{
+  scope == "app-runs"
+    || (startsWith(scope, "app-runs:")
+      && strLength(scope) >= 10 && strLength(scope) <= 73
+      && not contains(scope, "..") && not contains(scope, "/")
+      && not contains(scope, "\\") && not contains(scope, " ")
+      && not contains(scope, "\t") && not contains(scope, "\n"))
+}
+
+-- Whether a granted Workspace.Read scope authorizes reading/listing runs of app.
+export func appRunScopeAllowsApp(scope: string, app: string) -> bool ! {}
+ensures { result == (appRunScopeValid(scope)
+  && strLength(app) >= 1 && strLength(app) <= 64
+  && (scope == "app-runs"
+    || (startsWith(scope, "app-runs:") && substring(scope, 9, strLength(scope)) == app))) }
+tests [
+  (("app-runs", "docparse"), true),
+  (("app-runs", "bigquery"), true),
+  (("app-runs:docparse", "docparse"), true),
+  (("app-runs:docparse", "bigquery"), false),
+  (("app-runs", ""), false),
+  (("app-runs:", "docparse"), false),
+  (("worktree", "docparse"), false),
+  (("app-runs:../docparse", "../docparse"), false)
+]
+{
+  appRunScopeValid(scope)
+    && strLength(app) >= 1 && strLength(app) <= 64
+    && (scope == "app-runs"
+      || (startsWith(scope, "app-runs:") && substring(scope, 9, strLength(scope)) == app))
+}
+
+-- Bounded app-run-list page size (1..100).
+export func appRunListLimitOk(limit: int) -> bool ! {}
+ensures { result == (limit >= 1 && limit <= 100) }
+tests [(1, true), (20, true), (100, true), (0, false), (-1, false), (101, false)]
+{ limit >= 1 && limit <= 100 }
+
+-- Bounded app-run-read text character limit (256..131072).
+export func appRunReadMaxCharsOk(maxChars: int) -> bool ! {}
+ensures { result == (maxChars >= 256 && maxChars <= 131072) }
+tests [(256, true), (32768, true), (131072, true), (255, false), (0, false), (131073, false)]
+{ maxChars >= 256 && maxChars <= 131072 }
+
+-- Allowed app-run-read response modes ("text" | "metadata" | "image").
+export func appRunReadModeAllowed(mode: string) -> bool ! {}
+ensures { result == (mode == "text" || mode == "metadata" || mode == "image") }
+tests [
+  ("text", true), ("metadata", true), ("image", true),
+  ("raw", false), ("binary", false), ("", false)
+]
+{ mode == "text" || mode == "metadata" || mode == "image" }

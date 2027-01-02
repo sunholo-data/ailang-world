@@ -509,7 +509,9 @@ REQUIRED_VERIFIED = {
         "ghStateAllowed", "ghLimitClamp"},
     "design_docs/sketches/filesstudio.ail": {
         "formatMode", "exportTargetOk", "exportNeedsDocparse", "defaultExportExt",
-        "contentSizeOk", "runRefShapeOk", "chainDepthOk", "filesActionOk"},
+        "contentSizeOk", "runRefShapeOk", "chainDepthOk", "filesActionOk",
+        "appRunScopeValid", "appRunScopeAllowsApp", "appRunListLimitOk",
+        "appRunReadMaxCharsOk", "appRunReadModeAllowed"},
     "design_docs/sketches/policylaw.ail": {
         "graderCheckRefusal", "graderCwd", "graderTimeout", "graderClass", "presetPinFits",
         "presetPinUsesLong", "upgradeAdmitRefusal", "finishCheckRefusal", "launchModeOf",
@@ -1022,7 +1024,10 @@ import json, sys
 
 rows = {"formatMode": 42, "exportTargetOk": 16, "exportNeedsDocparse": 15,
         "defaultExportExt": 13, "contentSizeOk": 5, "runRefShapeOk": 8,
-        "chainDepthOk": 5, "filesActionOk": 8}
+        "chainDepthOk": 5, "filesActionOk": 8,
+        "appRunScopeValid": 12, "appRunScopeAllowsApp": 8,
+        "appRunListLimitOk": 6, "appRunReadMaxCharsOk": 6,
+        "appRunReadModeAllowed": 6}
 required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
 raw = open(sys.argv[1], encoding="utf-8").read()
 try:

@@ -1131,6 +1131,7 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 		Connectors:           connectors,
 		WorkspaceImages:      d.workspaceImageProvider(),
 		WorkspaceCheckpoints: d.workspaceCheckpointProvider(),
+		AppRuns:              d.appRunProvider(),
 	})
 	if err != nil {
 		return nil, d.abort(StageConfig, "cannot construct the A2A projection", err)

@@ -17,6 +17,12 @@ const (
 
 	maxFilesStudioContentBytes = 4194304 // 4 MiB
 	maxAppRunChainDepth        = 8
+	minAppRunListLimit         = 1
+	maxAppRunListLimit         = 100
+	minAppRunReadMaxChars      = 256
+	maxAppRunReadMaxChars      = 131072
+	appRunScopeWildcard        = "app-runs"
+	appRunScopePrefix          = "app-runs:"
 )
 
 // FilesFormatMode mirrors sketches/filesstudio.formatMode.
@@ -98,6 +104,54 @@ func AppRunChainDepthOk(depth int) bool {
 func FilesActionOk(action string) bool {
 	switch action {
 	case "open-upload", "open-repo", "open-run", "save", "export":
+		return true
+	default:
+		return false
+	}
+}
+
+// AppRunScopeValid mirrors sketches/filesstudio.appRunScopeValid.
+func AppRunScopeValid(scope string) bool {
+	if scope == appRunScopeWildcard {
+		return true
+	}
+	n := utf8.RuneCountInString(scope)
+	return strings.HasPrefix(scope, appRunScopePrefix) &&
+		n >= 10 && n <= 73 &&
+		!strings.Contains(scope, "..") &&
+		!strings.Contains(scope, "/") &&
+		!strings.Contains(scope, "\\") &&
+		!strings.Contains(scope, " ") &&
+		!strings.Contains(scope, "\t") &&
+		!strings.Contains(scope, "\n")
+}
+
+// AppRunScopeAllowsApp mirrors sketches/filesstudio.appRunScopeAllowsApp.
+func AppRunScopeAllowsApp(scope, app string) bool {
+	n := utf8.RuneCountInString(app)
+	if !AppRunScopeValid(scope) || n < 1 || n > 64 {
+		return false
+	}
+	if scope == appRunScopeWildcard {
+		return true
+	}
+	return strings.HasPrefix(scope, appRunScopePrefix) && scope[len(appRunScopePrefix):] == app
+}
+
+// AppRunListLimitOk mirrors sketches/filesstudio.appRunListLimitOk.
+func AppRunListLimitOk(limit int) bool {
+	return limit >= minAppRunListLimit && limit <= maxAppRunListLimit
+}
+
+// AppRunReadMaxCharsOk mirrors sketches/filesstudio.appRunReadMaxCharsOk.
+func AppRunReadMaxCharsOk(maxChars int) bool {
+	return maxChars >= minAppRunReadMaxChars && maxChars <= maxAppRunReadMaxChars
+}
+
+// AppRunReadModeAllowed mirrors sketches/filesstudio.appRunReadModeAllowed.
+func AppRunReadModeAllowed(mode string) bool {
+	switch mode {
+	case "text", "metadata", "image":
 		return true
 	default:
 		return false

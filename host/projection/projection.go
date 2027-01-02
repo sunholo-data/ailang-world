@@ -159,6 +159,10 @@ type Config struct {
 	// WorkspaceCheckpoints optionally exposes the native MCP worktree
 	// checkpoint/restore/diff and episode-summary tools.
 	WorkspaceCheckpoints WorkspaceCheckpointProvider
+	// AppRuns optionally exposes the native MCP `app-run-list` and `app-run-read`
+	// tools for sessions holding a live Workspace.Read grant on `app-runs` or
+	// `app-runs:<app>` (Row 323 M4).
+	AppRuns AppRunProvider
 }
 
 // Handler serves the two projection routes. Both handlers run resolution and
@@ -183,6 +187,7 @@ type Handler struct {
 	connectors           ConnectorProvider
 	workspaceImages      WorkspaceImageProvider
 	workspaceCheckpoints WorkspaceCheckpointProvider
+	appRuns              AppRunProvider
 }
 
 // New validates the config at startup (Decision 6: a zero/negative/omitted
@@ -223,6 +228,7 @@ func New(cfg Config) (*Handler, error) {
 		connectors:           cfg.Connectors,
 		workspaceImages:      cfg.WorkspaceImages,
 		workspaceCheckpoints: cfg.WorkspaceCheckpoints,
+		appRuns:              cfg.AppRuns,
 	}
 	var err error
 	h.mcp, err = newMCPHandler(h, cfg)

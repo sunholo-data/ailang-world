@@ -98,6 +98,9 @@ func (a mcpAdapter) Tools(ctx context.Context, session protocol.Session) ([]prot
 			tools = append(tools, workspaceCheckpointDiffDescriptor(), episodeSummaryDescriptor())
 		}
 	}
+	if a.h.appRuns != nil && a.h.appRuns.CanReadAppRuns(binding) {
+		tools = append(tools, appRunListDescriptor(), appRunReadDescriptor())
+	}
 	if a.h.connectors != nil {
 		ctools, cerr := connectorToolDescriptors(a.h.connectors.Tools(ctx, binding))
 		if cerr != nil {
@@ -123,6 +126,9 @@ func (a mcpAdapter) Invoke(ctx context.Context, session protocol.Session, inv pr
 	}
 	if isWorkspaceCheckpointTool(inv.Name) {
 		return a.invokeWorkspaceCheckpointTool(ctx, binding, inv.Name, inv.Arguments)
+	}
+	if isAppRunTool(inv.Name) {
+		return a.invokeAppRunTool(ctx, binding, inv.Name, inv.Arguments)
 	}
 	if a.h.connectors != nil {
 		if connName, toolName, ok := parseConnectorMCPName(inv.Name); ok {

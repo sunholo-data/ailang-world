@@ -13,7 +13,7 @@ import (
 
 func TestFilesStudioLawDrift(t *testing.T) {
 	laws := sketchtest.Load(t, filepath.Join("..", "..", "design_docs", "sketches", "filesstudio.ail"), "sketches/filesstudio")
-	const wantRows = 112
+	const wantRows = 150
 	count := sketchtest.Replay(t, laws, map[string]sketchtest.Mirror{
 		"formatMode":          func(t testing.TB, a []any) any { return int64(FilesFormatMode(sketchtest.Str(t, a, 0))) },
 		"exportTargetOk":      func(t testing.TB, a []any) any { return FilesExportTargetOk(sketchtest.Str(t, a, 0)) },
@@ -23,6 +23,13 @@ func TestFilesStudioLawDrift(t *testing.T) {
 		"runRefShapeOk":       func(t testing.TB, a []any) any { return AppRunRefShapeOk(sketchtest.Str(t, a, 0)) },
 		"chainDepthOk":        func(t testing.TB, a []any) any { return AppRunChainDepthOk(int(sketchtest.Int(t, a, 0))) },
 		"filesActionOk":       func(t testing.TB, a []any) any { return FilesActionOk(sketchtest.Str(t, a, 0)) },
+		"appRunScopeValid":    func(t testing.TB, a []any) any { return AppRunScopeValid(sketchtest.Str(t, a, 0)) },
+		"appRunScopeAllowsApp": func(t testing.TB, a []any) any {
+			return AppRunScopeAllowsApp(sketchtest.Str(t, a, 0), sketchtest.Str(t, a, 1))
+		},
+		"appRunListLimitOk":     func(t testing.TB, a []any) any { return AppRunListLimitOk(int(sketchtest.Int(t, a, 0))) },
+		"appRunReadMaxCharsOk":  func(t testing.TB, a []any) any { return AppRunReadMaxCharsOk(int(sketchtest.Int(t, a, 0))) },
+		"appRunReadModeAllowed": func(t testing.TB, a []any) any { return AppRunReadModeAllowed(sketchtest.Str(t, a, 0)) },
 	}, wantRows)
 	if count != wantRows {
 		t.Fatalf("parsed %d sketch rows, want exactly %d", count, wantRows)
@@ -41,7 +48,7 @@ func TestFilesStudioLawExportsMatchBinding(t *testing.T) {
 	for _, match := range declaration.FindAllStringSubmatch(string(sketch), -1) {
 		exports = append(exports, match[1])
 	}
-	const wantExports = 8
+	const wantExports = 13
 	if len(exports) != wantExports {
 		t.Errorf("%s declares %d exported functions, want %d: %v", source, len(exports), wantExports, exports)
 	}
