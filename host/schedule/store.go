@@ -364,7 +364,9 @@ func (s *Store) Upsert(spec approval.ScheduleSpec, now time.Time) (ScheduleRecor
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reloadIfChangedLocked()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return ScheduleRecord{}, err
+	}
 
 	rec, exists := s.data.Schedules[spec.ID]
 	if !exists {
@@ -388,7 +390,9 @@ func (s *Store) Upsert(spec approval.ScheduleSpec, now time.Time) (ScheduleRecor
 func (s *Store) Remove(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reloadIfChangedLocked()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return err
+	}
 	if _, ok := s.data.Schedules[id]; !ok {
 		return fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
@@ -404,7 +408,9 @@ func (s *Store) SetPaused(id string, paused bool, reason string, now time.Time) 
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reloadIfChangedLocked()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return ScheduleRecord{}, err
+	}
 	rec, ok := s.data.Schedules[id]
 	if !ok {
 		return ScheduleRecord{}, fmt.Errorf("%w: %s", ErrNotFound, id)
@@ -439,7 +445,9 @@ func (s *Store) SetAwaitingReview(id, episodeID string, now time.Time) (Schedule
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reloadIfChangedLocked()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return ScheduleRecord{}, err
+	}
 	rec, ok := s.data.Schedules[id]
 	if !ok {
 		return ScheduleRecord{}, fmt.Errorf("%w: %s", ErrNotFound, id)
@@ -484,7 +492,9 @@ func (s *Store) RecordDelivery(id, commitSHA, status string, prNumber int, prURL
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reloadIfChangedLocked()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return err
+	}
 	rec, ok := s.data.Schedules[id]
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNotFound, id)
@@ -685,6 +695,8 @@ type DueRefusal struct {
 // It checks: existence, pause state, overlap guard, preset digest drift,
 // circuit breaker, multi-window quotas, and trigger timing.
 //
+// A failed reload leaves the schedule unevaluated so stale state cannot
+// authorize a launch or overwrite the file with an automatic pause.
 // If preset drift triggers PauseOnDrift, the schedule is auto-paused and persisted.
 func (s *Store) EvaluateDue(id string, currentPresetSHA string, activeLive bool, now time.Time) (bool, DueRefusal) {
 	nowUTC := now.UTC()
@@ -692,7 +704,9 @@ func (s *Store) EvaluateDue(id string, currentPresetSHA string, activeLive bool,
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reloadIfChangedLocked()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return false, DueRefusal{Text: err.Error()}
+	}
 
 	rec, ok := s.data.Schedules[id]
 	if !ok {
@@ -784,7 +798,9 @@ func (s *Store) recordStart(scheduleID, episodeID, presetUsed, cloudExecution, c
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reloadIfChangedLocked()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return err
+	}
 	rec, ok := s.data.Schedules[scheduleID]
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
@@ -836,7 +852,9 @@ func (s *Store) RecordSkip(scheduleID, reason string, now time.Time) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reloadIfChangedLocked()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return err
+	}
 	rec, ok := s.data.Schedules[scheduleID]
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
@@ -871,7 +889,9 @@ func (s *Store) RecordQuotaFailover(scheduleID, episodeID, reason string, now ti
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reloadIfChangedLocked()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return err
+	}
 	rec, ok := s.data.Schedules[scheduleID]
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
@@ -926,7 +946,9 @@ func (s *Store) RecordFinish(scheduleID, episodeID string, succeeded bool, costU
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reloadIfChangedLocked()
+	if err := s.reloadIfChangedLocked(); err != nil {
+		return err
+	}
 	rec, ok := s.data.Schedules[scheduleID]
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNotFound, scheduleID)
