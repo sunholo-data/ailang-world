@@ -33,6 +33,19 @@ func TestA2UICardHeaderReadability(t *testing.T) {
 	}
 }
 
+func TestA2UIClaimedBadgeContrast(t *testing.T) {
+	// Unbound data must be identifiable without hovering, even in dense tables.
+	css := readAppFile(t, "a2ui.css")
+	_, badge, found := strings.Cut(css, "\n.a2ui-claimed {")
+	badge, _, _ = strings.Cut(badge, "}")
+	if !found || !strings.Contains(badge, "color: var(--sub);") || !strings.Contains(badge, "background: var(--panel);") {
+		t.Error("CLAIMED should use the readable secondary text and panel pair")
+	}
+	if regexp.MustCompile(`\.a2ui-claimed\s*\{[^}]*opacity:\s*0?\.`).MatchString(css) {
+		t.Error("dimming CLAIMED reduces provenance contrast in Paper and Night")
+	}
+}
+
 func TestHeadsInspectionOverridesInlineDepth(t *testing.T) {
 	css := readAppFile(t, "head-inspect.css")
 	// Only the inspected HTML card should rise above its neighbors. SVG
