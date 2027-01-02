@@ -493,7 +493,7 @@ func (e serviceEnv) changeRunner(verb string, args []string) error {
 		return err
 	}
 	if verb == "cancel" {
-		return runnerCancel(c, args[0], e.terminal.now())
+		return e.cancelRunnerAction(c, args[0], e.terminal.now())
 	}
 	if err := e.checkRunnerPair(c); err != nil {
 		return err

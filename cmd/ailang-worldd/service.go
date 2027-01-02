@@ -117,6 +117,11 @@ type serviceEnv struct {
 
 	// hostsInit refreshes host launcher configs after upgrade (service_upgrade.go).
 	hostsInit func(binary string, args []string, home string) ([]byte, error)
+
+	// Default-off internal onboarding runner seams (row 269 S3d; public enablement is S3e E4).
+	onboardingEnabled    bool
+	onboardingOps        *onboardingFileOps
+	onboardingBeforeGate func(onboardingPublishGate) error
 }
 
 func realServiceEnv() serviceEnv {
