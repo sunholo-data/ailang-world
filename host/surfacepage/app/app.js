@@ -1885,7 +1885,7 @@
     return slash > 0 ? clean.slice(0, slash) : '(worktree root)';
   }
 
-  const LIVE_READ_TOOLS = /^(?:ailang-read|workspace-read|workspace-read-image|workspace-list|workspace-search|workspace-glob|workspace-grep|workspace-stat|workspace-checkpoint-diff|read|read_file|list_dir|find_by_name|grep|grep_search|glob|search|ls|cat|stat|episode-summary)$/i;
+  const LIVE_READ_TOOLS = /^(?:ailang-read|workspace-read|workspace-read-image|workspace-list|workspace-search|workspace-glob|workspace-grep|workspace-stat|workspace-checkpoint-diff|app-run-list|app-run-read|read|read_file|list_dir|find_by_name|grep|grep_search|glob|search|ls|cat|stat|episode-summary)$/i;
 
   function liveCheckpointKind(item) {
     if (!item || typeof item !== 'object') return '';

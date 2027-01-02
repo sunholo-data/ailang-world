@@ -428,6 +428,14 @@ func TestEpisodeStartDefaultGrantsAndAllowedTools(t *testing.T) {
 	if len(only) != 1 || strings.Join(allowedTools(only), ",") != "mcp__world__ailang-read,mcp__world__workspace-search,mcp__world__workspace-list,mcp__world__workspace-read-image,mcp__world__workspace-checkpoint-diff,mcp__world__episode-summary" {
 		t.Fatalf("explicit grants = %v, tools %v", only, allowedTools(only))
 	}
+	onlyAppRuns, _ := episodeStartGrants("", []string{"Workspace.Read=app-runs:10"}, 50, true)
+	if got := strings.Join(allowedTools(onlyAppRuns), ","); got != "mcp__world__app-run-list,mcp__world__app-run-read" {
+		t.Fatalf("app-runs wildcard tools = %q, want app-run-list,app-run-read", got)
+	}
+	onlyDocparseRuns, _ := episodeStartGrants("", []string{"Workspace.Read=app-runs:docparse:5"}, 50, true)
+	if got := strings.Join(allowedTools(onlyDocparseRuns), ","); got != "mcp__world__app-run-list,mcp__world__app-run-read" {
+		t.Fatalf("app-runs:docparse tools = %q, want app-run-list,app-run-read", got)
+	}
 }
 
 // worldToolAccess is the manifest's (tool, access requirement) table: effect, scope and
