@@ -258,6 +258,22 @@ const pending = new Set(['mission-nightly-42']);
   assert(stateIds.has('proj-0-base'), 'shared baseline preserved');
 }
 
+// 3b. Row 296(b): high-signal scheduled Review Briefs stay visible while routine [fyi] runs hide
+{
+  const fyiSched = { id: 's-fyi', kind: 'open', episode: 'sched-20270102t050000z-aaaa1111', title: 'Review Brief · Nightly Audit', signalTag: '[fyi]', signalTier: 'fyi', open: { sessionLive: false, state: 'ended' } };
+  const gapSched = { id: 's-gap', kind: 'open', episode: 'sched-20270102t050500z-bbbb2222', title: '[ROADMAP-GAP] Review Brief · World Mission', open: { sessionLive: false, state: 'ended' } };
+  const decSched = { id: 's-dec', kind: 'open', episode: 'sched-20270102t051000z-cccc3333', title: 'Review Brief · World Mission', signalTag: '[DECISION]', signalTier: 'high', open: { sessionLive: false, state: 'ended' } };
+  const dgSched = { id: 's-dg', kind: 'open', episode: 'sched-20270102t051500z-dddd4444', title: '[DOWNGRADED] Review Brief · Docs Mission', open: { sessionLive: false, state: 'ended' } };
+  assert.equal(pf.hasHighSignalTag(fyiSched), false);
+  assert.equal(pf.hasHighSignalTag(gapSched), true);
+  assert.equal(pf.hasHighSignalTag(decSched), true);
+  assert.equal(pf.hasHighSignalTag(dgSched), true);
+  assert.equal(pf.shouldHideScheduledState(fyiSched), true, 'routine [fyi] scheduled episode stays quiet');
+  assert.equal(pf.shouldHideScheduledState(gapSched), false, '[ROADMAP-GAP] scheduled episode must stay visible');
+  assert.equal(pf.shouldHideScheduledState(decSched), false, '[DECISION] scheduled episode must stay visible');
+  assert.equal(pf.shouldHideScheduledState(dgSched), false, '[DOWNGRADED] scheduled episode must stay visible');
+}
+
 // 4. Pinning persistence under world.pinnedProjects.v1 + safe try/catch fallback
 {
   const store = makeStorage();

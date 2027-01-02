@@ -4405,7 +4405,7 @@
   const HIDE_SCHEDULED_STORAGE_KEY = 'world.hideScheduled.v1';
   const PROJECT_FILTER_ACTIVE_THRESHOLD = 4;
   const PROJECT_RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
-  const ROUTINE_SCHEDULED_PREFIXES = Object.freeze(['docs-mission', 'mission-', 'heartbeat', 'ple-']);
+  const ROUTINE_SCHEDULED_PREFIXES = Object.freeze(['sched-', 'docs-mission', 'mission-', 'heartbeat', 'ple-']);
 
   function resolveStorage(storage) {
     if (storage !== undefined) return storage;
@@ -4483,8 +4483,38 @@
     );
   }
 
+  const HIGH_SIGNAL_REVIEW_TAGS = Object.freeze([
+    '[DECISION]',
+    '[ROADMAP-GAP]',
+    '[NEEDS-DESIGN]',
+    '[QUESTION]',
+    '[DELIVERY-FAILED]',
+    '[DOWNGRADED]',
+    '[REVIEW-HOLD]',
+    '[FAILED]',
+  ]);
+
+  function hasHighSignalTag(s) {
+    if (!s || typeof s !== 'object') return false;
+    if (s.signalTier === 'high' || s.open?.signalTier === 'high') return true;
+    const explicit = [s.signalTag, s.open?.signalTag];
+    for (const raw of explicit) {
+      if (typeof raw === 'string' && HIGH_SIGNAL_REVIEW_TAGS.includes(raw.trim())) return true;
+    }
+    const labels = [s.title, s.label, s.open?.label];
+    for (const raw of labels) {
+      if (typeof raw !== 'string') continue;
+      const t = raw.trim();
+      if (!t) continue;
+      for (const tag of HIGH_SIGNAL_REVIEW_TAGS) {
+        if (t.startsWith(tag)) return true;
+      }
+    }
+    return false;
+  }
+
   function isProtectedEpisodeState(s, pendingEpisodes = new Set()) {
-    return isLiveEpisodeState(s) || isPendingEpisodeState(s, pendingEpisodes) || isFailedEpisodeState(s);
+    return isLiveEpisodeState(s) || isPendingEpisodeState(s, pendingEpisodes) || isFailedEpisodeState(s) || hasHighSignalTag(s);
   }
 
   function isRoutineScheduledEpisode(s) {
@@ -5023,7 +5053,7 @@
     projectFilter: {
       PINNED_PROJECTS_STORAGE_KEY, HIDE_SCHEDULED_STORAGE_KEY, PROJECT_FILTER_ACTIVE_THRESHOLD, ROUTINE_SCHEDULED_PREFIXES,
       loadPinnedProjects, savePinnedProjects, togglePinnedProject, loadHideScheduled, saveHideScheduled,
-      isLiveEpisodeState, isPendingEpisodeState, isFailedEpisodeState, isProtectedEpisodeState, isRoutineScheduledEpisode, shouldHideScheduledState, isWorldAuditedState,
+      isLiveEpisodeState, isPendingEpisodeState, isFailedEpisodeState, hasHighSignalTag, isProtectedEpisodeState, isRoutineScheduledEpisode, shouldHideScheduledState, isWorldAuditedState,
       summarizeProjects, filterProjectsAndModel, renderProjectFilterBar, syncProjectDisclosure,
     },
     osLauncher: {

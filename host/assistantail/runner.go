@@ -554,6 +554,47 @@ func EstimateCloudRunCostMicroUSD(durationSec, vcpu, memGiB int) int64 {
 	}
 	return (int64(durationSec) * (int64(vcpu)*240 + int64(memGiB)*25)) / 10
 }
+
+// ReviewBriefSignalTag mirrors assistantail/policy.reviewBriefSignalTag (bound by policy_drift_test.go).
+func ReviewBriefSignalTag(hasDecision, hasRoadmapGap, hasNeedsDesign, hasQuestion, deliveryDowngraded, deliveryFailed, awaitingReview, outcomeFailed bool) string {
+	switch {
+	case hasDecision:
+		return "[DECISION]"
+	case hasRoadmapGap:
+		return "[ROADMAP-GAP]"
+	case hasNeedsDesign:
+		return "[NEEDS-DESIGN]"
+	case hasQuestion:
+		return "[QUESTION]"
+	case deliveryFailed:
+		return "[DELIVERY-FAILED]"
+	case deliveryDowngraded:
+		return "[DOWNGRADED]"
+	case awaitingReview:
+		return "[REVIEW-HOLD]"
+	case outcomeFailed:
+		return "[FAILED]"
+	default:
+		return "[fyi]"
+	}
+}
+
+// ReviewBriefSignalTier mirrors assistantail/policy.reviewBriefSignalTier (bound by policy_drift_test.go).
+func ReviewBriefSignalTier(tag string) string {
+	switch tag {
+	case "[DECISION]", "[ROADMAP-GAP]", "[NEEDS-DESIGN]", "[QUESTION]",
+		"[DELIVERY-FAILED]", "[DOWNGRADED]", "[REVIEW-HOLD]", "[FAILED]":
+		return "high"
+	default:
+		return "fyi"
+	}
+}
+
+// ScheduleDeliveryNeedsNotice mirrors assistantail/policy.scheduleDeliveryNeedsNotice (bound by policy_drift_test.go).
+func ScheduleDeliveryNeedsNotice(deliveryStatus string, awaitingReview bool) bool {
+	return awaitingReview || deliveryStatus == "downgraded_to_draft" || deliveryStatus == "delivery_failed"
+}
+
 // EvaluateEpisodeStatuses classifies a batch of episodes via live AILANG
 // assistantail/policy.ail. Fails closed (returns an error) if AILANG is
 // unavailable or returns an error; there is no Go fallback.

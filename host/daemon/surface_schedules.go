@@ -66,6 +66,10 @@ type surfaceScheduleItem struct {
 	LastPRNumber          int                          `json:"last_pr_number,omitempty"`
 	LastPRURL             string                       `json:"last_pr_url,omitempty"`
 	LastDeliveryNote      string                       `json:"last_delivery_note,omitempty"`
+	LastSignalTag         string                       `json:"last_signal_tag,omitempty"`
+	LastSignalTier        string                       `json:"last_signal_tier,omitempty"`
+	LastSignalEpisode     string                       `json:"last_signal_episode,omitempty"`
+	LastSignalSummary     string                       `json:"last_signal_summary,omitempty"`
 	LastWorldReport       *schedule.WorldReportSummary `json:"last_world_report,omitempty"`
 	RunnerKind            string                       `json:"runner_kind"`
 	CloudJob              string                       `json:"cloud_job,omitempty"`
@@ -752,6 +756,7 @@ func (d *Daemon) noteEarlyEnd(id, ep, why string, now int64) {
 
 func (d *Daemon) forgetScheduleRefusals(id string) {
 	d.noteEarlyEnd(id, "", "", 0)
+	d.forgetScheduleBriefSignal(id)
 	d.logScheduleRefusal(id, "not evaluated", "", "")
 	d.logScheduleRefusal(id, "record block failed", "", "")
 	d.logScheduleRefusal(id, "episode unread", "", "")
@@ -1366,9 +1371,6 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				if err != nil {
 					return false
 				}
-				if !operator {
-					d.presentFinishedScheduledEpisode(ctx, rec, finishedEpisode, rec.LastOutcome)
-				}
 				if everMinted && !operator {
 					branchMode := effectiveBranchMode(rec.Spec)
 					deliveryMode := effectiveDeliveryMode(rec.Spec)
@@ -1423,15 +1425,18 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					d.forgetScheduleRefusals(id)
 					return false
 				}
-				if !operator && len(rec.Spec.OutboxInboxes) > 0 {
+				if !operator {
 					summaryMD, _ := d.uiNoteClaimText(ctx, finishedEpisode, nowUTC)
-					d.emitSettlementOutbox(ctx, rec, settlementOutboxInput{
-						EpisodeID:    finishedEpisode,
-						SummaryMD:    summaryMD,
-						DeliveryNote: rec.LastDeliveryNote,
-						PRURL:        rec.LastPRURL,
-						OriginInbox:  outboxOriginInbox(rec.Spec),
-					})
+					d.presentFinishedScheduledEpisodeWithSummary(ctx, rec, finishedEpisode, rec.LastOutcome, summaryMD)
+					if len(rec.Spec.OutboxInboxes) > 0 {
+						d.emitSettlementOutbox(ctx, rec, settlementOutboxInput{
+							EpisodeID:    finishedEpisode,
+							SummaryMD:    summaryMD,
+							DeliveryNote: rec.LastDeliveryNote,
+							PRURL:        rec.LastPRURL,
+							OriginInbox:  outboxOriginInbox(rec.Spec),
+						})
+					}
 				}
 			}
 			return true
@@ -1672,6 +1677,7 @@ func (d *Daemon) buildSurfaceScheduleItem(st *schedule.Store, rec schedule.Sched
 	wait, found := d.earlyEnd.waits[rec.Spec.ID]
 	d.schedulerMu.Unlock()
 	runnerKind, cloudJob, cloudExec := d.scheduleRunnerInfo(rec)
+	briefSig := d.scheduleBriefSignalFor(rec)
 	item := surfaceScheduleItem{
 		Blocked:               rec.Blocked,
 		Spec:                  rec.Spec,
@@ -1688,6 +1694,10 @@ func (d *Daemon) buildSurfaceScheduleItem(st *schedule.Store, rec schedule.Sched
 		LastPRNumber:          rec.LastPRNumber,
 		LastPRURL:             rec.LastPRURL,
 		LastDeliveryNote:      rec.LastDeliveryNote,
+		LastSignalTag:         briefSig.Tag,
+		LastSignalTier:        briefSig.Tier,
+		LastSignalEpisode:     briefSig.EpisodeID,
+		LastSignalSummary:     briefSig.Summary,
 		LastWorldReport:       rec.LastWorldReport,
 		RunnerKind:            runnerKind,
 		CloudJob:              cloudJob,

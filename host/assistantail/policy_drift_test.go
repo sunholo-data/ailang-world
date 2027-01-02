@@ -285,3 +285,43 @@ func TestPolicyHeadroomRoutingAndCloudCostDrift(t *testing.T) {
 		t.Fatalf("replayed %d rows, want %d", count, wantRows)
 	}
 }
+
+func TestPolicyReviewBriefSignalLawsDrift(t *testing.T) {
+	allLaws := sketchtest.Load(t, "policy.ail", "assistantail/policy")
+	subset := map[string][]sketchtest.Row{}
+	for _, name := range []string{
+		"reviewBriefSignalTag",
+		"reviewBriefSignalTier",
+		"scheduleDeliveryNeedsNotice",
+	} {
+		rows, ok := allLaws[name]
+		if !ok {
+			t.Fatalf("missing law %q in policy.ail", name)
+		}
+		subset[name] = rows
+	}
+	const wantRows = 12 + 12 + 8 // 32 inline test rows
+	count := sketchtest.Replay(t, subset, map[string]sketchtest.Mirror{
+		"reviewBriefSignalTag": func(t testing.TB, a []any) any {
+			return ReviewBriefSignalTag(
+				sketchtest.Bool(t, a, 0),
+				sketchtest.Bool(t, a, 1),
+				sketchtest.Bool(t, a, 2),
+				sketchtest.Bool(t, a, 3),
+				sketchtest.Bool(t, a, 4),
+				sketchtest.Bool(t, a, 5),
+				sketchtest.Bool(t, a, 6),
+				sketchtest.Bool(t, a, 7),
+			)
+		},
+		"reviewBriefSignalTier": func(t testing.TB, a []any) any {
+			return ReviewBriefSignalTier(sketchtest.Str(t, a, 0))
+		},
+		"scheduleDeliveryNeedsNotice": func(t testing.TB, a []any) any {
+			return ScheduleDeliveryNeedsNotice(sketchtest.Str(t, a, 0), sketchtest.Bool(t, a, 1))
+		},
+	}, wantRows)
+	if count != wantRows {
+		t.Fatalf("replayed %d rows, want %d", count, wantRows)
+	}
+}

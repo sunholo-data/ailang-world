@@ -971,6 +971,106 @@ tests [
   else (durationSec * (vcpu * 240 + memGiB * 25)) / 10
 }
 
+export func reviewBriefSignalTag(
+  hasDecision: bool,
+  hasRoadmapGap: bool,
+  hasNeedsDesign: bool,
+  hasQuestion: bool,
+  deliveryDowngraded: bool,
+  deliveryFailed: bool,
+  awaitingReview: bool,
+  outcomeFailed: bool
+) -> string ! {}
+ensures {
+  result == (
+    if hasDecision then "[DECISION]"
+    else if hasRoadmapGap then "[ROADMAP-GAP]"
+    else if hasNeedsDesign then "[NEEDS-DESIGN]"
+    else if hasQuestion then "[QUESTION]"
+    else if deliveryFailed then "[DELIVERY-FAILED]"
+    else if deliveryDowngraded then "[DOWNGRADED]"
+    else if awaitingReview then "[REVIEW-HOLD]"
+    else if outcomeFailed then "[FAILED]"
+    else "[fyi]"
+  )
+}
+tests [
+  ((true, true, true, true, true, true, true, true), "[DECISION]"),
+  ((false, true, true, true, true, true, true, true), "[ROADMAP-GAP]"),
+  ((false, false, true, true, true, true, true, true), "[NEEDS-DESIGN]"),
+  ((false, false, false, true, true, true, true, true), "[QUESTION]"),
+  ((false, false, false, false, true, true, true, true), "[DELIVERY-FAILED]"),
+  ((false, false, false, false, true, false, true, true), "[DOWNGRADED]"),
+  ((false, false, false, false, false, false, true, true), "[REVIEW-HOLD]"),
+  ((false, false, false, false, false, false, false, true), "[FAILED]"),
+  ((false, false, false, false, false, false, false, false), "[fyi]"),
+  ((true, false, false, false, false, false, false, false), "[DECISION]"),
+  ((false, true, false, false, false, false, false, false), "[ROADMAP-GAP]"),
+  ((false, false, false, false, true, false, false, false), "[DOWNGRADED]")
+]
+{
+  if hasDecision then "[DECISION]"
+  else if hasRoadmapGap then "[ROADMAP-GAP]"
+  else if hasNeedsDesign then "[NEEDS-DESIGN]"
+  else if hasQuestion then "[QUESTION]"
+  else if deliveryFailed then "[DELIVERY-FAILED]"
+  else if deliveryDowngraded then "[DOWNGRADED]"
+  else if awaitingReview then "[REVIEW-HOLD]"
+  else if outcomeFailed then "[FAILED]"
+  else "[fyi]"
+}
+
+export func reviewBriefSignalTier(tag: string) -> string ! {}
+ensures {
+  (result == "high" || result == "fyi") &&
+  result == (
+    if tag == "[DECISION]" || tag == "[ROADMAP-GAP]" || tag == "[NEEDS-DESIGN]" ||
+       tag == "[QUESTION]" || tag == "[DELIVERY-FAILED]" || tag == "[DOWNGRADED]" ||
+       tag == "[REVIEW-HOLD]" || tag == "[FAILED]"
+    then "high"
+    else "fyi"
+  )
+}
+tests [
+  ("[DECISION]", "high"),
+  ("[ROADMAP-GAP]", "high"),
+  ("[NEEDS-DESIGN]", "high"),
+  ("[QUESTION]", "high"),
+  ("[DELIVERY-FAILED]", "high"),
+  ("[DOWNGRADED]", "high"),
+  ("[REVIEW-HOLD]", "high"),
+  ("[FAILED]", "high"),
+  ("[fyi]", "fyi"),
+  ("", "fyi"),
+  ("[decision]", "fyi"),
+  ("[UNKNOWN]", "fyi")
+]
+{
+  if tag == "[DECISION]" || tag == "[ROADMAP-GAP]" || tag == "[NEEDS-DESIGN]" ||
+     tag == "[QUESTION]" || tag == "[DELIVERY-FAILED]" || tag == "[DOWNGRADED]" ||
+     tag == "[REVIEW-HOLD]" || tag == "[FAILED]"
+  then "high"
+  else "fyi"
+}
+
+export func scheduleDeliveryNeedsNotice(deliveryStatus: string, awaitingReview: bool) -> bool ! {}
+ensures {
+  result == (awaitingReview || deliveryStatus == "downgraded_to_draft" || deliveryStatus == "delivery_failed")
+}
+tests [
+  (("downgraded_to_draft", false), true),
+  (("delivery_failed", false), true),
+  (("merged", true), true),
+  (("merged", false), false),
+  (("draft_pr", false), false),
+  (("awaiting_ci", false), false),
+  (("no_changes", false), false),
+  (("", false), false)
+]
+{
+  awaitingReview || deliveryStatus == "downgraded_to_draft" || deliveryStatus == "delivery_failed"
+}
+
 func truncStr(s: string, maxLen: int) -> string ! {} {
   if strLength(s) <= maxLen then s else substring(s, 0, maxLen)
 }

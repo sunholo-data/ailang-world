@@ -40,11 +40,41 @@
 
   const FILTER_MODES = Object.freeze([
     Object.freeze({ id: 'all', label: 'All' }),
+    Object.freeze({ id: 'attention', label: 'Attention' }),
     Object.freeze({ id: 'active', label: 'Active' }),
     Object.freeze({ id: 'running', label: 'Running' }),
     Object.freeze({ id: 'paused', label: 'Paused' }),
     Object.freeze({ id: 'capped', label: 'At Cap / High' }),
   ]);
+
+  const HIGH_SIGNAL_TAGS = new Set([
+    '[DECISION]',
+    '[ROADMAP-GAP]',
+    '[NEEDS-DESIGN]',
+    '[QUESTION]',
+    '[DELIVERY-FAILED]',
+    '[DOWNGRADED]',
+    '[REVIEW-HOLD]',
+    '[FAILED]',
+  ]);
+
+  const SUMMARY_HIGH_SIGNAL_TAGS = new Set([
+    '[DECISION]',
+    '[ROADMAP-GAP]',
+    '[NEEDS-DESIGN]',
+    '[QUESTION]',
+  ]);
+
+  // Mirrors Z3-verified assistantail/policy.reviewBriefSignalTier(tag).
+  function reviewBriefSignalTier(tag) {
+    return HIGH_SIGNAL_TAGS.has(String(tag || '').trim()) ? 'high' : 'fyi';
+  }
+
+  // Mirrors Z3-verified assistantail/policy.scheduleDeliveryNeedsNotice(deliveryStatus, awaitingReview).
+  function scheduleDeliveryNeedsNotice(deliveryStatus, awaitingReview) {
+    const st = String(deliveryStatus || '').trim();
+    return Boolean(awaitingReview) || st === 'downgraded_to_draft' || st === 'delivery_failed';
+  }
 
   const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
   const GITHUB_PR_RE = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/pull\/\d+(?:[/?#].*)?$/;
@@ -367,6 +397,48 @@
       });
     }
 
+    const deliveryStatus = String(item?.last_delivery_status || '').trim();
+    const deliveryNote = String(item?.last_delivery_note || '').trim();
+    if (deliveryStatus === 'downgraded_to_draft') {
+      const actions = [];
+      if (isSafeGitHubPRURL(item?.last_pr_url)) {
+        actions.push({ kind: 'pr_link', label: 'Open draft PR →', url: String(item.last_pr_url).trim() });
+      }
+      if (!item?.awaiting_review_episode && item?.last_signal_episode) {
+        actions.push({ kind: 'episode', label: 'Review brief →', episode: String(item.last_signal_episode).trim() });
+      }
+      notices.push({
+        tone: 'warn',
+        text: `Delivery downgraded to draft PR${deliveryNote ? ': ' + deliveryNote : ''}`,
+        actions,
+      });
+    } else if (deliveryStatus === 'delivery_failed') {
+      const actions = [];
+      if (item?.last_signal_episode) {
+        actions.push({ kind: 'episode', label: 'Review brief →', episode: String(item.last_signal_episode).trim() });
+      }
+      notices.push({
+        tone: 'err',
+        text: `Delivery failed${deliveryNote ? ': ' + deliveryNote : ''}`,
+        actions,
+      });
+    }
+
+    const signalTag = String(item?.last_signal_tag || '').trim();
+    const signalSummary = String(item?.last_signal_summary || '').trim();
+    if (SUMMARY_HIGH_SIGNAL_TAGS.has(signalTag)) {
+      const ep = String(item?.last_signal_episode || item?.awaiting_review_episode || '').trim();
+      const actions = ep ? [{ kind: 'episode', label: 'Review brief →', episode: ep }] : [];
+      const text = signalSummary && signalSummary.startsWith(signalTag)
+        ? signalSummary
+        : `${signalTag} raised in Review Brief${signalSummary ? ': ' + signalSummary : ''}`;
+      notices.push({
+        tone: 'warn',
+        text,
+        actions,
+      });
+    }
+
     if (item?.early_end_wait && item.early_end_wait.reason) {
       const r = String(item.early_end_wait.reason);
       const text = r === 'count_absent'
@@ -453,6 +525,11 @@
     const blockedKind = String(item?.blocked?.kind || '').trim();
     const blockedDetail = String(item?.blocked?.detail || '').trim();
     const awaitingEp = String(item?.awaiting_review_episode || '').trim();
+    const deliveryStatus = String(item?.last_delivery_status || '').trim();
+    const deliveryNeedsNotice = scheduleDeliveryNeedsNotice(deliveryStatus, Boolean(awaitingEp));
+    const signalTag = String(item?.last_signal_tag || '').trim();
+    const signalTier = String(item?.last_signal_tier || '').trim() || (signalTag ? reviewBriefSignalTier(signalTag) : '');
+    const hasHighSignal = signalTier === 'high' || reviewBriefSignalTier(signalTag) === 'high';
     const tiers = scheduleQuotaTiers(item);
     const isCapped = tiers.daily === 'capped' || tiers.weekly === 'capped' || tiers.monthly === 'capped';
     const isHighOrCapped = isCapped || tiers.daily === 'warn' || tiers.weekly === 'warn' || tiers.monthly === 'warn';
@@ -480,9 +557,17 @@
       status = 'awaiting_review';
       label = 'awaiting review';
       tone = 'warn';
+    } else if (deliveryStatus === 'downgraded_to_draft') {
+      status = 'downgraded';
+      label = 'draft downgraded';
+      tone = 'warn';
+    } else if (deliveryStatus === 'delivery_failed') {
+      status = 'delivery_failed';
+      label = 'delivery failed';
+      tone = 'err';
     }
 
-    const needsAttention = paused || breakerPaused || isCapped || Boolean(blockedKind);
+    const needsAttention = paused || breakerPaused || isCapped || Boolean(blockedKind) || deliveryNeedsNotice || hasHighSignal;
     return {
       status,
       label,
@@ -494,6 +579,10 @@
       blockedKind,
       blockedDetail,
       awaitingEp,
+      deliveryNeedsNotice,
+      signalTag,
+      signalTier,
+      hasHighSignal,
       tiers,
       isCapped,
       isHighOrCapped,
@@ -596,6 +685,7 @@
     const q = String(query || '').trim().toLowerCase();
     return list.filter(item => {
       const info = scheduleStatusInfo(item);
+      if (filter === 'attention' && !info.needsAttention) return false;
       if (filter === 'active' && info.paused) return false;
       if (filter === 'running' && !info.running) return false;
       if (filter === 'paused' && !info.paused) return false;
@@ -612,6 +702,9 @@
         spec.trigger_kind,
         spec.cron_expr,
         item?.last_delivery_status,
+        item?.last_delivery_note,
+        item?.last_signal_tag,
+        item?.last_signal_summary,
         item?.blocked?.kind,
         item?.blocked?.detail,
         item?.pause_reason,
@@ -1632,6 +1725,12 @@
               link.href = `/surface/repos?preset=${encodeURIComponent(act.preset)}`;
               link.setAttribute('data-unblock-allowance', act.preset);
               actWrap.append(link);
+            } else if (act.kind === 'pr_link' && isSafeGitHubPRURL(act.url)) {
+              const link = el('a', 'sched-notice-link', act.label);
+              link.href = act.url;
+              link.target = '_blank';
+              link.rel = 'noopener noreferrer';
+              actWrap.append(link);
             } else if (act.kind === 'episode' && act.episode) {
               const link = el('a', 'sched-notice-link', act.label);
               link.href = `/surface#review/${encodeURIComponent(act.episode)}`;
@@ -2293,6 +2392,8 @@
     FILTER_MODES,
     quotaTier,
     quotaPercent,
+    reviewBriefSignalTier,
+    scheduleDeliveryNeedsNotice,
     providerQuotaStatusMeta,
     summarizeProviderReason,
     buildScheduleNotices,
