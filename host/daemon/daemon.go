@@ -1045,6 +1045,7 @@ func newDaemon(ctx, phaseParent context.Context, registryBudget time.Duration, c
 	connectors := newDaemonConnectors(cfg.ConnectorsDir, workspace, d.errLog)
 	connectors.store = d.store
 	connectors.commitBudget = d.commitBudget
+	connectors.appRunsMu = &d.appRunsMu
 	connectors.setDBPath(cfg.DBPath)
 	d.connectors = connectors
 	if (cfg.WorkspaceRoot == "") != (cfg.ToolAilangBin == "") {

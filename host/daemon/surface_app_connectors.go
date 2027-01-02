@@ -836,6 +836,9 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 				if shotRec != nil {
 					shotResp = shotRec.Response
 					callRec.DurationMS += shotRec.DurationMS
+					if len(shotRec.CapturedArtifacts) > 0 {
+						callRec.CapturedArtifacts = append(callRec.CapturedArtifacts, shotRec.CapturedArtifacts...)
+					}
 				}
 				merged := mergeBrowserSnapshotAndScreenshot(navURL, callRec.Response, shotResp, shotErr)
 				if merged != "" {
@@ -975,20 +978,16 @@ func (d *Daemon) handleSurfaceAppConnectorCall(w http.ResponseWriter, r *http.Re
 		rec.PreviewJSON = boundedUTF8Preview(previewBytes, maxAppRunPreviewBytes)
 		runRef = formatAppRunRef(cfg.Name, runID, "output.json")
 
-		if cfg.Name == "browser" {
-			if imgBytes, imgExt, ok := extractFirstMCPImageBytes(redactedResp); ok {
-				imgName := "screenshot" + imgExt
-				if wErr := os.WriteFile(filepath.Join(outputsDir, imgName), imgBytes, 0o600); wErr == nil {
-					imgSum := sha256.Sum256(imgBytes)
-					rec.Outputs = append(rec.Outputs, AppRunArtifact{
-						Name:        imgName,
-						Bytes:       int64(len(imgBytes)),
-						SHA256:      hex.EncodeToString(imgSum[:]),
-						MimeType:    detectArtifactMimeType(imgName),
-						DownloadURL: appRunBlobURL(cfg.Name, runID, imgName, true),
-					})
-				}
+		if cfg.Name == "browser" || (callRec != nil && len(callRec.CapturedArtifacts) > 0) {
+			var captured []connector.CapturedArtifact
+			if callRec != nil && len(callRec.CapturedArtifacts) > 0 {
+				captured = append(captured, callRec.CapturedArtifacts...)
 			}
+			if cfg.Name == "browser" {
+				captured = append(captured, connector.ExtractAllMCPImageArtifacts(redactedResp)...)
+			}
+			savedOutputs, _ := persistCapturedArtifactFiles(cfg.Name, runID, outputsDir, captured, map[string]bool{"output.json": true})
+			rec.Outputs = append(rec.Outputs, savedOutputs...)
 		}
 
 		// For the Gemini & Dev Docs app, also emit a structured Markdown artifact
@@ -1115,16 +1114,27 @@ func mergeBrowserSnapshotAndScreenshot(navURL, snapResp, shotResp string, shotEr
 	return string(b)
 }
 
-// withoutMCPImageData drops image blocks, so a bounded preview keeps the page text
-// instead of being filled by one screenshot. The image is saved as its own output.
+// withoutMCPImageData drops image blocks (both top-level MCP payloads and
+// envelopes wrapping an MCP payload under "result"), so a bounded preview keeps
+// the page text instead of being filled by one screenshot. The image is saved
+// as its own output.
 func withoutMCPImageData(raw []byte) []byte {
 	var doc map[string]any
 	if json.Unmarshal(raw, &doc) != nil {
 		return raw
 	}
-	blocks, ok := doc["content"].([]any)
+	target := doc
+	blocks, ok := target["content"].([]any)
 	if !ok {
-		return raw
+		resMap, resOK := doc["result"].(map[string]any)
+		if !resOK {
+			return raw
+		}
+		blocks, ok = resMap["content"].([]any)
+		if !ok {
+			return raw
+		}
+		target = resMap
 	}
 	kept := []any{}
 	for _, b := range blocks {
@@ -1133,7 +1143,7 @@ func withoutMCPImageData(raw []byte) []byte {
 		}
 		kept = append(kept, b)
 	}
-	doc["content"] = kept
+	target["content"] = kept
 	out, err := json.Marshal(doc)
 	// Shorten the text rather than the JSON, so a long page's preview still parses.
 	for err == nil && len(out) > maxAppRunPreviewBytes {

@@ -2,6 +2,9 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
@@ -28,6 +31,8 @@ const EffectMcpCall = "Mcp.Call"
 type daemonConnectors struct {
 	dir          string
 	sessionsDir  string
+	appRunsDir   string
+	appRunsMu    *sync.Mutex
 	workspace    *workspaceTools
 	store        messagesLedgerStore
 	commitBudget time.Duration
@@ -185,7 +190,9 @@ func (dc *daemonConnectors) setDBPath(dbPath string) {
 		return
 	}
 	if p := strings.TrimSpace(dbPath); p != "" {
-		dc.sessionsDir = filepath.Join(filepath.Dir(p), "sessions")
+		dir := filepath.Dir(filepath.Clean(p))
+		dc.sessionsDir = filepath.Join(dir, "sessions")
+		dc.appRunsDir = filepath.Join(dir, "app-runs")
 	}
 }
 
@@ -340,8 +347,229 @@ func (dc *daemonConnectors) Call(ctx context.Context, binding *authority.Session
 	} else {
 		rec, err = gw.Call(ctx, epCtx, connName, toolName, args)
 	}
+	if err == nil && rec != nil {
+		dc.persistCapturedBrowserArtifacts(binding, connName, toolName, args, rec)
+	}
 	dc.recordConnectorAudit(binding, connName, toolName, rec, err, time.Since(start).Milliseconds())
 	return rec, err
+}
+
+// persistCapturedBrowserArtifacts writes screenshots, downloads, and traces
+// captured by a confined browser MCP call into the immutable world/app-run/v1
+// store (<appRunsDir>/<connector>/<run-id>/) and attaches content-addressed
+// app-run:<app>/<run-id>/<file> references to rec (Row 323 M3).
+func (dc *daemonConnectors) persistCapturedBrowserArtifacts(
+	binding *authority.SessionBinding,
+	connName, toolName string,
+	args map[string]any,
+	rec *connector.CallRecord,
+) {
+	if dc == nil || rec == nil || rec.Replayed || dc.appRunsDir == "" || !appRunNameRe.MatchString(connName) {
+		if rec != nil {
+			rec.CapturedArtifacts = nil
+		}
+		return
+	}
+	artifacts := rec.CapturedArtifacts
+	if len(artifacts) == 0 && (connName == "browser" || strings.HasPrefix(toolName, "browser_")) {
+		artifacts = connector.ExtractAllMCPImageArtifacts(rec.Response)
+	}
+	defer func() { rec.CapturedArtifacts = nil }()
+	if len(artifacts) == 0 {
+		return
+	}
+
+	nowUnix := dc.clockNow()
+	runID, err := newAppRunID(nowUnix)
+	if err != nil {
+		if dc.errLog != nil {
+			fmt.Fprintf(dc.errLog, "ailang-worldd: browser app-run id: %v\n", err)
+		}
+		return
+	}
+	runDir := filepath.Join(dc.appRunsDir, connName, runID)
+	outputsDir := filepath.Join(runDir, "outputs")
+	if err := os.MkdirAll(outputsDir, 0o700); err != nil {
+		if dc.errLog != nil {
+			fmt.Fprintf(dc.errLog, "ailang-worldd: browser app-run mkdir %q: %v\n", outputsDir, err)
+		}
+		return
+	}
+
+	reqBytes, _ := json.Marshal(args)
+	reqSum := sha256.Sum256(reqBytes)
+	inputs := []AppRunArtifact{{
+		Name:     "request.json",
+		Bytes:    int64(len(reqBytes)),
+		SHA256:   hex.EncodeToString(reqSum[:]),
+		MimeType: detectArtifactMimeType("request.json"),
+	}}
+
+	env := surfaceConnectorOutputEnvelope{
+		Schema:          SurfaceConnectorOutputSchema,
+		Connector:       connName,
+		ConnectorSHA256: rec.ConnectorDigest,
+		Tool:            toolName,
+		Mode:            rec.Mode,
+		Truth:           rec.Truth,
+		RequestSHA256:   rec.RequestSHA256,
+		ResponseSHA256:  rec.ResponseSHA256,
+		DurationMS:      rec.DurationMS,
+	}
+	trimmedResp := strings.TrimSpace(rec.Response)
+	if trimmedResp != "" && json.Valid([]byte(trimmedResp)) {
+		env.Result = json.RawMessage(trimmedResp)
+	} else {
+		env.ResultText = rec.Response
+	}
+	outBytes, err := json.MarshalIndent(env, "", "  ")
+	if err != nil {
+		return
+	}
+	outBytes = append(outBytes, '\n')
+	if err := os.WriteFile(filepath.Join(outputsDir, "output.json"), outBytes, 0o600); err != nil {
+		if dc.errLog != nil {
+			fmt.Fprintf(dc.errLog, "ailang-worldd: browser app-run output.json: %v\n", err)
+		}
+		return
+	}
+	outSum := sha256.Sum256(outBytes)
+	outputs := []AppRunArtifact{{
+		Name:        "output.json",
+		Bytes:       int64(len(outBytes)),
+		SHA256:      hex.EncodeToString(outSum[:]),
+		MimeType:    detectArtifactMimeType("output.json"),
+		DownloadURL: appRunBlobURL(connName, runID, "output.json", true),
+	}}
+
+	savedOutputs, savedRefs := persistCapturedArtifactFiles(connName, runID, outputsDir, artifacts, map[string]bool{"output.json": true})
+	if len(savedRefs) == 0 {
+		return
+	}
+	outputs = append(outputs, savedOutputs...)
+
+	epID := ""
+	if binding != nil {
+		epID = binding.EpisodeID
+	}
+	appRec := AppRunRecord{
+		Schema:      AppRunSchema,
+		ID:          runID,
+		App:         connName,
+		Action:      toolName,
+		Status:      "ok",
+		CreatedAt:   time.Unix(nowUnix, 0).UTC().Format(time.RFC3339),
+		DurationMS:  rec.DurationMS,
+		Inputs:      inputs,
+		Outputs:     outputs,
+		PreviewJSON: boundedUTF8Preview(withoutMCPImageData(outBytes), maxAppRunPreviewBytes),
+		EpisodeID:   epID,
+	}
+
+	if dc.appRunsMu != nil {
+		dc.appRunsMu.Lock()
+	}
+	writeErr := writeAppRunRecordAtomic(runDir, appRec)
+	if dc.appRunsMu != nil {
+		dc.appRunsMu.Unlock()
+	}
+	if writeErr != nil {
+		if dc.errLog != nil {
+			fmt.Fprintf(dc.errLog, "ailang-worldd: browser app-run run.json: %v\n", writeErr)
+		}
+		return
+	}
+
+	rec.AppRunID = runID
+	rec.AppRunRef = savedRefs[0].Ref
+	rec.Artifacts = savedRefs
+}
+
+// persistCapturedArtifactFiles writes validated browser CapturedArtifacts into
+// outputsDir with mode 0600, avoiding filename collisions with reservedNames,
+// and returns both AppRunArtifact entries (for run.json) and ArtifactRef entries
+// (for CallRecord).
+func persistCapturedArtifactFiles(
+	appName, runID, outputsDir string,
+	artifacts []connector.CapturedArtifact,
+	reservedNames map[string]bool,
+) ([]AppRunArtifact, []connector.ArtifactRef) {
+	usedNames := make(map[string]bool, len(reservedNames)+len(artifacts))
+	for k, v := range reservedNames {
+		usedNames[k] = v
+	}
+	seenSHA := map[string]bool{}
+	var outArtifacts []AppRunArtifact
+	var outRefs []connector.ArtifactRef
+
+	for _, art := range artifacts {
+		if len(art.Data) == 0 || len(art.Data) > connector.MaxBrowserCaptureBytes {
+			continue
+		}
+		sum := sha256.Sum256(art.Data)
+		shaHex := hex.EncodeToString(sum[:])
+		if seenSHA[shaHex] {
+			continue
+		}
+		safeName, ok := sanitizeAppInputFilename(art.Name)
+		if !ok {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(safeName))
+		kind := connector.BrowserCaptureExtKind(ext)
+		if kind == "refused" {
+			continue
+		}
+		if connector.BrowserCaptureArtifactRefusal(
+			true, true, true, true,
+			len(art.Data), connector.MaxBrowserCaptureBytes,
+			len(outArtifacts), connector.MaxBrowserCaptureArtifacts,
+		) != "allow" {
+			break
+		}
+		finalName := safeName
+		if usedNames[finalName] {
+			stem := strings.TrimSuffix(safeName, filepath.Ext(safeName))
+			origExt := filepath.Ext(safeName)
+			for i := 2; i <= connector.MaxBrowserCaptureArtifacts+2; i++ {
+				cand := fmt.Sprintf("%s-%d%s", stem, i, origExt)
+				if !usedNames[cand] {
+					finalName = cand
+					break
+				}
+			}
+		}
+		if usedNames[finalName] {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(outputsDir, finalName), art.Data, 0o600); err != nil {
+			continue
+		}
+		usedNames[finalName] = true
+		seenSHA[shaHex] = true
+		mimeType := art.MimeType
+		if mimeType == "" {
+			mimeType = detectArtifactMimeType(finalName)
+		}
+		dlURL := appRunBlobURL(appName, runID, finalName, true)
+		outArtifacts = append(outArtifacts, AppRunArtifact{
+			Name:        finalName,
+			Bytes:       int64(len(art.Data)),
+			SHA256:      shaHex,
+			MimeType:    mimeType,
+			DownloadURL: dlURL,
+		})
+		outRefs = append(outRefs, connector.ArtifactRef{
+			Name:        finalName,
+			Kind:        kind,
+			Ref:         formatAppRunRef(appName, runID, finalName),
+			SHA256:      shaHex,
+			Bytes:       int64(len(art.Data)),
+			MimeType:    mimeType,
+			DownloadURL: dlURL,
+		})
+	}
+	return outArtifacts, outRefs
 }
 
 func (dc *daemonConnectors) lookupConnectorMeta(connName, toolName string) (digest, mode string) {

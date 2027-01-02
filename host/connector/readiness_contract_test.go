@@ -148,7 +148,7 @@ done
 		TimeoutMS: 5000,
 		Tools:     map[string]ToolSpec{"execute_sql": {Mode: ModeRead}},
 	}
-	_, err = callStdioMCP(context.Background(), stdioCfg, "execute_sql", map[string]any{"sql": "SELECT 1"}, secrets)
+	_, _, err = callStdioMCP(context.Background(), stdioCfg, "execute_sql", map[string]any{"sql": "SELECT 1"}, secrets)
 	mcpErr = nil
 	if !errors.As(err, &mcpErr) {
 		t.Fatalf("stdio isError:true expected *MCPToolError, got %v", err)
@@ -163,7 +163,7 @@ done
 	// 3. Session-scoped stdio transport
 	pool := newStdioSessionPool()
 	defer func() { _ = pool.Close() }()
-	_, err = pool.Call(context.Background(), stdioCfg, "execute_sql", map[string]any{"sql": "SELECT 1"}, secrets)
+	_, _, err = pool.Call(context.Background(), stdioCfg, "execute_sql", map[string]any{"sql": "SELECT 1"}, secrets)
 	mcpErr = nil
 	if !errors.As(err, &mcpErr) {
 		t.Fatalf("session-scoped stdio isError:true expected *MCPToolError, got %v", err)

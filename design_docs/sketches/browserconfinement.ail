@@ -1,0 +1,270 @@
+module sketches/browserconfinement
+
+-- Row 323 M3 (w-mcp-app-marketplace-and-browser-confinement.md §§2, 4 M3):
+-- Z3-verifiable pure policy core for confined Browser MCP execution:
+--   - mutating browser action tools refused in read mode (draft/write gate),
+--   - dangerous Chrome/Playwright CLI flags refused,
+--   - browser tool filename/path argument confinement,
+--   - ephemeral profile & output directory isolation invariant,
+--   - screenshot/download/trace artifact classification and capture refusal order.
+--
+-- Bound 1:1 to host/connector/browser_law.go by TestBrowserConfinementLawDrift
+-- and design_docs/semantic-laws.json (coding-standards S3, D-WORLD-127).
+
+-- Mutating browser actions must never run under mode="read"; they require
+-- mode="draft" (Passkey #review/<id>) or an explicit mode="write" grant.
+export func browserToolModeAllowed(tool: string, mode: string) -> bool ! {}
+ensures {
+  result == (
+    (mode == "read" || mode == "draft" || mode == "write")
+    && (
+      mode != "read"
+      || (
+        tool != "browser_click"
+        && tool != "browser_type"
+        && tool != "browser_fill_form"
+        && tool != "browser_select_option"
+        && tool != "browser_press_key"
+        && tool != "browser_file_upload"
+        && tool != "browser_handle_dialog"
+        && tool != "browser_evaluate"
+      )
+    )
+  )
+}
+tests [
+  (("browser_navigate", "read"), true),
+  (("browser_snapshot", "read"), true),
+  (("browser_take_screenshot", "read"), true),
+  (("browser_console_messages", "read"), true),
+  (("browser_click", "read"), false),
+  (("browser_type", "read"), false),
+  (("browser_fill_form", "read"), false),
+  (("browser_select_option", "read"), false),
+  (("browser_press_key", "read"), false),
+  (("browser_file_upload", "read"), false),
+  (("browser_handle_dialog", "read"), false),
+  (("browser_evaluate", "read"), false),
+  (("browser_click", "draft"), true),
+  (("browser_click", "write"), true),
+  (("browser_evaluate", "draft"), true),
+  (("browser_navigate", "exec"), false),
+  (("browser_navigate", ""), false)
+]
+{
+  let modeOk = mode == "read" || mode == "draft" || mode == "write";
+  let isMutating =
+    tool == "browser_click"
+    || tool == "browser_type"
+    || tool == "browser_fill_form"
+    || tool == "browser_select_option"
+    || tool == "browser_press_key"
+    || tool == "browser_file_upload"
+    || tool == "browser_handle_dialog"
+    || tool == "browser_evaluate";
+  modeOk && (mode != "read" || not isMutating)
+}
+
+-- CLI flags forbidden in browser connector configs because they weaken browser
+-- sandboxing or point the browser at a persistent operator profile directory.
+export func browserFlagForbidden(flag: string) -> bool ! {}
+ensures {
+  result == (
+    flag == "--no-sandbox"
+    || flag == "--disable-web-security"
+    || flag == "--allow-running-insecure-content"
+    || flag == "--disable-site-isolation-trials"
+    || flag == "--user-data-dir"
+    || flag == "--remote-debugging-address=0.0.0.0"
+  )
+}
+tests [
+  ("--no-sandbox", true),
+  ("--disable-web-security", true),
+  ("--allow-running-insecure-content", true),
+  ("--disable-site-isolation-trials", true),
+  ("--user-data-dir", true),
+  ("--remote-debugging-address=0.0.0.0", true),
+  ("--headless", false),
+  ("--isolated", false),
+  ("--output-dir", false),
+  ("", false)
+]
+{
+  flag == "--no-sandbox"
+    || flag == "--disable-web-security"
+    || flag == "--allow-running-insecure-content"
+    || flag == "--disable-site-isolation-trials"
+    || flag == "--user-data-dir"
+    || flag == "--remote-debugging-address=0.0.0.0"
+}
+
+-- Allowed extension classification for artifacts captured from a confined
+-- browser session into world/app-run/v1 (screenshots, traces, documents).
+export func browserCaptureExtKind(ext: string) -> string ! {}
+ensures {
+  ((result == "screenshot") == (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp"))
+  && ((result == "trace") == (ext == ".json" || ext == ".har" || ext == ".txt" || ext == ".log" || ext == ".md" || ext == ".html" || ext == ".xml" || ext == ".csv"))
+  && ((result == "document") == (ext == ".pdf" || ext == ".docx" || ext == ".xlsx" || ext == ".pptx" || ext == ".svg" || ext == ".zip"))
+  && (
+    result == "screenshot"
+    || result == "trace"
+    || result == "document"
+    || result == "refused"
+  )
+}
+tests [
+  (".png", "screenshot"),
+  (".jpg", "screenshot"),
+  (".jpeg", "screenshot"),
+  (".webp", "screenshot"),
+  (".json", "trace"),
+  (".har", "trace"),
+  (".txt", "trace"),
+  (".log", "trace"),
+  (".md", "trace"),
+  (".html", "trace"),
+  (".xml", "trace"),
+  (".csv", "trace"),
+  (".pdf", "document"),
+  (".docx", "document"),
+  (".xlsx", "document"),
+  (".pptx", "document"),
+  (".svg", "document"),
+  (".zip", "document"),
+  (".sh", "refused"),
+  (".exe", "refused"),
+  (".dmg", "refused"),
+  (".js", "refused"),
+  ("", "refused")
+]
+{
+  if ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" then "screenshot"
+  else if ext == ".json" || ext == ".har" || ext == ".txt" || ext == ".log" || ext == ".md" || ext == ".html" || ext == ".xml" || ext == ".csv" then "trace"
+  else if ext == ".pdf" || ext == ".docx" || ext == ".xlsx" || ext == ".pptx" || ext == ".svg" || ext == ".zip" then "document"
+  else "refused"
+}
+
+-- Refusal precedence for capturing a single file emitted by a confined browser
+-- session into world/app-run/v1 outputs.
+export func browserCaptureArtifactRefusal(
+  nameOk: bool,
+  notSymlink: bool,
+  isRegular: bool,
+  extAllowed: bool,
+  sizeBytes: int,
+  maxBytes: int,
+  countSoFar: int,
+  maxCount: int
+) -> string ! {}
+ensures {
+  ((result == "allow") == (
+    nameOk && notSymlink && isRegular && extAllowed
+    && sizeBytes > 0 && maxBytes > 0 && sizeBytes <= maxBytes
+    && countSoFar >= 0 && maxCount > 0 && countSoFar < maxCount
+  ))
+  && (nameOk || result == "invalid_filename")
+  && (not nameOk || notSymlink || result == "symlink_refused")
+  && (not nameOk || not notSymlink || isRegular || result == "not_regular_file")
+  && (not nameOk || not notSymlink || not isRegular || extAllowed || result == "disallowed_extension")
+  && (not nameOk || not notSymlink || not isRegular || not extAllowed || (sizeBytes > 0 && maxBytes > 0 && sizeBytes <= maxBytes) || result == "size_out_of_bounds")
+  && (not nameOk || not notSymlink || not isRegular || not extAllowed || not (sizeBytes > 0 && maxBytes > 0 && sizeBytes <= maxBytes) || (countSoFar >= 0 && maxCount > 0 && countSoFar < maxCount) || result == "artifact_cap_exceeded")
+}
+tests [
+  ((true, true, true, true, 1024, 26214400, 0, 8), "allow"),
+  ((true, true, true, true, 26214400, 26214400, 7, 8), "allow"),
+  ((false, false, false, false, 0, 0, 99, 8), "invalid_filename"),
+  ((true, false, false, false, 0, 0, 99, 8), "symlink_refused"),
+  ((true, true, false, false, 0, 0, 99, 8), "not_regular_file"),
+  ((true, true, true, false, 1024, 26214400, 0, 8), "disallowed_extension"),
+  ((true, true, true, true, 0, 26214400, 0, 8), "size_out_of_bounds"),
+  ((true, true, true, true, -1, 26214400, 0, 8), "size_out_of_bounds"),
+  ((true, true, true, true, 26214401, 26214400, 0, 8), "size_out_of_bounds"),
+  ((true, true, true, true, 1024, 0, 0, 8), "size_out_of_bounds"),
+  ((true, true, true, true, 1024, 26214400, 8, 8), "artifact_cap_exceeded"),
+  ((true, true, true, true, 1024, 26214400, -1, 8), "artifact_cap_exceeded"),
+  ((true, true, true, true, 1024, 26214400, 0, 0), "artifact_cap_exceeded")
+]
+{
+  if not nameOk then "invalid_filename"
+  else if not notSymlink then "symlink_refused"
+  else if not isRegular then "not_regular_file"
+  else if not extAllowed then "disallowed_extension"
+  else if sizeBytes <= 0 || maxBytes <= 0 || sizeBytes > maxBytes then "size_out_of_bounds"
+  else if countSoFar < 0 || maxCount <= 0 || countSoFar >= maxCount then "artifact_cap_exceeded"
+  else "allow"
+}
+
+-- Refusal precedence for optional filename/path arguments passed to browser
+-- tools (such as browser_take_screenshot filename): forces a plain leaf name
+-- inside the session's ephemeral output directory.
+export func browserArgPathRefusal(
+  present: bool,
+  nonEmpty: bool,
+  noControl: bool,
+  noAbs: bool,
+  noTraversal: bool,
+  noSeparator: bool,
+  noHidden: bool,
+  lengthOk: bool
+) -> string ! {}
+ensures {
+  ((result == "allow") == (
+    not present || (nonEmpty && noControl && noAbs && noTraversal && noSeparator && noHidden && lengthOk)
+  ))
+  && (present || result == "allow")
+  && (not present || nonEmpty || result == "empty_filename")
+  && (not present || not nonEmpty || noControl || result == "control_char")
+  && (not present || not nonEmpty || not noControl || noAbs || result == "absolute_path")
+  && (not present || not nonEmpty || not noControl || not noAbs || noTraversal || result == "path_traversal")
+  && (not present || not nonEmpty || not noControl || not noAbs || not noTraversal || noSeparator || result == "path_separator")
+  && (not present || not nonEmpty || not noControl || not noAbs || not noTraversal || not noSeparator || noHidden || result == "hidden_filename")
+  && (not present || not nonEmpty || not noControl || not noAbs || not noTraversal || not noSeparator || not noHidden || lengthOk || result == "filename_too_long")
+}
+tests [
+  ((false, false, false, false, false, false, false, false), "allow"),
+  ((true, true, true, true, true, true, true, true), "allow"),
+  ((true, false, false, false, false, false, false, false), "empty_filename"),
+  ((true, true, false, false, false, false, false, false), "control_char"),
+  ((true, true, true, false, false, false, false, false), "absolute_path"),
+  ((true, true, true, true, false, false, false, false), "path_traversal"),
+  ((true, true, true, true, true, false, false, false), "path_separator"),
+  ((true, true, true, true, true, true, false, false), "hidden_filename"),
+  ((true, true, true, true, true, true, true, false), "filename_too_long")
+]
+{
+  if not present then "allow"
+  else if not nonEmpty then "empty_filename"
+  else if not noControl then "control_char"
+  else if not noAbs then "absolute_path"
+  else if not noTraversal then "path_traversal"
+  else if not noSeparator then "path_separator"
+  else if not noHidden then "hidden_filename"
+  else if not lengthOk then "filename_too_long"
+  else "allow"
+}
+
+-- Session isolation invariant for browser connectors: every browser session
+-- requires an ephemeral session root, isolated profile dir, isolated output
+-- dir, and zero forbidden browser CLI flags.
+export func browserProfileIsolationOk(
+  isBrowser: bool,
+  hasEphemeralRoot: bool,
+  hasProfileDir: bool,
+  hasOutputDir: bool,
+  hasForbiddenFlag: bool
+) -> bool ! {}
+ensures {
+  result == (not isBrowser || (hasEphemeralRoot && hasProfileDir && hasOutputDir && not hasForbiddenFlag))
+}
+tests [
+  ((false, false, false, false, true), true),
+  ((true, true, true, true, false), true),
+  ((true, false, true, true, false), false),
+  ((true, true, false, true, false), false),
+  ((true, true, true, false, false), false),
+  ((true, true, true, true, true), false)
+]
+{
+  not isBrowser || (hasEphemeralRoot && hasProfileDir && hasOutputDir && not hasForbiddenFlag)
+}

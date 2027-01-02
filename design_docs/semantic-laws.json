@@ -44,7 +44,8 @@
     {"source":"design_docs/sketches/onboarding.ail","laws":["onboardingRunnerAdmits"],"test":"host/store/onboarding_runner_drift_test.go","func":"TestOnboardingReadinessLaws","go":"host/store/onboarding_runner.go"},
     {"source": "design_docs/sketches/egressproxy.ail", "laws": ["egressEffectAllowed", "egressHandleNameOk", "egressHostOk", "egressMethodAllowed", "egressPathSafe", "egressPathMatchesPrefix", "egressHeaderNameSafe", "egressStatusIsRedirect", "egressBudgetNext", "egressRequestRefusal", "egressProviderKindOk", "egressOpRefOk", "egressOpAccountOk", "egressBindingBudgetOk", "egressBindingCountOk", "egressBindingRefusal", "egressReplayModeOk", "egressReplayRecordEligible", "egressReplayLookupRefusal", "egressAuditRedactionBadge", "egressAuditSummaryRefusal"], "test": "host/egressproxy/law_drift_test.go", "func": "TestEgressProxyLawDrift", "go": "host/egressproxy/law.go"},
     {"source": "design_docs/sketches/approvalevidence.ail", "laws": ["evidenceKindOk", "evidenceDigestShapeOk", "evidenceItemRefusal", "evidenceFreshness", "evidenceApprovalGate", "changeRequestRefusal", "changeRequestDispatchMode", "reviewNotificationTarget"], "test": "host/approval/evidence_law_drift_test.go", "func": "TestApprovalEvidenceLawDrift", "go": "host/approval/evidence_law.go"},
-    {"source": "design_docs/sketches/connectorreplay.ail", "laws": ["connectorEffectAllowed", "connectorModeAllowed", "connectorTruthLabelOk", "connectorReplayModeOk", "connectorReplayRecordEligible", "connectorReplayLookupRefusal", "connectorAuditSummaryRefusal", "connectorStatusBadge"], "test": "host/connector/replay_law_drift_test.go", "func": "TestConnectorReplayLawDrift", "go": "host/connector/replay_law.go"}
+    {"source": "design_docs/sketches/connectorreplay.ail", "laws": ["connectorEffectAllowed", "connectorModeAllowed", "connectorTruthLabelOk", "connectorReplayModeOk", "connectorReplayRecordEligible", "connectorReplayLookupRefusal", "connectorAuditSummaryRefusal", "connectorStatusBadge"], "test": "host/connector/replay_law_drift_test.go", "func": "TestConnectorReplayLawDrift", "go": "host/connector/replay_law.go"},
+    {"source": "design_docs/sketches/browserconfinement.ail", "laws": ["browserToolModeAllowed", "browserFlagForbidden", "browserCaptureExtKind", "browserCaptureArtifactRefusal", "browserArgPathRefusal", "browserProfileIsolationOk"], "test": "host/connector/browser_law_drift_test.go", "func": "TestBrowserConfinementLawDrift", "go": "host/connector/browser_law.go"}
   ],
   "unbound": [
   ],
@@ -59,6 +60,7 @@
     {"path": "design_docs/sketches/effectplan.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/egressproxy.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/connectorreplay.ail", "role": "mirrored"},
+    {"path": "design_docs/sketches/browserconfinement.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/decisionpacket.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/messagesauthority.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/appmanifest.ail", "role": "mirrored"},
@@ -82,7 +84,7 @@
   ],
   "ratchet": {
     "note": "Row 275 ratchet (D-WORLD-127), enforced by host/lawratchet: every exported pure function in a scope file is named by a binding's drift test or exempted here with a reason; a stale exemption fails too.",
-    "scope": ["host/approval/*.go", "host/coordinator/*.go", "host/broker/decide.go", "host/broker/decision_law.go", "host/broker/execargs.go", "host/broker/finish_confirm.go", "host/broker/package_scope_laws.go", "host/broker/publish_op.go", "host/broker/registry_publish.go", "host/broker/recover.go", "host/connector/messages_law.go", "host/connector/replay_law.go", "host/egressproxy/law.go", "host/store/operator_*.go", "host/store/onboarding_*.go", "host/store/journal.go"],
+    "scope": ["host/approval/*.go", "host/coordinator/*.go", "host/broker/decide.go", "host/broker/decision_law.go", "host/broker/execargs.go", "host/broker/finish_confirm.go", "host/broker/package_scope_laws.go", "host/broker/publish_op.go", "host/broker/registry_publish.go", "host/broker/recover.go", "host/connector/browser_law.go", "host/connector/messages_law.go", "host/connector/replay_law.go", "host/egressproxy/law.go", "host/store/operator_*.go", "host/store/onboarding_*.go", "host/store/journal.go"],
     "exempt": [
       {"go": "host/store/operator_review.go", "func": "OperatorHeartbeat.HerdrReview", "why": "codec and rendering: bounds and decodes the wire catalogue and selects a named preflight message, exercised by TestOperatorHerdrSurface"},
       {"go": "host/store/operator_review.go", "func": "OperatorStartReview.HerdrAction", "why": "adapter: reuses the bound headless start action construction and appends the measured herdr terminal destination and runner binding, pinned by TestOperatorHerdrSurface"},

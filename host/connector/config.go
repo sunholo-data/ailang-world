@@ -302,6 +302,9 @@ func ParseConfig(raw []byte) (*Config, error) {
 			}
 		}
 	}
+	if err := validateBrowserConfig(&cfg); err != nil {
+		return nil, err
+	}
 	sum := sha256.Sum256(raw)
 	cfg.Digest = "sha256:" + hex.EncodeToString(sum[:])
 	return &cfg, nil
