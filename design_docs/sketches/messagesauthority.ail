@@ -160,3 +160,28 @@ tests [((true, true, true, true, true, 1, true), 0), ((false, true, true, true, 
   else if not sizeOk then 7
   else 0
 }
+
+-- Send-claim lifecycle of one draft (S4): 0 absent, 1 claimed, 2 sent, 3 uncertain, 4 reconciled.
+-- Only absent -> claimed lets the runner run. No edge returns to absent, leaves sent, or re-claims.
+export func claimStep(from: int, to: int) -> bool ! {}
+ensures { result == ((from == 0 && to == 1) || (from == 1 && (to == 2 || to == 3)) || (from == 3 && to == 4)) }
+tests [((0, 1), true), ((1, 2), true), ((1, 3), true), ((3, 4), true), ((1, 1), false), ((1, 0), false),
+  ((2, 1), false), ((2, 3), false), ((3, 1), false), ((3, 0), false), ((4, 1), false), ((0, 2), false)]
+{ (from == 0 && to == 1) || (from == 1 && (to == 2 || to == 3)) || (from == 3 && to == 4) }
+
+-- Outcome authorization (S4a, r2): claimed->sent requires the claim nonce; claimed->uncertain
+-- requires the claim nonce or server clock >= claim deadline; uncertain->reconciled needs no nonce.
+export func claimOutcomeAllowed(from: int, to: int, nonceMatches: bool, pastDeadline: bool) -> bool ! {}
+ensures { result == (claimStep(from, to) && ((from == 1 && to == 2 && nonceMatches)
+  || (from == 1 && to == 3 && (nonceMatches || pastDeadline))
+  || (from == 3 && to == 4))) }
+tests [((1, 2, true, false), true), ((1, 2, false, false), false), ((1, 2, false, true), false),
+  ((1, 3, true, false), true), ((1, 3, false, false), false), ((1, 3, false, true), true),
+  ((3, 4, false, false), true), ((3, 4, false, true), true), ((0, 1, true, true), false),
+  ((2, 3, true, true), false), ((3, 1, true, true), false), ((4, 4, true, true), false)]
+{
+  claimStep(from, to)
+    && ((from == 1 && to == 2 && nonceMatches)
+      || (from == 1 && to == 3 && (nonceMatches || pastDeadline))
+      || (from == 3 && to == 4))
+}

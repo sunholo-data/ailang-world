@@ -13,7 +13,7 @@ import (
 
 func TestMessagesLawDrift(t *testing.T) {
 	laws := sketchtest.Load(t, filepath.Join("..", "..", "design_docs", "sketches", "messagesauthority.ail"), "sketches/messagesauthority")
-	const wantRows = 121
+	const wantRows = 145
 	count := sketchtest.Replay(t, laws, map[string]sketchtest.Mirror{
 		"toolClass": func(t testing.TB, a []any) any { return int64(ToolClass(sketchtest.Str(t, a, 0))) },
 		"modeAdmitted": func(t testing.TB, a []any) any {
@@ -44,6 +44,13 @@ func TestMessagesLawDrift(t *testing.T) {
 			return int64(MessagesRefusal(sketchtest.Bool(t, a, 0), sketchtest.Bool(t, a, 1),
 				sketchtest.Bool(t, a, 2), sketchtest.Bool(t, a, 3), sketchtest.Bool(t, a, 4), int(sketchtest.Int(t, a, 5)), sketchtest.Bool(t, a, 6)))
 		},
+		"claimStep": func(t testing.TB, a []any) any {
+			return ClaimStep(int(sketchtest.Int(t, a, 0)), int(sketchtest.Int(t, a, 1)))
+		},
+		"claimOutcomeAllowed": func(t testing.TB, a []any) any {
+			return ClaimOutcomeAllowed(int(sketchtest.Int(t, a, 0)), int(sketchtest.Int(t, a, 1)),
+				sketchtest.Bool(t, a, 2), sketchtest.Bool(t, a, 3))
+		},
 	}, wantRows)
 	if count != wantRows {
 		t.Fatalf("parsed %d sketch rows, want exactly %d", count, wantRows)
@@ -63,7 +70,7 @@ func TestMessagesLawExportsMatchBinding(t *testing.T) {
 	for _, match := range declaration.FindAllStringSubmatch(string(sketch), -1) {
 		exports = append(exports, match[1])
 	}
-	const wantExports = 14
+	const wantExports = 16
 	if len(exports) != wantExports {
 		t.Errorf("%s declares %d exported functions, want %d: %v", source, len(exports), wantExports, exports)
 	}

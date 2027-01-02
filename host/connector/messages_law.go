@@ -103,3 +103,36 @@ func MessagesRefusal(classOK, argsOK, inboxOK, granted, storeOK bool, budgetLeft
 		return 0
 	}
 }
+
+// Send-claim lifecycle states mirrored from design_docs/sketches/messagesauthority.ail (S4a).
+const (
+	ClaimStateAbsent     = 0
+	ClaimStateClaimed    = 1
+	ClaimStateSent       = 2
+	ClaimStateUncertain  = 3
+	ClaimStateReconciled = 4
+)
+
+// ClaimStep mirrors claimStep in design_docs/sketches/messagesauthority.ail.
+func ClaimStep(from, to int) bool {
+	return (from == ClaimStateAbsent && to == ClaimStateClaimed) ||
+		(from == ClaimStateClaimed && (to == ClaimStateSent || to == ClaimStateUncertain)) ||
+		(from == ClaimStateUncertain && to == ClaimStateReconciled)
+}
+
+// ClaimOutcomeAllowed mirrors claimOutcomeAllowed in design_docs/sketches/messagesauthority.ail.
+func ClaimOutcomeAllowed(from, to int, nonceMatches, pastDeadline bool) bool {
+	if !ClaimStep(from, to) {
+		return false
+	}
+	switch {
+	case from == ClaimStateClaimed && to == ClaimStateSent:
+		return nonceMatches
+	case from == ClaimStateClaimed && to == ClaimStateUncertain:
+		return nonceMatches || pastDeadline
+	case from == ClaimStateUncertain && to == ClaimStateReconciled:
+		return true
+	default:
+		return false
+	}
+}
