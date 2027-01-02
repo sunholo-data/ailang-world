@@ -38,8 +38,9 @@ const (
 	// SurfaceSchedulesSchema is the response schema for GET /surface/schedules.json.
 	SurfaceSchedulesSchema = "world/surface-schedules/v1"
 
-	maxSchedulesPostBytes = 64 * 1024 // 64 KiB
-	schedulerTickInterval = 30 * time.Second
+	maxSchedulesPostBytes   = 64 * 1024 // 64 KiB
+	schedulerTickInterval   = 30 * time.Second
+	maxLocalLaunchesPerTick = 1
 )
 
 type earlyEndWait struct {
@@ -1106,6 +1107,48 @@ func (d *Daemon) isEpisodeProviderQuotaFailure(episodeID, preset string, last *s
 	return false
 }
 
+// isCredentialsWriterLockText reports whether text indicates transient
+// contention on credentials.db's single-writer lock (row 322). Requiring both
+// the writer-lock phrase and a credentials-store marker avoids misclassifying
+// world.db lock errors or unrelated log mentions of credentials.
+func isCredentialsWriterLockText(text string) bool {
+	if strings.TrimSpace(text) == "" {
+		return false
+	}
+	lower := strings.ToLower(text)
+	return strings.Contains(lower, "another process already holds the writer lock") &&
+		strings.Contains(lower, "credentials")
+}
+
+func isCredentialsWriterLockError(err error, credsPath string) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	if isCredentialsWriterLockText(msg) {
+		return true
+	}
+	if store.IsWriterAlreadyActive(err) && strings.TrimSpace(credsPath) != "" {
+		base := strings.ToLower(filepath.Base(filepath.Clean(credsPath)))
+		if base != "" && base != "." && strings.Contains(strings.ToLower(msg), base) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Daemon) isEpisodeCredentialsLockFailure(episodeID, preset string, last *store.EpisodeLaunch) bool {
+	if last != nil && isCredentialsWriterLockText(last.FinishReason) {
+		return true
+	}
+	for _, p := range d.episodeFailureLogPaths(episodeID, preset, last) {
+		if tail := readFileTail(p, providerQuotaLogTailBytes); tail != "" && isCredentialsWriterLockText(tail) {
+			return true
+		}
+	}
+	return false
+}
+
 func scheduleRunPresetUsed(runs []schedule.RunRecord, episodeID, fallbackPreset string) string {
 	for i := len(runs) - 1; i >= 0; i-- {
 		if runs[i].EpisodeID == episodeID {
@@ -1183,6 +1226,14 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 	d.reconcileUINoteClaims(ctx, nowUTC)
 
 	records := d.schedules.List()
+	sort.SliceStable(records, func(i, j int) bool {
+		return schedule.CatchupOrderBefore(
+			records[i].ActiveEpisode != "", records[i].NextRunAtUnix,
+			records[j].ActiveEpisode != "", records[j].NextRunAtUnix,
+		)
+	})
+	localLaunchesThisTick := 0
+	lastLocalLaunchID := ""
 	for key := range d.schedulerLogReasons {
 		if id := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(key, "early end "), "not evaluated "), "record block failed "), "episode unread "); !slices.ContainsFunc(records, func(rec schedule.ScheduleRecord) bool {
 			return rec.Spec.ID == id
@@ -1268,10 +1319,25 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 						}
 					}
 				}
+				if err == nil && !everMinted && !operator {
+					usedPreset := scheduleRunPresetUsed(d.schedules.Runs(id), finishedEpisode, rec.Spec.Preset)
+					lockContended := d.isEpisodeCredentialsLockFailure(finishedEpisode, usedPreset, last)
+					if !schedule.LaunchFailureTripsBreaker(everMinted, operator, err != nil, lockContended) {
+						lockReason := "credentials store writer lock contention before session mint (non-punitive)"
+						if rErr := d.schedules.RecordQuotaFailover(id, finishedEpisode, lockReason, nowUTC); rErr != nil {
+							fmt.Fprintf(d.errLog, "ailang-worldd: scheduler record lock-contention skip %s failed: %v\n", id, rErr)
+							return false
+						}
+						fmt.Fprintf(d.errLog, "ailang-worldd: scheduler %s episode %s hit credentials writer lock before mint; skipped without tripping breaker\n", id, finishedEpisode)
+						return false
+					}
+				}
 				if err == nil && !operator && outcome == schedule.OutcomeFailed && len(rec.Spec.FallbackPresets) > 0 {
 					usedPreset := scheduleRunPresetUsed(d.schedules.Runs(id), finishedEpisode, rec.Spec.Preset)
 					if d.isEpisodeProviderQuotaFailure(finishedEpisode, usedPreset, last) {
 						if d.tryMidRunQuotaFailover(ctx, rec, finishedEpisode, usedPreset, reason, nowUTC) {
+							localLaunchesThisTick++
+							lastLocalLaunchID = id
 							return false
 						}
 					}
@@ -1441,11 +1507,13 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 		candidates := d.orderedSchedulePresetCandidates(ctx, rec.Spec)
 		routingMode := assistantail.NormalizeRoutingMode(rec.Spec.RoutingMode)
 		var (
-			launched          bool
-			singleBlockKind   string
-			singleBlockDetail string
-			skipReasons       []string
-			lastLaunchErr     error
+			launched            bool
+			staggered           bool
+			lockContendedLaunch bool
+			singleBlockKind     string
+			singleBlockDetail   string
+			skipReasons         []string
+			lastLaunchErr       error
 		)
 		for i, cand := range candidates {
 			raw, candSHA := primaryRaw, currentSHA
@@ -1521,6 +1589,12 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 				skipReasons = append(skipReasons, fmt.Sprintf("%s: %s", cand, tokenErr.Error()))
 				continue
 			}
+			if !schedule.LocalLaunchBurstAdmitted(localLaunchesThisTick, maxLocalLaunchesPerTick) {
+				singleBlockKind = "launch_stagger"
+				singleBlockDetail = fmt.Sprintf("1 local launch per tick (after %s)", lastLocalLaunchID)
+				staggered = true
+				break
+			}
 			episodeID, _, err := d.spawnScheduledEpisodeWithPreset(ctx, rec, cand, nowUTC, env)
 			if err != nil {
 				var dupErr *episodeguard.DuplicateError
@@ -1530,6 +1604,13 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 					}
 					skipReasons = append(skipReasons, fmt.Sprintf("%s: duplicate (%s)", cand, dupErr.RunningEpisode))
 					continue
+				}
+				if lockContended := isCredentialsWriterLockError(err, d.credentialsPath); !schedule.LaunchFailureTripsBreaker(false, false, false, lockContended) {
+					fmt.Fprintf(d.errLog, "ailang-worldd: scheduler launch %s (preset %s) hit credentials writer lock; skipped without tripping breaker: %v\n", rec.Spec.ID, cand, err)
+					singleBlockKind = "credentials_lock"
+					singleBlockDetail = err.Error()
+					lockContendedLaunch = true
+					break
 				}
 				fmt.Fprintf(d.errLog, "ailang-worldd: scheduler launch %s (preset %s) failed: %v\n", rec.Spec.ID, cand, err)
 				lastLaunchErr = err
@@ -1544,11 +1625,19 @@ func (d *Daemon) runSchedulerTick(ctx context.Context, now time.Time) {
 			if err := d.schedules.RecordStartWithPreset(rec.Spec.ID, episodeID, cand, nowUTC); err != nil {
 				fmt.Fprintf(d.errLog, "ailang-worldd: scheduler record start %s failed: %v\n", rec.Spec.ID, err)
 			}
+			localLaunchesThisTick++
+			lastLocalLaunchID = rec.Spec.ID
 			launched = true
 			break
 		}
 		if !launched {
-			if lastLaunchErr != nil {
+			if staggered {
+				d.recordScheduleBlock(ctx, rec, singleBlockKind, singleBlockDetail, nowUTC)
+			} else if lockContendedLaunch {
+				if d.recordScheduleBlock(ctx, rec, "credentials_lock", singleBlockDetail, nowUTC) {
+					_ = d.schedules.RecordSkip(rec.Spec.ID, "credentials_lock: "+singleBlockDetail, nowUTC)
+				}
+			} else if lastLaunchErr != nil {
 				_ = d.schedules.RecordFinish(rec.Spec.ID, "", false, 0, lastLaunchErr.Error(), nowUTC)
 			} else if singleBlockKind == "duplicate" {
 				reason := "duplicate: " + singleBlockDetail

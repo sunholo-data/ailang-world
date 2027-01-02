@@ -69,3 +69,27 @@ func DowngradedPRPromotionAction(filesComplete, guardrailsAllowed bool, ciStatus
 	}
 	return DowngradedActionReadyAndArmAuto
 }
+
+// LocalLaunchBurstAdmitted mirrors sketches/scheduleoutcome.ail's localLaunchBurstAdmitted.
+func LocalLaunchBurstAdmitted(localLaunchesThisTick, maxLocalLaunchesPerTick int) bool {
+	if localLaunchesThisTick < 0 || maxLocalLaunchesPerTick < 1 {
+		return false
+	}
+	return localLaunchesThisTick < maxLocalLaunchesPerTick
+}
+
+// CatchupOrderBefore mirrors sketches/scheduleoutcome.ail's catchupOrderBefore.
+func CatchupOrderBefore(activeA bool, nextRunA int64, activeB bool, nextRunB int64) bool {
+	if nextRunA < 0 || nextRunB < 0 {
+		return false
+	}
+	if activeA != activeB {
+		return activeA
+	}
+	return (nextRunA > 0 && nextRunB == 0) || (nextRunA > 0 && nextRunB > 0 && nextRunA < nextRunB)
+}
+
+// LaunchFailureTripsBreaker mirrors sketches/scheduleoutcome.ail's launchFailureTripsBreaker.
+func LaunchFailureTripsBreaker(everMinted, operatorFinished, stateReadErr, lockContended bool) bool {
+	return !lockContended || everMinted || operatorFinished || stateReadErr
+}

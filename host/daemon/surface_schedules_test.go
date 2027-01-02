@@ -3712,3 +3712,350 @@ func TestSurfaceSchedulesClearOrphan(t *testing.T) {
 		}
 	})
 }
+
+func TestSchedulerCatchupBurstStaggersLocalLaunchesByOverdueOrder(t *testing.T) {
+	a, presetsDir, presetSHA := setupEpisodeLaunchRig(t)
+	ctx := boundedTestContext(t)
+	base := time.Unix(a.d.approveNow(), 0).UTC()
+
+	backupRaw := []byte(testLaunchPresetJSON + "\n// backup")
+	if err := os.WriteFile(filepath.Join(presetsDir, "backup-preset.json"), backupRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backupSHA := a.d.presetSHA256("backup-preset")
+	seedStandingAllowance(t, a, "demo-preset", presetSHA, 10, base.Unix()+7*86400)
+	seedStandingAllowanceWithID(t, a, "sa-bbbbbbbbbbbbbbbb", "backup-preset", backupSHA, 10, base.Unix()+7*86400)
+
+	var launched []episodeLaunchExec
+	a.d.episodeLauncher = func(spec episodeLaunchExec) error {
+		launched = append(launched, spec)
+		return nil
+	}
+	var logBuf bytes.Buffer
+	a.d.errLog = &logBuf
+
+	makeSpec := func(id string, every int64, fallbacks ...string) approval.ScheduleSpec {
+		return approval.ScheduleSpec{
+			Schema:          approval.ScheduleSchema,
+			ID:              id,
+			Name:            id,
+			Preset:          "demo-preset",
+			PresetSHA256:    presetSHA,
+			FallbackPresets: fallbacks,
+			Task:            "Catchup task for " + id,
+			TriggerKind:     approval.TriggerInterval,
+			EverySeconds:    every,
+			CircuitBreaker:  approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 2},
+		}
+	}
+
+	// Register three schedules whose NextRunAtUnix order is the reverse of their
+	// alphabetical IDs: zebra-oldest (+60s) < middle-mid (+300s) < alpha-newer (+600s).
+	if _, err := a.d.schedules.Upsert(makeSpec("alpha-newer", 600, "backup-preset"), base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.schedules.Upsert(makeSpec("middle-mid", 300), base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.d.schedules.Upsert(makeSpec("zebra-oldest", 60), base); err != nil {
+		t.Fatal(err)
+	}
+
+	alphaBefore, _ := a.d.schedules.Get("alpha-newer")
+	midBefore, _ := a.d.schedules.Get("middle-mid")
+
+	// Tick 1: all three are overdue at base+1h (catch-up after restart).
+	// Only the most overdue schedule (zebra-oldest) may launch in this tick.
+	due := base.Add(time.Hour)
+	a.d.runSchedulerTick(ctx, due)
+	if len(launched) != 1 {
+		t.Fatalf("tick 1 launched = %d, want 1 (staggered local catch-up)", len(launched))
+	}
+	zebra, _ := a.d.schedules.Get("zebra-oldest")
+	if zebra.ActiveEpisode == "" || zebra.LastOutcome != schedule.OutcomeRunning {
+		t.Fatalf("zebra-oldest should have launched first, got %+v", zebra)
+	}
+	for _, id := range []string{"middle-mid", "alpha-newer"} {
+		rec, _ := a.d.schedules.Get(id)
+		if rec.ActiveEpisode != "" {
+			t.Fatalf("tick 1 should have staggered %s, but ActiveEpisode=%q", id, rec.ActiveEpisode)
+		}
+		wantBlock := schedule.BlockState{
+			Kind:      "launch_stagger",
+			Detail:    "1 local launch per tick (after zebra-oldest)",
+			SinceUnix: due.Unix(),
+		}
+		if rec.Blocked != wantBlock {
+			t.Fatalf("tick 1 %s Blocked = %+v, want %+v", id, rec.Blocked, wantBlock)
+		}
+		if rec.Breaker.ConsecutiveFailures != 0 || rec.Paused {
+			t.Fatalf("tick 1 stagger must be non-punitive for %s: paused=%v breaker=%+v", id, rec.Paused, rec.Breaker)
+		}
+		if len(a.d.schedules.Runs(id)) != 0 {
+			t.Fatalf("tick 1 stagger should not record a skipped run for %s, got %+v", id, a.d.schedules.Runs(id))
+		}
+	}
+	if rec, _ := a.d.schedules.Get("middle-mid"); rec.NextRunAtUnix != midBefore.NextRunAtUnix {
+		t.Fatalf("middle-mid NextRunAtUnix changed on stagger: got %d want %d", rec.NextRunAtUnix, midBefore.NextRunAtUnix)
+	}
+	if rec, _ := a.d.schedules.Get("alpha-newer"); rec.NextRunAtUnix != alphaBefore.NextRunAtUnix {
+		t.Fatalf("alpha-newer NextRunAtUnix changed on stagger: got %d want %d", rec.NextRunAtUnix, alphaBefore.NextRunAtUnix)
+	}
+
+	// Tick 2 (30s later): middle-mid (second most overdue) launches; alpha-newer waits one more tick.
+	tick2 := due.Add(schedulerTickInterval)
+	a.d.runSchedulerTick(ctx, tick2)
+	if len(launched) != 2 {
+		t.Fatalf("tick 2 launched = %d, want 2", len(launched))
+	}
+	midAfter, _ := a.d.schedules.Get("middle-mid")
+	if midAfter.ActiveEpisode == "" || midAfter.Blocked != (schedule.BlockState{}) {
+		t.Fatalf("tick 2 middle-mid should launch and clear block, got %+v", midAfter)
+	}
+	alphaAfterTick2, _ := a.d.schedules.Get("alpha-newer")
+	if alphaAfterTick2.ActiveEpisode != "" || alphaAfterTick2.Blocked.Kind != "launch_stagger" ||
+		alphaAfterTick2.Blocked.Detail != "1 local launch per tick (after middle-mid)" {
+		t.Fatalf("tick 2 alpha-newer should remain staggered after middle-mid, got %+v", alphaAfterTick2)
+	}
+
+	// Tick 3 (60s later): alpha-newer launches cleanly on its primary preset.
+	tick3 := due.Add(2 * schedulerTickInterval)
+	a.d.runSchedulerTick(ctx, tick3)
+	if len(launched) != 3 {
+		t.Fatalf("tick 3 launched = %d, want 3", len(launched))
+	}
+	alphaAfterTick3, _ := a.d.schedules.Get("alpha-newer")
+	if alphaAfterTick3.ActiveEpisode == "" || alphaAfterTick3.Blocked != (schedule.BlockState{}) {
+		t.Fatalf("tick 3 alpha-newer should launch and clear block, got %+v", alphaAfterTick3)
+	}
+	if launched[2].Preset != "demo-preset" {
+		t.Fatalf("alpha-newer preset = %q, want primary demo-preset (stagger must not fail over)", launched[2].Preset)
+	}
+}
+
+func TestSchedulerCredentialsLockContentionDoesNotTripBreaker(t *testing.T) {
+	writeLaunchLog := func(t *testing.T, dbPath, preset, episodeID, content string) {
+		t.Helper()
+		rest := strings.TrimPrefix(episodeID, "sched-")
+		ts, randHex, ok := strings.Cut(rest, "-")
+		if !ok {
+			t.Fatalf("unexpected episodeID %q", episodeID)
+		}
+		launchDir := filepath.Join(filepath.Dir(filepath.Clean(dbPath)), "launch")
+		if err := os.MkdirAll(launchDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		logPath := filepath.Join(launchDir, fmt.Sprintf("sched-%s-%s-%s.log", preset, strings.ToUpper(ts), randHex))
+		if err := os.WriteFile(logPath, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("pre_mint_launch_log_lock_contention_is_non_punitive", func(t *testing.T) {
+		a, _, presetSHA := setupEpisodeLaunchRig(t)
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+
+		spec := approval.ScheduleSpec{
+			Schema:         approval.ScheduleSchema,
+			ID:             "symbiosis-mission",
+			Name:           "Symbiosis",
+			Preset:         "demo-preset",
+			PresetSHA256:   presetSHA,
+			Task:           "Run symbiosis iteration",
+			TriggerKind:    approval.TriggerInterval,
+			EverySeconds:   43200,
+			CircuitBreaker: approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 1},
+		}
+		if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+			t.Fatal(err)
+		}
+		const epID = "sched-20261216t074408z-5066d752"
+		if err := a.d.schedules.RecordStartWithPreset(spec.ID, epID, spec.Preset, base); err != nil {
+			t.Fatal(err)
+		}
+		writeLaunchLog(t, a.d.cfg.DBPath, spec.Preset, epID,
+			"cannot open the credentials store: store: another process already holds the writer lock for \"/home/test/.ailang/world/credentials.db\" (lock file \"/home/test/.ailang/world/credentials.db.writer.lock\") — another session new/mint/revoke is writing this credentials store\n")
+
+		// Reconcile past schedulerLaunchGraceSeconds with 0 minted sessions.
+		reconcileAt := base.Add(time.Duration(schedulerLaunchGraceSeconds+1) * time.Second)
+		a.d.runSchedulerTick(ctx, reconcileAt)
+
+		rec, ok := a.d.schedules.Get(spec.ID)
+		if !ok {
+			t.Fatal("schedule missing")
+		}
+		if rec.ActiveEpisode != "" {
+			t.Fatalf("ActiveEpisode = %q, want empty", rec.ActiveEpisode)
+		}
+		if rec.LastOutcome != schedule.OutcomeSkipped {
+			t.Fatalf("LastOutcome = %q, want %q", rec.LastOutcome, schedule.OutcomeSkipped)
+		}
+		if rec.Breaker.ConsecutiveFailures != 0 || rec.Breaker.Paused || rec.Paused {
+			t.Fatalf("credentials writer lock contention must not trip circuit breaker: paused=%v breaker=%+v", rec.Paused, rec.Breaker)
+		}
+		if rec.AwaitingReviewEpisode != "" {
+			t.Fatalf("AwaitingReviewEpisode = %q, want empty", rec.AwaitingReviewEpisode)
+		}
+		runs := a.d.schedules.Runs(spec.ID)
+		if len(runs) != 1 || runs[0].Outcome != schedule.OutcomeSkipped || runs[0].HarmGrade != schedule.HarmH0 {
+			t.Fatalf("unexpected runs after lock contention: %+v", runs)
+		}
+		if usage := a.d.schedules.Usage(spec.ID, reconcileAt); usage.DailyRuns != 0 {
+			t.Fatalf("skipped lock-contention run must not count against quota, got %+v", usage)
+		}
+	})
+
+	t.Run("pre_mint_non_credentials_or_generic_crash_still_trips_breaker", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			log  string
+		}{
+			{"world_db_lock", `store: another process already holds the writer lock for "/home/test/.ailang/world/world.db"`},
+			{"generic_crash", `fatal: unexpected startup crash reading credentials config`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				a, _, presetSHA := setupEpisodeLaunchRig(t)
+				ctx := boundedTestContext(t)
+				base := time.Unix(a.d.approveNow(), 0).UTC()
+
+				spec := approval.ScheduleSpec{
+					Schema:         approval.ScheduleSchema,
+					ID:             "crash-sched",
+					Name:           "Crash",
+					Preset:         "demo-preset",
+					PresetSHA256:   presetSHA,
+					Task:           "Run task",
+					TriggerKind:    approval.TriggerInterval,
+					EverySeconds:   43200,
+					CircuitBreaker: approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 1},
+				}
+				if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+					t.Fatal(err)
+				}
+				const epID = "sched-20261216t074409z-11223344"
+				if err := a.d.schedules.RecordStartWithPreset(spec.ID, epID, spec.Preset, base); err != nil {
+					t.Fatal(err)
+				}
+				writeLaunchLog(t, a.d.cfg.DBPath, spec.Preset, epID, tc.log+"\n")
+
+				a.d.runSchedulerTick(ctx, base.Add(time.Duration(schedulerLaunchGraceSeconds+1)*time.Second))
+
+				rec, _ := a.d.schedules.Get(spec.ID)
+				if rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 1 || !rec.Paused {
+					t.Fatalf("%s must still trip circuit breaker, got outcome=%q paused=%v breaker=%+v", tc.name, rec.LastOutcome, rec.Paused, rec.Breaker)
+				}
+			})
+		}
+	})
+
+	t.Run("minted_episode_failure_with_lock_text_still_trips_breaker", func(t *testing.T) {
+		a, _, presetSHA := setupEpisodeLaunchRig(t)
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+
+		spec := approval.ScheduleSpec{
+			Schema:         approval.ScheduleSchema,
+			ID:             "minted-fail",
+			Name:           "Minted Fail",
+			Preset:         "demo-preset",
+			PresetSHA256:   presetSHA,
+			Task:           "Run task",
+			TriggerKind:    approval.TriggerInterval,
+			EverySeconds:   43200,
+			CircuitBreaker: approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 1},
+		}
+		if _, err := a.d.schedules.Upsert(spec, base); err != nil {
+			t.Fatal(err)
+		}
+		const epID = "sched-20261216t074410z-55667788"
+		if err := a.d.schedules.RecordStartWithPreset(spec.ID, epID, spec.Preset, base); err != nil {
+			t.Fatal(err)
+		}
+		writeLaunchLog(t, a.d.cfg.DBPath, spec.Preset, epID,
+			"store: another process already holds the writer lock for \"credentials.db\"\n")
+
+		wr, err := store.OpenCredentials(a.d.credentialsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		failedStart := successfulScheduleStart(epID)
+		failedStart.Launches[0].Exit = 1
+		failedStart.Launches[0].EndedAt = base.Add(30 * time.Second).Format(time.RFC3339)
+		if err := wr.MintSessionWithStart(ctx, store.SessionRow{
+			CredentialID: strings.Repeat("c", 64),
+			EpisodeID:    epID,
+			GrantsJSON:   `[{"effect":"Workspace.Read","scope":"worktree","budget":10}]`,
+			CreatedAt:    base.Unix(),
+			ExpiresAt:    base.Add(time.Minute).Unix(),
+		}, failedStart); err != nil {
+			_ = wr.Close()
+			t.Fatal(err)
+		}
+		_ = wr.Close()
+
+		a.d.runSchedulerTick(ctx, base.Add(2*time.Minute))
+
+		rec, _ := a.d.schedules.Get(spec.ID)
+		if rec.LastOutcome != schedule.OutcomeFailed || rec.Breaker.ConsecutiveFailures != 1 || !rec.Paused {
+			t.Fatalf("minted episode failure must still trip breaker, got outcome=%q paused=%v breaker=%+v", rec.LastOutcome, rec.Paused, rec.Breaker)
+		}
+	})
+
+	t.Run("direct_spawn_writer_lock_error_is_non_punitive_and_retries", func(t *testing.T) {
+		a, _, presetSHA := setupEpisodeLaunchRig(t)
+		ctx := boundedTestContext(t)
+		base := time.Unix(a.d.approveNow(), 0).UTC()
+		seedStandingAllowance(t, a, "demo-preset", presetSHA, 10, base.Unix()+7*86400)
+
+		failLock := true
+		launches := 0
+		a.d.episodeLauncher = func(spec episodeLaunchExec) error {
+			if failLock {
+				return &store.WriterAlreadyActive{
+					DBPath:   a.d.credentialsPath,
+					LockPath: a.d.credentialsPath + ".writer.lock",
+				}
+			}
+			launches++
+			return nil
+		}
+
+		spec := approval.ScheduleSpec{
+			Schema:         approval.ScheduleSchema,
+			ID:             "direct-lock",
+			Name:           "Direct Lock",
+			Preset:         "demo-preset",
+			PresetSHA256:   presetSHA,
+			Task:           "Run task",
+			TriggerKind:    approval.TriggerInterval,
+			EverySeconds:   600,
+			CircuitBreaker: approval.CircuitBreakerPolicy{MaxConsecutiveFailures: 1},
+		}
+		rec0, err := a.d.schedules.Upsert(spec, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		due := time.Unix(rec0.NextRunAtUnix, 0).UTC()
+		a.d.runSchedulerTick(ctx, due)
+
+		rec1, _ := a.d.schedules.Get(spec.ID)
+		if rec1.Blocked.Kind != "credentials_lock" {
+			t.Fatalf("Blocked = %+v, want kind=credentials_lock", rec1.Blocked)
+		}
+		if rec1.Breaker.ConsecutiveFailures != 0 || rec1.Paused || rec1.LastOutcome != schedule.OutcomeSkipped {
+			t.Fatalf("direct lock error must be non-punitive, got outcome=%q paused=%v breaker=%+v", rec1.LastOutcome, rec1.Paused, rec1.Breaker)
+		}
+		if rec1.NextRunAtUnix != rec0.NextRunAtUnix {
+			t.Fatalf("NextRunAtUnix = %d, want preserved %d for retry", rec1.NextRunAtUnix, rec0.NextRunAtUnix)
+		}
+
+		// Once lock clears, next tick launches cleanly and clears Blocked.
+		failLock = false
+		a.d.runSchedulerTick(ctx, due.Add(schedulerTickInterval))
+		rec2, _ := a.d.schedules.Get(spec.ID)
+		if launches != 1 || rec2.ActiveEpisode == "" || rec2.Blocked != (schedule.BlockState{}) {
+			t.Fatalf("expected clean retry launch after lock cleared: launches=%d rec=%+v", launches, rec2)
+		}
+	})
+}
