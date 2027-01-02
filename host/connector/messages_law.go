@@ -103,3 +103,34 @@ func MessagesRefusal(classOK, argsOK, inboxOK, granted, storeOK bool, budgetLeft
 		return 0
 	}
 }
+
+// Draft states and mirrors of messagesauthority.ail (row 273 S4a).
+const (
+	DraftAbsent = iota
+	DraftClaimed
+	DraftSent
+	DraftUncertain
+	DraftReconciled
+)
+
+func ClaimStep(from, to int) bool {
+	return from == DraftAbsent && to == DraftClaimed ||
+		from == DraftClaimed && (to == DraftSent || to == DraftUncertain) ||
+		from == DraftUncertain && to == DraftReconciled
+}
+
+func ClaimProofOK(to int, supplied, matchesNonce, elapsed bool) bool {
+	if supplied {
+		return (to == DraftSent || to == DraftUncertain) && matchesNonce
+	}
+	return to == DraftReconciled || to == DraftUncertain && elapsed
+}
+
+func DraftLive(now, expiresAt int64) bool { return now < expiresAt }
+
+func OutcomeEvidenceOK(to int, rcZero, digestOK, hasReason bool) bool {
+	if to == DraftSent {
+		return rcZero && digestOK
+	}
+	return (to == DraftUncertain || to == DraftReconciled) && hasReason
+}

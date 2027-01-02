@@ -48,8 +48,8 @@ func TestFrozenV1RouteTableMatchesMux(t *testing.T) {
 	}
 	sort.Strings(mux)
 	sort.Strings(sketch)
-	// Sixteen since GET /v1/workspace/blob was added alongside the /v1/session/* routes.
-	if len(mux) != 16 || len(sketch) != 16 || !reflect.DeepEqual(mux, sketch) {
-		t.Fatalf("frozen routes: mux=%v sketch=%v; want identical sixteen pairs", mux, sketch)
+	// Eighteen including the two operator-only message draft routes.
+	if len(mux) != 18 || len(sketch) != 18 || !reflect.DeepEqual(mux, sketch) {
+		t.Fatalf("frozen routes: mux=%v sketch=%v; want identical eighteen pairs", mux, sketch)
 	}
 }
