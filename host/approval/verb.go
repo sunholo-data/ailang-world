@@ -49,16 +49,17 @@ const verbArgvMax = 64
 // VerbRequest is a stored, single-use confirmation request. Its canonical JSON (CanonicalVerb), in
 // this field order, is what is digested, stored and shown on the card.
 type VerbRequest struct {
-	Schema    string   `json:"schema"`    // VerbRequestSchema
-	Verb      string   `json:"verb"`      // VerbFinish, the only admissible value
-	Argv      []string `json:"argv"`      // the canonical argv: ailang-worldd episode finish <episode> …
-	Episode   string   `json:"episode"`   // ^[a-z0-9][a-z0-9-]{0,63}$
-	Prompt    string   `json:"prompt"`    // the terminal's lines (broker.FinishPromptText), without the question
-	Scope     string   `json:"scope"`     // the finish approval scope the daemon records
-	Title     string   `json:"title"`     // the pull request's title
-	Body      string   `json:"body"`      // the full pull request body
-	Committer string   `json:"committer"` // the pinned committer, raw ("" allowed)
-	Protected []string `json:"protected"` // the protected paths the commit changed
+	Schema         string   `json:"schema"`                    // VerbRequestSchema
+	Verb           string   `json:"verb"`                      // VerbFinish, the only admissible value
+	Argv           []string `json:"argv"`                      // the canonical argv: ailang-worldd episode finish <episode> …
+	Episode        string   `json:"episode"`                   // ^[a-z0-9][a-z0-9-]{0,63}$
+	Prompt         string   `json:"prompt"`                    // the terminal's lines (broker.FinishPromptText), without the question
+	Scope          string   `json:"scope"`                     // the finish approval scope the daemon records
+	Title          string   `json:"title"`                     // the pull request's title
+	Body           string   `json:"body"`                      // the full pull request body
+	Committer      string   `json:"committer"`                 // the pinned committer, raw ("" allowed)
+	Protected      []string `json:"protected"`                 // the protected paths the commit changed
+	EvidenceDigest string   `json:"evidence_digest,omitempty"` // Row 295 M2: optional sha256:... digest of world/approval-evidence/v1
 }
 
 // ErrVerbRequest is a verb request that Validate refuses; the text names the field.
@@ -104,6 +105,9 @@ func (r VerbRequest) Validate() error {
 	}
 	if len(r.Body) > verbBodyMax { // V9
 		return fmt.Errorf("%w: body is %d bytes, at most %d", ErrVerbRequest, len(r.Body), verbBodyMax)
+	}
+	if r.EvidenceDigest != "" && !EvidenceDigestOk(r.EvidenceDigest) {
+		return fmt.Errorf("%w: evidence_digest is not a valid sha256 digest", ErrVerbRequest)
 	}
 	c, err := CanonicalVerb(r)
 	if err != nil {

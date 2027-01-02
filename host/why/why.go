@@ -531,10 +531,11 @@ type Link struct {
 	Detail string `json:"detail"`
 	// Worktree (row 184 D3) is an effect result's worktree_delta: the files
 	// the toolchain call created, modified or deleted in the worktree.
-	Worktree   *broker.WorktreeDelta `json:"worktree,omitempty"`
-	Protected  json.RawMessage       `json:"protected,omitempty"`
-	Egress     *EgressAudit          `json:"egress,omitempty"`
-	ExecResult bool                  `json:"-"`
+	Worktree       *broker.WorktreeDelta `json:"worktree,omitempty"`
+	Protected      json.RawMessage       `json:"protected,omitempty"`
+	Egress         *EgressAudit          `json:"egress,omitempty"`
+	EvidenceDigest string                `json:"evidence_digest,omitempty"`
+	ExecResult     bool                  `json:"-"`
 }
 
 func effectResultDetails(effect string, payload []byte) (*broker.WorktreeDelta, json.RawMessage, bool) {
@@ -780,6 +781,9 @@ func (r Reader) buildChain(e Entry, result []byte, scan int) (Chain, error) {
 		if ok && recObj.SemanticID == egressproxy.RecordSchema {
 			ch.Links[len(ch.Links)-1].Egress = parseEgressAudit(recObj.Payload, nil, nil)
 		}
+		if ok && recObj.SemanticID == episodeFinishSchema {
+			ch.Links[len(ch.Links)-1].EvidenceDigest = parseFinishEvidenceDigest(recObj.Payload)
+		}
 		return ch, nil
 	}
 	ch.Coordinator = true
@@ -968,6 +972,9 @@ func printChain(w io.Writer, ch Chain) {
 		}
 		if l.Egress != nil {
 			fmt.Fprintf(w, "            %s\n", egressLine(l.Egress))
+		}
+		if l.EvidenceDigest != "" {
+			fmt.Fprintf(w, "            evidence digest: %s\n", l.EvidenceDigest)
 		}
 	}
 	if bad == 0 {

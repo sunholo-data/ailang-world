@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/sunholo-data/ailang-world/host/approval"
 	"github.com/sunholo-data/ailang-world/host/broker"
 	"github.com/sunholo-data/ailang-world/host/hashref"
 	"github.com/sunholo-data/ailang-world/host/store"
@@ -24,21 +25,22 @@ const EpisodeFinishV1 = "world/episode-finish/v1"
 
 // EpisodeFinish is the attended dispatch result, linked to its previous record.
 type EpisodeFinish struct {
-	Episode      string   `json:"episode"`
-	Branch       string   `json:"branch"`
-	Base         string   `json:"base"`
-	Commit       string   `json:"commit"`
-	Remote       string   `json:"remote"`
-	PR           FinishPR `json:"pr"`
-	Approval     string   `json:"approval"`
-	Scope        string   `json:"scope"`
-	Checks       []string `json:"checks"`
-	Unattributed []string `json:"unattributed"`
-	ReportSHA256 string   `json:"report_sha256"`
-	Trailer      string   `json:"trailer"`
-	Outcome      string   `json:"outcome"`
-	FinishedAt   string   `json:"finished_at"`
-	Previous     string   `json:"previous"`
+	Episode        string   `json:"episode"`
+	Branch         string   `json:"branch"`
+	Base           string   `json:"base"`
+	Commit         string   `json:"commit"`
+	Remote         string   `json:"remote"`
+	PR             FinishPR `json:"pr"`
+	Approval       string   `json:"approval"`
+	Scope          string   `json:"scope"`
+	Checks         []string `json:"checks"`
+	Unattributed   []string `json:"unattributed"`
+	ReportSHA256   string   `json:"report_sha256"`
+	EvidenceDigest string   `json:"evidence_digest,omitempty"`
+	Trailer        string   `json:"trailer"`
+	Outcome        string   `json:"outcome"`
+	FinishedAt     string   `json:"finished_at"`
+	Previous       string   `json:"previous"`
 }
 
 type FinishPR struct {
@@ -231,6 +233,10 @@ func (d *Daemon) handleEpisodeFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	if record.Outcome == "done" && (record.PR.URL == "" || record.PR.Number <= 0) {
 		refuse("operator route: done requires an open PR")
+		return
+	}
+	if record.EvidenceDigest != "" && !approval.EvidenceDigestOk(record.EvidenceDigest) {
+		refuse("operator route: invalid evidence_digest")
 		return
 	}
 	episodeHead := finishHead(episode)

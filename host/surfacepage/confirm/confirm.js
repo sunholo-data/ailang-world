@@ -23,7 +23,8 @@
     {"key": "title", "label": "Title", "type": "string"},
     {"key": "body", "label": "Body", "type": "string"},
     {"key": "committer", "label": "Committer", "type": "string"},
-    {"key": "protected", "label": "Protected paths changed", "type": "strings"}
+    {"key": "protected", "label": "Protected paths changed", "type": "strings"},
+    {"key": "evidence_digest", "label": "Evidence digest", "type": "string", "optional": true}
   ]/* /CONFIRM_FIELDS */;
   const CLOSED = new Map([
     ['approved', 'Approval recorded'],
@@ -146,7 +147,7 @@
       const f = CONFIRM_FIELDS.find((x) => x.key === k);
       if (!f || !typed(f, r[k])) return k;
     }
-    for (const f of CONFIRM_FIELDS) if (!Object.prototype.hasOwnProperty.call(r, f.key)) return f.key;
+    for (const f of CONFIRM_FIELDS) if (!f.optional && !Object.prototype.hasOwnProperty.call(r, f.key)) return f.key;
     return '';
   }
 
@@ -572,6 +573,7 @@
     row(dl, 'm-expires', 'Expires', time(s.expires));
     row(dl, 'm-hash', 'Message hash (the passkey challenge)', hex(h));
     for (const f of CONFIRM_FIELDS) {
+      if (f.optional && !Object.prototype.hasOwnProperty.call(r, f.key)) continue;
       const v = r[f.key];
       if (f.key === 'body') continue; // Raw signed PR body is shown in Verification details beside the rendered summary.
       row(dl, 'f-' + f.key, f.label, f.type === 'strings' ? v.join('\n') : v);

@@ -1,0 +1,168 @@
+module sketches/approvalevidence
+
+import std/string (length as strLength, startsWith, contains)
+
+-- Row 295 M2 (design_docs/planned/w-evidence-backed-approvals.md §4 & §6 M2):
+-- Pure validation, freshness (anti-TOCTOU), and confirmation-gating laws for
+-- the typed world/approval-evidence/v1 manifest and evidence_digest binding.
+-- Mirrors: host/approval/evidence_law.go (TestApprovalEvidenceLawDrift).
+
+-- Only the five canonical evidence kinds from design §4.1 are admissible.
+export func evidenceKindOk(kind: string) -> bool ! {}
+ensures {
+  result == (
+    kind == "a2ui"
+    || kind == "image"
+    || kind == "artifact"
+    || kind == "check"
+    || kind == "diff"
+  )
+}
+tests [
+  ("a2ui", true),
+  ("image", true),
+  ("artifact", true),
+  ("check", true),
+  ("diff", true),
+  ("markdown", false),
+  ("narrative", false),
+  ("A2UI", false),
+  ("", false)
+]
+{
+  kind == "a2ui"
+    || kind == "image"
+    || kind == "artifact"
+    || kind == "check"
+    || kind == "diff"
+}
+
+-- Canonical SHA-256 digest shape floor: "sha256:" (7 bytes) + 64 hex chars = 71 bytes,
+-- with no whitespace or path separators. Lowercase hex character verification runs
+-- alongside this pure shape floor in Go.
+export func evidenceDigestShapeOk(digest: string) -> bool ! {}
+ensures {
+  result == (
+    startsWith(digest, "sha256:")
+    && strLength(digest) == 71
+    && not contains(digest, " ")
+    && not contains(digest, "/")
+  )
+}
+tests [
+  ("sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", true),
+  ("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true),
+  ("sha256:short", false),
+  ("md5:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", false),
+  ("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", false),
+  ("sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde ", false),
+  ("sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde/", false),
+  ("sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0", false),
+  ("", false)
+]
+{
+  startsWith(digest, "sha256:")
+    && strLength(digest) == 71
+    && not contains(digest, " ")
+    && not contains(digest, "/")
+}
+
+-- Deterministic refusal order for one world/approval-evidence/v1 item.
+-- Unverified items are refused from the signed manifest (VERIFIED vs CLAIMED boundary).
+export func evidenceItemRefusal(
+  kindOk: bool,
+  idOk: bool,
+  titleOk: bool,
+  digestOk: bool,
+  verified: bool
+) -> string ! {}
+ensures {
+  ((result == "allow") == (kindOk && idOk && titleOk && digestOk && verified))
+  && (kindOk || result == "invalid_kind")
+  && (not kindOk || idOk || result == "missing_id")
+  && (not kindOk || not idOk || titleOk || result == "missing_title")
+  && (not kindOk || not idOk || not titleOk || digestOk || result == "invalid_digest")
+  && (not kindOk || not idOk || not titleOk || not digestOk || verified || result == "unverified")
+}
+tests [
+  ((false, true, true, true, true), "invalid_kind"),
+  ((false, false, false, false, false), "invalid_kind"),
+  ((true, false, true, true, true), "missing_id"),
+  ((true, true, false, true, true), "missing_title"),
+  ((true, true, true, false, true), "invalid_digest"),
+  ((true, true, true, true, false), "unverified"),
+  ((true, true, true, true, true), "allow")
+]
+{
+  if not kindOk then "invalid_kind"
+  else if not idOk then "missing_id"
+  else if not titleOk then "missing_title"
+  else if not digestOk then "invalid_digest"
+  else if not verified then "unverified"
+  else "allow"
+}
+
+-- Anti-TOCTOU freshness law comparing the reviewer's pinned (head_sha, evidence_digest)
+-- against the live manifest fetched before signing (design §4.2).
+-- A missing HEAD is allowed when both pinned and current episodes have no commit yet
+-- (pinnedHeadOk/currentHeadOk reflect whether the head is valid or both empty).
+export func evidenceFreshness(
+  pinnedDigestOk: bool,
+  currentDigestOk: bool,
+  headsMatch: bool,
+  digestsMatch: bool
+) -> string ! {}
+ensures {
+  ((result == "fresh") == (pinnedDigestOk && currentDigestOk && headsMatch && digestsMatch))
+  && (pinnedDigestOk || result == "missing_pin")
+  && (not pinnedDigestOk || currentDigestOk || result == "unavailable")
+  && (not pinnedDigestOk || not currentDigestOk || headsMatch || result == "head_changed")
+  && (not pinnedDigestOk || not currentDigestOk || not headsMatch || digestsMatch || result == "evidence_changed")
+}
+tests [
+  ((false, true, true, true), "missing_pin"),
+  ((false, false, false, false), "missing_pin"),
+  ((true, false, true, true), "unavailable"),
+  ((true, true, false, true), "head_changed"),
+  ((true, true, false, false), "head_changed"),
+  ((true, true, true, false), "evidence_changed"),
+  ((true, true, true, true), "fresh")
+]
+{
+  if not pinnedDigestOk then "missing_pin"
+  else if not currentDigestOk then "unavailable"
+  else if not headsMatch then "head_changed"
+  else if not digestsMatch then "evidence_changed"
+  else "fresh"
+}
+
+-- Approval submission gate: refuses stale evidence or a confirmation card whose bound
+-- evidence_digest disagrees with the current verified manifest, while remaining
+-- backwards-compatible with legacy unpinned confirmations when no pin is enforced.
+export func evidenceApprovalGate(
+  hasPin: bool,
+  isFresh: bool,
+  hasBoundDigest: bool,
+  boundDigestMatches: bool
+) -> string ! {}
+ensures {
+  ((result == "allow") == ((not hasPin || isFresh) && (not hasBoundDigest || boundDigestMatches)))
+  && (not (hasPin && not isFresh) || result == "stale_evidence")
+  && (not ((not hasPin || isFresh) && hasBoundDigest && not boundDigestMatches) || result == "digest_mismatch")
+}
+tests [
+  ((true, false, false, false), "stale_evidence"),
+  ((true, false, true, true), "stale_evidence"),
+  ((true, false, true, false), "stale_evidence"),
+  ((true, true, true, false), "digest_mismatch"),
+  ((false, false, true, false), "digest_mismatch"),
+  ((true, true, true, true), "allow"),
+  ((true, true, false, false), "allow"),
+  ((false, false, false, false), "allow"),
+  ((false, true, true, true), "allow")
+]
+{
+  if hasPin && not isFresh then "stale_evidence"
+  else if hasBoundDigest && not boundDigestMatches then "digest_mismatch"
+  else "allow"
+}

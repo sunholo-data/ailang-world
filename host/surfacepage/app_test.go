@@ -178,8 +178,8 @@ const seams = require('./surface.js');
 const model = JSON.parse(fs.readFileSync('model.json', 'utf8'));
 const stacks = JSON.parse(fs.readFileSync('stacks.json', 'utf8'));
 const index = JSON.parse(fs.readFileSync('index.json', 'utf8'));
-assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'REPO_ACCENTS', 'activityElevationOf', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appHashURL', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appChainBrief', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'createOverviewViews', 'crumbsHTML', 'decidedHTML', 'decisionNodesOf', 'episodeLifecyclePill', 'episodeLivePath', 'episodePrimaryActionHTML', 'episodeViewsPath', 'esc', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
-  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'clampTip', 'liveRefreshDelay', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'nowHealthHTML', 'openRunningHTML', 'parseAppHash', 'parseAppQuery', 'parseReviewHash', 'prettyModel', 'projectHeadsModel', 'railHTML', 'refusedReposHTML', 'replaceNowCard', 'repoAccentFor', 'reviewHashURL', 'reviewViewHTML', 'rowLabel', 'serviceLineHTML', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'todayHTML', 'verdict', 'waitingOnYouLabel',
+assert.deepEqual(Object.keys(app).sort(), ['LEVELS', 'REPO_ACCENTS', 'activityElevationOf', 'adaptModel', 'addressTarget', 'agentLine', 'agentStateOf', 'agentStatePillHTML', 'appHashURL', 'appPath', 'applyDelta', 'appRunTaskBrief', 'appChainBrief', 'approvalEvidencePath', 'appsCatalogOf', 'appsViewHTML', 'appWorkspaceHTML', 'appWorkspaceLiveHTML', 'appWorkspaceRunsOf', 'barHTML', 'blendXS', 'blobPath', 'blockedEpisodesOf', 'cleanTitle', 'createOverviewViews', 'crumbsHTML', 'decidedHTML', 'decisionNodesOf', 'episodeLifecyclePill', 'episodeLivePath', 'episodePrimaryActionHTML', 'episodeViewsPath', 'esc', 'evaluateApprovalGate', 'evaluateEvidenceFreshness', 'evidenceDigestShapeOk', 'fetchCoherent', 'finishMatchesNode', 'filePath', 'filePreviewHTML', 'fileEvidenceHTML', 'renderMarkdownHTML', 'filesTabHTML', 'frontHTML',
+  'geometry', 'headAppsDockHTML', 'isAppState', 'isSharedKey', 'layoutGraph', 'levelXs', 'clampTip', 'liveRefreshDelay', 'liveRequest', 'liveStatus', 'liveTabHTML', 'lookOf', 'needsYouHTML', 'nextBackoff', 'notifications', 'nowHealthHTML', 'openRunningHTML', 'parseAppHash', 'parseAppQuery', 'parseReviewHash', 'prettyModel', 'projectHeadsModel', 'railHTML', 'refusedReposHTML', 'renderReviewEvidencePanel', 'replaceNowCard', 'repoAccentFor', 'reviewHashURL', 'reviewViewHTML', 'rowLabel', 'serviceLineHTML', 'shortEvidenceDigest', 'shortTitle', 'sourcesHTML', 'splitFrames', 'stackBars', 'stackPath', 'summaryOf', 'todayHTML', 'verdict', 'waitingOnYouLabel',
   'VERB_ROUTE_BUDGET_MS', 'askVerb', 'verbAct', 'verbOutcome', 'verbPanel', 'goWith', 'addressGo', 'operatorCardHref', 'operatorDraft', 'operatorRequestControl', 'showOperatorReview',
   'withApps', 'APPS_KEY', 'projectFilter', 'osLauncher'].sort());
 assert.equal(app.operatorCardHref(null, 'ep'), '');
@@ -1603,6 +1603,90 @@ process.stdout.write('INLINE PASSKEY REVIEW PASS\n');
 		t.Fatalf("node inline passkey review check: %v\n%s", err, out)
 	}
 	if !strings.Contains(string(out), "INLINE PASSKEY REVIEW PASS") {
+		t.Fatalf("unexpected output: %s", out)
+	}
+}
+
+func TestReviewApprovalEvidenceFreshnessAndDOM(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		if _, statErr := os.Stat("/opt/homebrew/bin/node"); statErr == nil {
+			node = "/opt/homebrew/bin/node"
+		} else {
+			t.Skip("node unavailable locally")
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "app.js"), AppScript, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `
+const assert = require('node:assert/strict');
+const app = require('./app.js');
+
+const d1 = 'sha256:' + 'a'.repeat(64);
+const d2 = 'sha256:' + 'b'.repeat(64);
+assert.equal(app.approvalEvidencePath('ep-295'), '/surface/approval-evidence.json?episode=ep-295');
+assert.equal(app.approvalEvidencePath(''), '');
+assert.equal(app.evidenceDigestShapeOk(d1), true);
+assert.equal(app.evidenceDigestShapeOk('sha256:short'), false);
+assert.equal(app.evidenceDigestShapeOk('sha256:' + 'A'.repeat(64)), false);
+assert.equal(app.shortEvidenceDigest(d1), 'sha256:aaaaaaaaaaaa');
+assert.equal(app.shortEvidenceDigest('bad'), '');
+
+// Freshness matrix mirroring sketches/approvalevidence.ail :: evidenceFreshness
+assert.equal(app.evaluateEvidenceFreshness(null, { head_sha: 'h1', evidence_digest: d1 }), 'missing_pin');
+assert.equal(app.evaluateEvidenceFreshness({ head_sha: 'h1', evidence_digest: d1 }, null), 'unavailable');
+assert.equal(app.evaluateEvidenceFreshness({ head_sha: 'h1', evidence_digest: d1 }, { head_sha: 'h2', evidence_digest: d1 }), 'head_changed');
+assert.equal(app.evaluateEvidenceFreshness({ head_sha: 'h1', evidence_digest: d1 }, { head_sha: 'h1', evidence_digest: d2 }), 'evidence_changed');
+assert.equal(app.evaluateEvidenceFreshness({ head_sha: 'h1', evidence_digest: d1 }, { head_sha: 'h1', evidence_digest: d1 }), 'fresh');
+
+// Approval gate matrix mirroring sketches/approvalevidence.ail :: evidenceApprovalGate
+assert.equal(app.evaluateApprovalGate({ head_sha: 'h1', evidence_digest: d1 }, { head_sha: 'h2', evidence_digest: d2 }, ''), 'stale_evidence');
+assert.equal(app.evaluateApprovalGate({ head_sha: 'h1', evidence_digest: d1 }, { head_sha: 'h1', evidence_digest: d1 }, d2), 'digest_mismatch');
+assert.equal(app.evaluateApprovalGate({ head_sha: 'h1', evidence_digest: d1 }, { head_sha: 'h1', evidence_digest: d1 }, d1), 'allow');
+assert.equal(app.evaluateApprovalGate(null, null, ''), 'allow');
+
+// Strict 100% DOM-only rendering check (throws if innerHTML is ever written).
+function makeNode(tag) {
+  const node = {
+    tag, className: '', textContent: '', attrs: {}, children: [],
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    appendChild(c) { this.children.push(c); return c; },
+    replaceChildren(...cs) { this.children = cs; },
+  };
+  Object.defineProperty(node, 'innerHTML', {
+    set() { throw new Error('innerHTML is forbidden in renderReviewEvidencePanel'); },
+    get() { return ''; },
+  });
+  return node;
+}
+const mockDoc = { createElement: (tag) => makeNode(tag) };
+const slot = makeNode('div');
+
+app.renderReviewEvidencePanel(slot, { evidence_digest: d1, evidence: [{ kind: 'a2ui' }, { kind: 'diff' }] }, '', mockDoc);
+assert.equal(slot.children.length, 1);
+assert.equal(slot.children[0].attrs['data-review-evidence-digest'], d1);
+assert.equal(slot.children[0].children[1].textContent, 'sha256:aaaaaaaaaaaa');
+assert.equal(slot.children[0].children[2].textContent, '2 verified');
+
+app.renderReviewEvidencePanel(slot, { evidence_digest: d1, evidence: [{ kind: 'a2ui' }] }, 'head_changed', mockDoc);
+assert.equal(slot.children.length, 2);
+assert.equal(slot.children[1].attrs['role'], 'alert');
+assert.equal(slot.children[1].attrs['data-review-stale-banner'], 'head_changed');
+assert.equal(slot.children[1].children[2].attrs['data-review-refresh-evidence'], '1');
+
+process.stdout.write('REVIEW EVIDENCE M2 DOM PASS\n');
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "-e", script)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node review evidence M2 check: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "REVIEW EVIDENCE M2 DOM PASS") {
 		t.Fatalf("unexpected output: %s", out)
 	}
 }

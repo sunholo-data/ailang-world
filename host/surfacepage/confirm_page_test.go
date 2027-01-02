@@ -51,7 +51,7 @@ func TestConfirmPageFieldTable(t *testing.T) {
 		}
 		got = append(got, f.Key+":"+f.Type)
 	}
-	if !reflect.DeepEqual(got, want) || len(want) != 10 { // control: design §2.2's ten fields
+	if !reflect.DeepEqual(got, want) || len(want) != 11 { // control: design §2.2's ten fields + Row 295 M2 optional evidence_digest
 		t.Fatalf("CONFIRM_FIELDS %v, approval.VerbRequest %v", got, want)
 	}
 }
