@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sunholo-data/ailang-world/host/assistantail"
+	"github.com/sunholo-data/ailang-world/host/schedule"
 	"github.com/sunholo-data/ailang-world/host/toolprobe"
 )
 
@@ -24,7 +25,7 @@ const (
 
 	providerQuotaCacheTTL     = 3 * time.Minute
 	providerQuotaRefreshFloor = 15 * time.Second
-	providerQuotaProbeTimeout = 20 * time.Second
+	providerQuotaProbeTimeout = 45 * time.Second
 	providerQuotaMaxStdout    = 256 << 10 // 256 KiB
 	providerQuotaMaxStderr    = 32 << 10  // 32 KiB
 )
@@ -387,6 +388,7 @@ func (d *Daemon) probeProviderQuotas(ctx context.Context, now time.Time) (surfac
 		raw, err := d.providerQuotaProbe(ctx)
 		if len(bytes.TrimSpace(raw)) > 0 {
 			if snap, byBucket, parseErr := parseOpsQuotaSnapshot(raw, now); parseErr == nil {
+				d.applyDaemonProviderQuotaPolicy(&snap, byBucket)
 				return snap, byBucket, providerQuotaCacheTTL
 			} else if err == nil {
 				return unavailableProviderQuotas(now, "could not parse ailang-ops quota output: "+parseErr.Error()), nil, providerQuotaRefreshFloor
@@ -416,6 +418,7 @@ func (d *Daemon) probeProviderQuotas(ctx context.Context, now time.Time) (surfac
 	)
 	if len(bytes.TrimSpace(stdout)) > 0 {
 		if snap, byBucket, parseErr := parseOpsQuotaSnapshot(stdout, now); parseErr == nil {
+			d.applyDaemonProviderQuotaPolicy(&snap, byBucket)
 			return snap, byBucket, providerQuotaCacheTTL
 		} else if err == nil {
 			return unavailableProviderQuotas(now, "could not parse ailang-ops quota output: "+parseErr.Error()), nil, providerQuotaRefreshFloor
@@ -531,6 +534,41 @@ func (d *Daemon) providerQuotaSnapshotForRouting(ctx context.Context) map[string
 	return byBucket
 }
 
+func (d *Daemon) hasValidAnthropicExecutionToken() bool {
+	if d == nil {
+		return false
+	}
+	lookup := d.claudeTokenLookup
+	if lookup == nil {
+		lookup = defaultClaudeTokenLookup
+	}
+	_, state := lookup()
+	return schedule.AgentLaunchAdmitted("claude", state)
+}
+
+func (d *Daemon) providerQuotaItemAllowed(item providerQuotaItem) bool {
+	hasExecTok := false
+	if item.ID == "anthropic" && item.State == "unknown" && item.Enforced {
+		hasExecTok = d.hasValidAnthropicExecutionToken()
+	}
+	return assistantail.ProviderQuotaAllowsForBucket(item.ID, item.State, item.Enforced, hasExecTok)
+}
+
+func (d *Daemon) applyDaemonProviderQuotaPolicy(snap *surfaceProviderQuotasResponse, byBucket map[string]providerQuotaItem) {
+	if snap == nil || len(byBucket) == 0 {
+		return
+	}
+	for id, item := range byBucket {
+		item.Allowed = d.providerQuotaItemAllowed(item)
+		byBucket[id] = item
+	}
+	for i := range snap.Providers {
+		if updated, ok := byBucket[snap.Providers[i].ID]; ok {
+			snap.Providers[i].Allowed = updated.Allowed
+		}
+	}
+}
+
 // providerQuotaAllowsBucket reports whether the pre-flight AI provider pace-line
 // quota permits launching a preset whose agent maps to bucket ("google", "codex",
 // "anthropic"). Fails open when provider quotas are unavailable or unconfigured.
@@ -552,7 +590,7 @@ func (d *Daemon) providerQuotaAllowsBucket(ctx context.Context, bucket string) (
 	if !ok {
 		return true, ""
 	}
-	if assistantail.ProviderQuotaAllows(item.State, item.Enforced) {
+	if d.providerQuotaItemAllowed(item) {
 		return true, ""
 	}
 	reason := strings.TrimSpace(item.Reason)

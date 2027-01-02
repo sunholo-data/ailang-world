@@ -391,17 +391,26 @@ func TestSchedulerPreFlightProviderQuotaAllOverPaceNonPunitive(t *testing.T) {
 
 func TestSchedulerPreFlightAnthropicUnknownEnforcedVsUnenforced(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		enforced   bool
-		wantPreset string
+		name         string
+		state        string
+		enforced     bool
+		hasExecToken bool
+		wantPreset   string
 	}{
-		{name: "enforced_blocks_and_fails_over", enforced: true, wantPreset: "fallback-codex"},
-		{name: "unenforced_admits_claude", enforced: false, wantPreset: "primary-claude"},
+		{name: "enforced_without_exec_token_blocks_and_fails_over", state: "unknown", enforced: true, hasExecToken: false, wantPreset: "fallback-codex"},
+		{name: "enforced_with_valid_exec_token_admits_claude", state: "unknown", enforced: true, hasExecToken: true, wantPreset: "primary-claude"},
+		{name: "enforced_over_still_blocks_even_with_exec_token", state: "over", enforced: true, hasExecToken: true, wantPreset: "fallback-codex"},
+		{name: "unenforced_admits_claude", state: "unknown", enforced: false, hasExecToken: true, wantPreset: "primary-claude"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newApprovalRig(t)
 			a.d.presetsDir = t.TempDir()
 			a.d.cfg.WorkspaceRoot = t.TempDir()
+			if tc.hasExecToken {
+				a.d.claudeTokenLookup = fixtureClaudeToken
+			} else {
+				a.d.claudeTokenLookup = func() (string, string) { return "", "absent" }
+			}
 
 			writeAgentPreset(t, a.d.presetsDir, "primary-claude", "claude")
 			writeAgentPreset(t, a.d.presetsDir, "fallback-codex", "codex")
@@ -431,7 +440,7 @@ func TestSchedulerPreFlightAnthropicUnknownEnforcedVsUnenforced(t *testing.T) {
 			a.d.providerQuotaProbe = func(context.Context) ([]byte, error) {
 				return []byte(`{
 					"at": "2026-12-29T06:22:00Z",
-					"anthropic_provider_usage": {"state": "unknown", "enforced": ` + enforcedLit + `, "reason": "Anthropic usage endpoint returned HTTP 401"},
+					"anthropic_provider_usage": {"state": "` + tc.state + `", "enforced": ` + enforcedLit + `, "reason": "Anthropic usage endpoint returned HTTP 401"},
 					"codex_provider_usage": {"state": "ok", "reason": "within ration"}
 				}`), nil
 			}

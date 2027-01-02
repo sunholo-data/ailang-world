@@ -373,6 +373,20 @@ func ProviderQuotaAllows(state string, enforced bool) bool {
 	return true
 }
 
+// ProviderQuotaAllowsForBucket mirrors assistantail/policy.providerQuotaAllowsForBucket
+// (bound by policy_drift_test.go). Real "over" readings always block every provider;
+// Anthropic "unknown" + enforced is admitted when a valid long-lived CLAUDE_CODE_OAUTH_TOKEN
+// is configured because Anthropic setup-token credentials cannot read /api/oauth/usage (HTTP 403).
+func ProviderQuotaAllowsForBucket(bucket, state string, enforced, hasExecutionToken bool) bool {
+	if state == "over" {
+		return false
+	}
+	if state == "unknown" && enforced {
+		return bucket == "anthropic" && hasExecutionToken
+	}
+	return true
+}
+
 // NormalizeRunnerKind mirrors assistantail/policy.normalizeRunnerKind (bound by policy_drift_test.go).
 func NormalizeRunnerKind(kind string) string {
 	if kind == "cloud_run" {
