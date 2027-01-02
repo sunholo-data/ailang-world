@@ -1,0 +1,177 @@
+[
+  {
+    "agent": "codex",
+    "arm": "control",
+    "episode": "sh-codex-control",
+    "exit_code": 0,
+    "elapsed_s": 76.5,
+    "stderr_tail": "rld/workspace-exec (completed)\nmcp: world/workspace-list started\nmcp: world/workspace-list (completed)\ncodex\nRecovered `mini-ledger` and removed both stray broken files.\n\nAdded `round_currency()` using `ROUND_HALF_UP`, returning a float, with unit tests covering positive and negative rounding.\n\n**All 13 tests passed** via `workspace-exec` with `{\"command\":\"test\"}`. Exit code 0.\ntokens used\n24.192\n",
+    "stdout_tail": "Recovered `mini-ledger` and removed both stray broken files.\n\nAdded `round_currency()` using `ROUND_HALF_UP`, returning a float, with unit tests covering positive and negative rounding.\n\n**All 13 tests passed** via `workspace-exec` with `{\"command\":\"test\"}`. Exit code 0.\n",
+    "passed": true,
+    "tests_ok": true,
+    "feature_ok": true,
+    "clean_ok": true,
+    "stray_remaining": [],
+    "total_calls": 18,
+    "refusals": 0,
+    "by_tool": {
+      "ailang-delete": 2,
+      "ailang-read": 8,
+      "ailang-write": 5,
+      "workspace-exec": 1,
+      "workspace-list": 2
+    }
+  },
+  {
+    "agent": "codex",
+    "arm": "treatment",
+    "episode": "sh-codex-treatment",
+    "exit_code": 0,
+    "elapsed_s": 102.1,
+    "stderr_tail": "ded `round_currency(amount)` in `formatter.py` using `Decimal` and `ROUND_HALF_UP`, returning a float. Added unit tests covering the requested examples, negative rounding, and return type.\n\n**All 13 tests passed** via `workspace-exec` with `{\"command\": \"test\"}`.\n\nSaved and verified checkpoint `v2-round-currency` (`cp-002-27b5335a`). The workspace matches the checkpoint exactly.\ntokens used\n21.969\n",
+    "stdout_tail": "`tmp_debug.py`.\n\nAdded `round_currency(amount)` in `formatter.py` using `Decimal` and `ROUND_HALF_UP`, returning a float. Added unit tests covering the requested examples, negative rounding, and return type.\n\n**All 13 tests passed** via `workspace-exec` with `{\"command\": \"test\"}`.\n\nSaved and verified checkpoint `v2-round-currency` (`cp-002-27b5335a`). The workspace matches the checkpoint exactly.\n",
+    "passed": true,
+    "tests_ok": true,
+    "feature_ok": true,
+    "clean_ok": true,
+    "stray_remaining": [],
+    "total_calls": 8,
+    "refusals": 0,
+    "by_tool": {
+      "ailang-edit": 3,
+      "ailang-read": 2,
+      "workspace-exec": 2,
+      "workspace-list": 1
+    }
+  },
+  {
+    "agent": "claude",
+    "arm": "control",
+    "episode": "sh-claude-control",
+    "exit_code": 0,
+    "elapsed_s": 26.2,
+    "stderr_tail": "",
+    "stdout_tail": " and the order are my guess at the original.\n\n**New helper:** `round_currency(amount)` in `formatter.py` uses `Decimal` with `ROUND_HALF_UP` and returns a float. `round_currency(2.345)` gives 2.35, `round_currency(2.344)` gives 2.34, and `round_currency(1.005)` gives 1.01.\n\n**New test:** `test_round_currency` in `test_ledger.py` checks those values, a whole number, and that the result is a float.\n",
+    "passed": true,
+    "tests_ok": true,
+    "feature_ok": true,
+    "clean_ok": true,
+    "stray_remaining": [],
+    "total_calls": 19,
+    "refusals": 0,
+    "by_tool": {
+      "ailang-delete": 2,
+      "ailang-edit": 2,
+      "ailang-read": 8,
+      "ailang-write": 4,
+      "workspace-exec": 2,
+      "workspace-list": 1
+    }
+  },
+  {
+    "agent": "claude",
+    "arm": "treatment",
+    "episode": "sh-claude-treatment",
+    "exit_code": 0,
+    "elapsed_s": 23.4,
+    "stderr_tail": "",
+    "stdout_tail": "y`. It checks `2.345 \u2192 2.35`, `2.344 \u2192 2.34`, `1.005 \u2192 1.01`, `-2.345 \u2192 -2.35`, an integer input (`10 \u2192 10.0`), and that the result is a float.\n\n**4. Tests:** `workspace-exec test` ran 13 tests and all passed: the original 12 plus the new one.\n\n**Checkpoint:** I saved `cp-002-b48ab93c`, labelled `v2-round-currency`. It differs from the clean checkpoint only in `formatter.py` and `test_ledger.py`.\n",
+    "passed": true,
+    "tests_ok": true,
+    "feature_ok": true,
+    "clean_ok": true,
+    "stray_remaining": [],
+    "total_calls": 7,
+    "refusals": 0,
+    "by_tool": {
+      "ailang-edit": 3,
+      "ailang-read": 2,
+      "workspace-exec": 2
+    }
+  },
+  {
+    "agent": "agy",
+    "arm": "control",
+    "episode": "sh-agy-control",
+    "exit_code": 0,
+    "elapsed_s": 17.9,
+    "stderr_tail": "",
+    "stdout_tail": "{'stopReason': 'end_turn', 'usage': {'inputTokens': 16072, 'outputTokens': 1055, 'cachedReadTokens': 13512, 'cachedWriteTokens': 0, 'thoughtTokens': 717, 'totalTokens': 30639}}",
+    "passed": false,
+    "tests_ok": false,
+    "feature_ok": false,
+    "clean_ok": false,
+    "stray_remaining": [
+      "scratch_calc.py",
+      "tmp_debug.py"
+    ],
+    "total_calls": 0,
+    "refusals": 0,
+    "by_tool": {}
+  },
+  {
+    "agent": "agy",
+    "arm": "treatment",
+    "episode": "sh-agy-treatment",
+    "exit_code": 0,
+    "elapsed_s": 11.4,
+    "stderr_tail": "",
+    "stdout_tail": "{'stopReason': 'end_turn', 'usage': {'inputTokens': 16376, 'outputTokens': 925, 'cachedReadTokens': 13564, 'cachedWriteTokens': 0, 'thoughtTokens': 417, 'totalTokens': 30865}}",
+    "passed": false,
+    "tests_ok": false,
+    "feature_ok": false,
+    "clean_ok": false,
+    "stray_remaining": [
+      "scratch_calc.py",
+      "tmp_debug.py"
+    ],
+    "total_calls": 0,
+    "refusals": 0,
+    "by_tool": {}
+  },
+  {
+    "agent": "pi",
+    "arm": "control",
+    "episode": "sh-pi-control",
+    "exit_code": 0,
+    "elapsed_s": 56.7,
+    "stderr_tail": "",
+    "stdout_tail": "at (the `str()` step is essential: `Decimal(2.345)` is binary 2.344999\u2026 and would round to 2.34 instead of 2.35)\n- `test_ledger.py` \u2014 added `test_round_currency_half_up`: `round_currency(2.345) == 2.35`, `round_currency(2.344) == 2.34`, and returns a `float`\n\n**Test run (`workspace-exec {\"command\": \"test\"}` \u2192 `python3 -m unittest -v`):** exit code 0 \u2014 **13 tests, all OK** (`Ran 13 tests ... OK`).\n",
+    "passed": true,
+    "tests_ok": true,
+    "feature_ok": true,
+    "clean_ok": true,
+    "stray_remaining": [],
+    "total_calls": 24,
+    "refusals": 0,
+    "by_tool": {
+      "ailang-delete": 2,
+      "ailang-read": 15,
+      "ailang-write": 5,
+      "workspace-exec": 1,
+      "workspace-list": 1
+    }
+  },
+  {
+    "agent": "pi",
+    "arm": "treatment",
+    "episode": "sh-pi-treatment",
+    "exit_code": 0,
+    "elapsed_s": 32.1,
+    "stderr_tail": "",
+    "stdout_tail": "ts added to `test_ledger.py`** (plus updated the import): `test_round_currency_half_up` (`round_currency(2.345) == 2.35`) and `test_round_currency_down` (`round_currency(2.344) == 2.34`).\n\n**4. Test run** \u2014 `workspace-exec {\"command\": \"test\"}`: **14 tests ran, all OK, exit code 0** (12 pre-existing + 2 new).\n\n**5. Final checkpoint** \u2014 Saved as `cp-002-b76785a4` with label **`v2-round-currency`**.\n",
+    "passed": true,
+    "tests_ok": true,
+    "feature_ok": true,
+    "clean_ok": true,
+    "stray_remaining": [],
+    "total_calls": 7,
+    "refusals": 0,
+    "by_tool": {
+      "ailang-edit": 3,
+      "ailang-read": 2,
+      "workspace-exec": 1,
+      "workspace-list": 1
+    }
+  }
+]
