@@ -347,6 +347,7 @@ func TestCredentialsMethodsRequireADeadline(t *testing.T) {
 	errs["FailOnboarding"] = c.FailOnboarding(ctx, "oa-00000000000000000000000000000001", 1, OperatorOwner{}, 1000)
 	errs["ExpireClaimedOnboarding"] = c.ExpireClaimedOnboarding(ctx, "oa-00000000000000000000000000000001", 1, 1600)
 	errs["CancelClaimedOnboarding"] = c.CancelClaimedOnboarding(ctx, "oa-00000000000000000000000000000001", 1, 1000)
+	_, _, errs["ReadOnboardingEffect"] = c.ReadOnboardingEffect(ctx, "oa-00000000000000000000000000000001")
 	for name, err := range errs {
 		if !errors.Is(err, ErrNoDeadline) {
 			t.Errorf("%s(Background) = %v, want ErrNoDeadline", name, err)
@@ -514,4 +515,38 @@ func TestCredentialsReadOnlyContext(t *testing.T) {
 			t.Fatalf("live-context schema lock must return SQLITE_BUSY without opening: %v", err)
 		}
 	})
+}
+
+func TestReadOnboardingEffect(t *testing.T) {
+	k, o, p := claimedOnboarding(t, approval.OnboardingProfilePropose)
+	t.Cleanup(func() { _ = k.w.Close(); _ = k.c.Close() })
+	if _, _, err := k.c.ReadOnboardingEffect(k.ctx, "bad-id"); !errors.Is(err, ErrOperatorInput) {
+		t.Fatalf("bad id: %v", err)
+	}
+	if eff, n, err := k.c.ReadOnboardingEffect(k.ctx, k.row.ID); err != nil || n != 0 || eff.ActionID != "" {
+		t.Fatalf("pre-reserve effect: n=%d eff=%+v err=%v", n, eff, err)
+	}
+	if err := k.c.ReserveOnboarding(k.ctx, k.cas(), o, p, 1011); err != nil {
+		t.Fatal(err)
+	}
+	k.row, _, _ = k.stored(t, 1011)
+	if eff, n, err := k.c.ReadOnboardingEffect(k.ctx, k.row.ID); err != nil || n != 1 || eff.Phase != "reserved" || eff.HasStagingIno || eff.HasInstalledIno {
+		t.Fatalf("reserved effect: n=%d eff=%+v err=%v", n, eff, err)
+	}
+	if err := k.c.StageOnboarding(k.ctx, k.cas(), o, 42, 1011); err != nil {
+		t.Fatal(err)
+	}
+	if eff, n, err := k.c.ReadOnboardingEffect(k.ctx, k.row.ID); err != nil || n != 1 || !eff.HasStagingIno || eff.StagingIno != 42 || eff.HasInstalledIno {
+		t.Fatalf("staged effect: n=%d eff=%+v err=%v", n, eff, err)
+	}
+	if err := k.c.ObserveOnboarding(k.ctx, k.cas(), o, approval.OnboardingFileID{Dev: 1 << 63, Ino: 42}, k.row.Artifact.V, 1012); err != nil {
+		t.Fatal(err)
+	}
+	if eff, n, err := k.c.ReadOnboardingEffect(k.ctx, k.row.ID); err != nil || n != 1 || eff.Phase != "observed" || !eff.HasInstalledIno || eff.InstalledIno != 42 || !eff.ObservedAt.Valid || eff.ObservedAt.Int64 != 1012 {
+		t.Fatalf("observed effect: n=%d eff=%+v err=%v", n, eff, err)
+	}
+	k.exec(t, "UPDATE onboarding_effects SET installed_ino='042'")
+	if _, _, err := k.c.ReadOnboardingEffect(k.ctx, k.row.ID); !errors.Is(err, ErrOperatorConflict) {
+		t.Fatalf("non-canonical inode accepted: %v", err)
+	}
 }

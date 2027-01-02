@@ -45,5 +45,19 @@ func TestOperatorProductionDeadlines(t *testing.T) {
 		if !reflect.DeepEqual(requested, []time.Duration{time.Second, 22 * time.Second}) {
 			t.Fatalf("production child contexts: %v", requested)
 		}
+
+		// Configured internal onboarding turn arm: catalogue (3s), heartbeat (1s), V4 prep (22s), onboarding turn (10s).
+		requested = nil
+		begin = time.Now()
+		eOn := e
+		eOn.onboardingEnabled = true
+		ticksOn := make(chan time.Time)
+		close(ticksOn)
+		if rc := eOn.runOperatorPreparationLoop(io.Discard, f.config, h, operatorStartSource{workspace: r.Workspace, clock: eOn.terminal.now}, nil, ticksOn, lock); rc != exitOK {
+			t.Fatalf("configured real loop: %d", rc)
+		}
+		if !reflect.DeepEqual(requested, []time.Duration{3 * time.Second, time.Second, 22 * time.Second, onboardingTurnBudget}) {
+			t.Fatalf("configured production child contexts: %v", requested)
+		}
 	}
 }
