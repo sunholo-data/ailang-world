@@ -148,3 +148,15 @@ func testOnboardingPathsPolicy(t *testing.T) {
 	mustRefuseBytes("truncated-health", baseRaw)
 	fx.env.client = origClient
 }
+
+func TestStrictOnboardingJSONFieldNames(t *testing.T) {
+	for _, raw := range []string{
+		`{"schema":"bad","\u017fchema":"good"}`,
+		`{"service":{"Address":"localhost"}}`,
+		`{"roots":[{"path":"first","PATH":"second"}]}`,
+	} {
+		if err := strictOnboardingJSON([]byte(raw), onboardingPolicyMaxBytes, new(onboardingPolicy)); err == nil {
+			t.Errorf("accepted noncanonical field in %s", raw)
+		}
+	}
+}

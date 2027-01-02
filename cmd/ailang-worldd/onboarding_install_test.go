@@ -49,6 +49,8 @@ func TestOnboardingFixtureInstall(t *testing.T) {
 	}{
 		{"loaded-runner", func() func() { fx.ctl.loaded = true; return func() { fx.ctl.loaded = false } }, cfgRaw},
 		{"loose-runner-dir", func() func() { _ = os.Chmod(runnerDir, 0755); return func() { _ = os.Chmod(runnerDir, 0700) } }, cfgRaw},
+		{"shadowed-root-path", func() func() { return func() {} },
+			bytes.Replace(cfgRaw, []byte(`"path":`), []byte(`"path":"relative","PATH":`), 1)},
 		{"empty-roots", func() func() { return func() {} }, []byte(`{"schema":"world/onboarding-config/v1","roots":[],"go":[]}`)},
 		{"symlink-target", func() func() {
 			bak := wantPath + ".bak"

@@ -58,7 +58,10 @@ func checkJSONValueNoDupKeys(d *json.Decoder, tok json.Token) error {
 		for d.More() {
 			kt, err := d.Token()
 			ks, ok := kt.(string)
-			if err != nil || !ok || seen[ks] {
+			// All onboarding JSON tags use lowercase ASCII, digits and underscores.
+			// Reject aliases before encoding/json folds case (including Unicode)
+			// and lets distinct keys overwrite the same struct field.
+			if err != nil || !ok || strings.Trim(ks, "abcdefghijklmnopqrstuvwxyz0123456789_") != "" || seen[ks] {
 				return errors.New("duplicate or invalid key")
 			}
 			seen[ks] = true
