@@ -458,7 +458,7 @@
 
 .dpw-download-link:hover {
   background: var(--app, #0f766e);
-  color: #ffffff;
+  color: var(--onApp, #ffffff);
 }
 
 .dpw-preview-bar {

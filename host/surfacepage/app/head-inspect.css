@@ -116,8 +116,8 @@
   gap: 6px;
   padding: 6px 12px;
   border-radius: 7px;
-  background: var(--ran);
-  color: #fff;
+  background: var(--app, #0f766e);
+  color: var(--onApp, #ffffff);
   font: 650 12px/1.3 var(--font);
   text-decoration: none;
 }

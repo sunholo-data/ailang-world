@@ -315,9 +315,9 @@ body.ui-picker-active #ui-note-fab {
   font-weight: 600;
   padding: 6px 13px;
   border-radius: var(--r-sm);
-  border: 1px solid var(--ran);
-  background: var(--ran);
-  color: #ffffff;
+  border: 1px solid var(--app, #0f766e);
+  background: var(--app, #0f766e);
+  color: var(--onApp, #ffffff);
   cursor: pointer;
 }
 

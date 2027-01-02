@@ -434,8 +434,8 @@
 .hc-repo-live {
   padding: 1px 5px;
   border-radius: 999px;
-  background: rgba(16, 185, 129, 0.18);
-  color: #059669;
+  background: var(--sealSignedBg);
+  color: var(--sealSignedFg);
   font: 700 9.5px/1.2 var(--mono);
 }
 .hc-scene[data-view-mode="cylinder"] .hc-face,
