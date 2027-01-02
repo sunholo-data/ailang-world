@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -181,47 +182,53 @@ func fetchPRDiffSummary(ctx context.Context, repoDir string, prNum int) (prDiffS
 	if err != nil {
 		return prDiffSummary{}, err
 	}
+	// Distinguish explicit zeros (e.g. binary files) from missing or null
+	// counts. A malformed gh response is a lookup error so the scheduler
+	// can retry without consuming the allowed_paths change.
+	type counts struct {
+		Additions *int `json:"additions"`
+		Deletions *int `json:"deletions"`
+	}
 	var parsed struct {
+		counts
 		IsDraft *bool `json:"isDraft"`
 		Files   []struct {
-			Path      string `json:"path"`
-			Additions int    `json:"additions"`
-			Deletions int    `json:"deletions"`
+			counts
+			Path string `json:"path"`
 		} `json:"files"`
 		ChangedFiles int `json:"changedFiles"`
-		Additions    int `json:"additions"`
-		Deletions    int `json:"deletions"`
 	}
 	if err := json.Unmarshal(out, &parsed); err != nil {
 		return prDiffSummary{}, err
 	}
+	if parsed.Additions == nil || parsed.Deletions == nil {
+		return prDiffSummary{}, fmt.Errorf("missing PR line counts")
+	}
+	additions, deletions := *parsed.Additions, *parsed.Deletions
+	if additions < 0 || deletions < 0 || additions > math.MaxInt-deletions {
+		return prDiffSummary{}, fmt.Errorf("invalid PR line counts")
+	}
 	files := make([]string, 0, len(parsed.Files))
-	fileLines := 0
-	allPathsNonEmpty := true
+	// Subtract from the reported totals to avoid overflow while checking
+	// that the two views of the diff agree.
+	addLeft, delLeft := additions, deletions
 	for _, f := range parsed.Files {
 		if strings.TrimSpace(f.Path) == "" {
-			allPathsNonEmpty = false
 			break
 		}
+		if f.Additions == nil || f.Deletions == nil ||
+			*f.Additions < 0 || *f.Additions > addLeft ||
+			*f.Deletions < 0 || *f.Deletions > delLeft {
+			return prDiffSummary{}, fmt.Errorf("invalid PR file line counts")
+		}
+		addLeft -= *f.Additions
+		delLeft -= *f.Deletions
 		files = append(files, f.Path)
-		if f.Additions > 0 {
-			fileLines += f.Additions
-		}
-		if f.Deletions > 0 {
-			fileLines += f.Deletions
-		}
 	}
-	additions := parsed.Additions
-	deletions := parsed.Deletions
-	if additions == 0 && deletions == 0 && fileLines > 0 {
-		additions = fileLines
+	complete := len(files) > 0 && len(files) == len(parsed.Files) && len(files) == parsed.ChangedFiles
+	if complete && (addLeft != 0 || delLeft != 0) {
+		return prDiffSummary{}, fmt.Errorf("PR line counts disagree with file list")
 	}
-	complete := allPathsNonEmpty &&
-		len(files) > 0 &&
-		parsed.ChangedFiles > 0 &&
-		parsed.ChangedFiles == len(files) &&
-		additions >= 0 &&
-		deletions >= 0
 	return prDiffSummary{
 		IsDraft:      parsed.IsDraft,
 		Files:        files,

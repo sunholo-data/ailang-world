@@ -2481,6 +2481,50 @@ func TestSchedulerRecheckDowngradedPROnAllowedPathsChange(t *testing.T) {
 		}
 	})
 
+	t.Run("invalid-line-counts-retry-without-promoting", func(t *testing.T) {
+		r := setupDowngraded(t, []string{"docs/**"}, true, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`)
+		ctx := boundedTestContext(t)
+		r.spec.DeliveryGuardrails.AllowedPaths = []string{"docs/**", "design_docs/**"}
+		_, err := r.a.d.schedules.Upsert(r.spec, r.base.Add(5*time.Minute))
+		scheduleTestOK(t, err)
+
+		for i, diff := range []string{
+			`{"changedFiles":1,"additions":1,"files":[{"path":"docs/a","additions":1,"deletions":600}]}`,
+			`{"changedFiles":1,"additions":null,"deletions":0,"files":[{"path":"docs/a","additions":null,"deletions":0}]}`,
+			`{"changedFiles":1,"additions":1,"deletions":0,"files":[{"path":"docs/a","additions":601,"deletions":0}]}`,
+			`{"changedFiles":1,"additions":1,"deletions":0,"files":[{"path":"docs/a","additions":1,"deletions":-1}]}`,
+			`{"changedFiles":1,"additions":1,"deletions":0,"files":[{"path":"docs/a","additions":1}]}`,
+			`{"changedFiles":1,"additions":2,"deletions":0,"files":[{"path":"docs/a","additions":1,"deletions":0}]}`,
+		} {
+			logPath := installFakeGH(t, fakeGHConfig{
+				prStateJSON: `{"state":"OPEN"}`,
+				prFilesJSON: diff,
+				checksJSON:  greenChecks,
+			})
+			r.a.d.runSchedulerTick(ctx, r.base.Add(15*time.Minute+time.Duration(i)*time.Second))
+			cmds := strings.Join(readFakeGHLog(t, logPath), "\n")
+			if !strings.Contains(cmds, "--json isDraft,files") || strings.Contains(cmds, "pr ready") || strings.Contains(cmds, "pr merge") {
+				t.Fatalf("expected diff lookup without promotion for %s, got:\n%s", diff, cmds)
+			}
+			rec, _ := r.a.d.schedules.Get(r.schedID)
+			if rec.LastDeliveryStatus != "downgraded_to_draft" || rec.AwaitingReviewEpisode != r.ep1 {
+				t.Fatalf("invalid counts must leave PR awaiting review, got %+v", rec)
+			}
+		}
+
+		// Explicit zeros are valid for a binary-only change.
+		installFakeGH(t, fakeGHConfig{
+			prStateJSON: `{"state":"OPEN"}`,
+			prFilesJSON: `{"isDraft":true,"changedFiles":1,"additions":0,"deletions":0,"files":[{"path":"docs/image.png","additions":0,"deletions":0}]}`,
+			checksJSON:  greenChecks,
+		})
+		r.a.d.runSchedulerTick(ctx, r.base.Add(20*time.Minute))
+		rec, _ := r.a.d.schedules.Get(r.schedID)
+		if rec.LastDeliveryStatus != "merged" {
+			t.Fatalf("expected retry to merge valid zero-line diff, got %s", rec.LastDeliveryStatus)
+		}
+	})
+
 	t.Run("truncated-pr-file-list-fails-closed", func(t *testing.T) {
 		r := setupDowngraded(t, []string{"docs/**"}, true, `changed path "design_docs/docs-mission-log.md" is outside allowed_paths`)
 		ctx := boundedTestContext(t)
