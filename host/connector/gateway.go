@@ -64,18 +64,22 @@ type MessagesCallPreview struct {
 
 // CallRecord is the redacted provenance record of one connector invocation.
 type CallRecord struct {
-	Connector       string         `json:"connector"`
-	ConnectorDigest string         `json:"connector_sha256"`
-	Tool            string         `json:"tool"`
-	Mode            string         `json:"mode"`
-	EffectiveArgs   map[string]any `json:"args_effective"`
-	RequestSHA256   string         `json:"request_sha256"`
-	ResponseSHA256  string         `json:"response_sha256"`
-	Response        string         `json:"response"`
-	Truth           string         `json:"truth"`
-	DurationMS      int64          `json:"duration_ms"`
-	Replayed        bool           `json:"replayed,omitempty"`
-	Draft           *DraftProposal `json:"draft,omitempty"`
+	Connector         string             `json:"connector"`
+	ConnectorDigest   string             `json:"connector_sha256"`
+	Tool              string             `json:"tool"`
+	Mode              string             `json:"mode"`
+	EffectiveArgs     map[string]any     `json:"args_effective"`
+	RequestSHA256     string             `json:"request_sha256"`
+	ResponseSHA256    string             `json:"response_sha256"`
+	Response          string             `json:"response"`
+	Truth             string             `json:"truth"`
+	DurationMS        int64              `json:"duration_ms"`
+	Replayed          bool               `json:"replayed,omitempty"`
+	Draft             *DraftProposal     `json:"draft,omitempty"`
+	AppRunID          string             `json:"app_run_id,omitempty"`
+	AppRunRef         string             `json:"app_run_ref,omitempty"`
+	Artifacts         []ArtifactRef      `json:"artifacts,omitempty"`
+	CapturedArtifacts []CapturedArtifact `json:"-"`
 }
 
 // Gateway mediates all Mcp.Call invocations for one episode session.
@@ -563,12 +567,13 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 
 	start := time.Now()
 	var resp string
+	var captured []CapturedArtifact
 	switch cfg.Transport {
 	case TransportStdio:
 		if cfg.SessionScoped {
-			resp, err = g.getStdioSessionPool().Call(ctx, cfg, toolName, effectiveArgs, secrets)
+			resp, captured, err = g.getStdioSessionPool().Call(ctx, cfg, toolName, effectiveArgs, secrets)
 		} else {
-			resp, err = callStdioMCP(ctx, cfg, toolName, effectiveArgs, secrets)
+			resp, captured, err = callStdioMCP(ctx, cfg, toolName, effectiveArgs, secrets)
 		}
 	case TransportGHRead:
 		resp, err = callGHRead(ctx, cfg, ghRunner, toolName, effectiveArgs, secrets)
@@ -595,15 +600,16 @@ func (g *Gateway) Call(ctx context.Context, epCtx EpisodeContext, connName, tool
 
 	respSum := sha256.Sum256([]byte(resp))
 	return &CallRecord{
-		Connector:       cfg.Name,
-		ConnectorDigest: cfg.Digest,
-		Tool:            toolName,
-		Mode:            spec.Mode,
-		EffectiveArgs:   effectiveArgs,
-		RequestSHA256:   reqHash,
-		ResponseSHA256:  "sha256:" + hex.EncodeToString(respSum[:]),
-		Response:        resp,
-		Truth:           TruthClaimed,
-		DurationMS:      durMS,
+		Connector:         cfg.Name,
+		ConnectorDigest:   cfg.Digest,
+		Tool:              toolName,
+		Mode:              spec.Mode,
+		EffectiveArgs:     effectiveArgs,
+		RequestSHA256:     reqHash,
+		ResponseSHA256:    "sha256:" + hex.EncodeToString(respSum[:]),
+		Response:          resp,
+		Truth:             TruthClaimed,
+		DurationMS:        durMS,
+		CapturedArtifacts: captured,
 	}, nil
 }

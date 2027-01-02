@@ -105,6 +105,7 @@ type AppRunRecord struct {
 	ChainTrail      []string         `json:"chain_trail,omitempty"`
 	SourceRepo      string           `json:"source_repo,omitempty"`
 	SourcePath      string           `json:"source_path,omitempty"`
+	EpisodeID       string           `json:"episode_id,omitempty"`
 }
 
 type surfaceAppRunsResponse struct {

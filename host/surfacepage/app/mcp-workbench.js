@@ -1620,6 +1620,28 @@
       if (data.stats.links > 0) statsBar.appendChild(el('span', 'mcpw-docs-meta-pill', `${data.stats.links} links`));
       if (data.stats.headings > 0) statsBar.appendChild(el('span', 'mcpw-docs-meta-pill', `${data.stats.headings} headings`));
     }
+    const capturedOutputs = Array.isArray(opts && opts.capturedOutputs) ? opts.capturedOutputs : [];
+    for (const art of capturedOutputs) {
+      if (!art || !art.name) continue;
+      const href = safeBlobHref(art.download_url || '');
+      if (!href) continue;
+      const link = doc.createElement('a');
+      link.className = 'mcpw-docs-meta-pill';
+      link.setAttribute('href', href);
+      link.setAttribute('download', String(art.name));
+      link.setAttribute('data-browser-artifact', String(art.name));
+      link.textContent = `↓ ${art.name}`;
+      if (art.sha256) {
+        const bytesNum = Number(art.bytes) || 0;
+        const sizeLabel = bytesNum >= 1048576
+          ? `${(bytesNum / 1048576).toFixed(1)} MiB`
+          : bytesNum >= 1024
+            ? `${(bytesNum / 1024).toFixed(1)} KiB`
+            : `${bytesNum} B`;
+        link.title = `${art.name} (${sizeLabel} · sha256:${String(art.sha256).slice(0, 12)})`;
+      }
+      statsBar.appendChild(link);
+    }
     pageBar.appendChild(ident);
     pageBar.appendChild(statsBar);
     stage.appendChild(pageBar);
@@ -4149,6 +4171,7 @@
       if (state.outputMode === 'table' && browserData) {
         renderBrowserCaptureToDOM(outputSlot, browserData, doc, {
           onNavigate: navigateBrowser,
+          capturedOutputs: Array.isArray(out.capturedOutputs) ? out.capturedOutputs : [],
           onCopyRef: (ref) => {
             if (win.navigator && win.navigator.clipboard && win.navigator.clipboard.writeText) {
               win.navigator.clipboard.writeText(ref).catch(() => {});
@@ -4279,6 +4302,7 @@
         query: '',
         language: '',
         screenshotUrl: (outputs.find(o => o && /^image\//.test(String(o.mime_type || ''))) || {}).download_url || '',
+        capturedOutputs: outputs.filter(o => o && o.name && o.name !== 'output.json' && safeBlobHref(o.download_url || '')),
         runRef,
         studioRef,
         downloadUrl: outFile ? outFile.download_url : '',
@@ -4480,6 +4504,8 @@
           query: String(callArgs.query || callArgs.chunk_id || '').trim(),
           language: String(callArgs.language || '').trim(),
           url: String(callArgs.url || '').trim(),
+          screenshotUrl: (outputs.find(o => o && /^image\//.test(String(o.mime_type || ''))) || {}).download_url || '',
+          capturedOutputs: outputs.filter(o => o && o.name && o.name !== 'output.json' && safeBlobHref(o.download_url || '')),
           runRef,
           studioRef,
           downloadUrl: outArt ? outArt.download_url : '',
@@ -4653,6 +4679,7 @@
     extractDocsResults,
     extractTabularRows,
     extractMCPImages,
+    renderBrowserCaptureToDOM,
     renderEmailResultsToDOM,
     renderDocsResultsToDOM,
     renderProvenanceFooterToDOM,

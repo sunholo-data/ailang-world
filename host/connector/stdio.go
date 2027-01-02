@@ -43,7 +43,7 @@ type rpcError struct {
 // callStdioMCP invokes a single tool call against a stdio MCP server in a
 // minimal allowlisted environment containing only core POSIX vars plus the
 // connector's resolved secrets. All output and error strings are redacted.
-func callStdioMCP(ctx context.Context, cfg *Config, toolName string, args map[string]any, secrets []ResolvedSecret) (string, error) {
+func callStdioMCP(ctx context.Context, cfg *Config, toolName string, args map[string]any, secrets []ResolvedSecret) (string, []CapturedArtifact, error) {
 	timeout := defaultCallTimeout
 	if cfg.TimeoutMS > 0 {
 		timeout = time.Duration(cfg.TimeoutMS) * time.Millisecond
@@ -51,22 +51,37 @@ func callStdioMCP(ctx context.Context, cfg *Config, toolName string, args map[st
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(callCtx, cfg.Command[0], cfg.Command[1:]...)
-	cmd.Env = buildStdioConnectorEnv(cfg, secrets)
+	browserWS, err := newBrowserSessionWorkspace(cfg)
+	if err != nil {
+		return "", nil, err
+	}
+	defer browserWS.Cleanup()
+
+	argv := cfg.Command
+	env := buildStdioConnectorEnv(cfg, secrets)
+	if browserWS != nil {
+		argv = browserWS.commandWithIsolation(cfg.Command)
+		env = browserWS.applyEnvOverrides(env)
+	}
+	cmd := exec.CommandContext(callCtx, argv[0], argv[1:]...)
+	cmd.Env = env
+	if browserWS != nil {
+		cmd.Dir = browserWS.outputDir
+	}
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return "", fmt.Errorf("connector %s: stdin pipe: %w", cfg.Name, err)
+		return "", nil, fmt.Errorf("connector %s: stdin pipe: %w", cfg.Name, err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return "", fmt.Errorf("connector %s: stdout pipe: %w", cfg.Name, err)
+		return "", nil, fmt.Errorf("connector %s: stdout pipe: %w", cfg.Name, err)
 	}
 	var stderrBuf bytes.Buffer
 	cmd.Stderr = &limitedWriter{w: &stderrBuf, limit: 64 << 10}
 
 	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("connector %s: start %q: %s", cfg.Name, cfg.Command[0], Redact(err.Error(), secrets))
+		return "", nil, fmt.Errorf("connector %s: start %q: %s", cfg.Name, cfg.Command[0], Redact(err.Error(), secrets))
 	}
 	defer func() {
 		_ = stdin.Close()
@@ -123,16 +138,21 @@ func callStdioMCP(ctx context.Context, cfg *Config, toolName string, args map[st
 			"clientInfo":      map[string]any{"name": "ailang-world-connector", "version": "1.0.0"},
 		},
 	}); err != nil {
-		return "", fmt.Errorf("connector %s: send initialize: %s", cfg.Name, Redact(err.Error(), secrets))
+		return "", nil, fmt.Errorf("connector %s: send initialize: %s", cfg.Name, Redact(err.Error(), secrets))
 	}
 	initResp, err := readResp("1")
 	if err != nil {
-		return "", fmt.Errorf("connector %s: initialize: %s", cfg.Name, Redact(err.Error(), secrets))
+		return "", nil, fmt.Errorf("connector %s: initialize: %s", cfg.Name, Redact(err.Error(), secrets))
 	}
 	if initResp.Error != nil {
-		return "", fmt.Errorf("connector %s: initialize error %d: %s", cfg.Name, initResp.Error.Code, Redact(initResp.Error.Message, secrets))
+		return "", nil, fmt.Errorf("connector %s: initialize error %d: %s", cfg.Name, initResp.Error.Code, Redact(initResp.Error.Message, secrets))
 	}
 	_ = send(rpcRequest{JSONRPC: "2.0", Method: "notifications/initialized"})
+
+	var before map[string]outputDirEntry
+	if browserWS != nil {
+		before = browserWS.snapshotOutputDir()
+	}
 
 	// 2. tools/call
 	if err := send(rpcRequest{
@@ -144,22 +164,27 @@ func callStdioMCP(ctx context.Context, cfg *Config, toolName string, args map[st
 			"arguments": args,
 		},
 	}); err != nil {
-		return "", fmt.Errorf("connector %s: send tools/call: %s", cfg.Name, Redact(err.Error(), secrets))
+		return "", nil, fmt.Errorf("connector %s: send tools/call: %s", cfg.Name, Redact(err.Error(), secrets))
 	}
 	callResp, err := readResp("2")
 	if err != nil {
-		return "", fmt.Errorf("connector %s/%s: %s", cfg.Name, toolName, Redact(err.Error(), secrets))
+		return "", nil, fmt.Errorf("connector %s/%s: %s", cfg.Name, toolName, Redact(err.Error(), secrets))
 	}
 	if callResp.Error != nil {
-		return "", fmt.Errorf("connector %s/%s error %d: %s", cfg.Name, toolName, callResp.Error.Code, Redact(callResp.Error.Message, secrets))
+		return "", nil, fmt.Errorf("connector %s/%s error %d: %s", cfg.Name, toolName, callResp.Error.Code, Redact(callResp.Error.Message, secrets))
 	}
 	if len(callResp.Result) == 0 {
-		return "", errors.New("connector returned empty result")
+		return "", nil, errors.New("connector returned empty result")
 	}
 	if err := checkMCPToolResultError(cfg.Name, toolName, callResp.Result, secrets); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return Redact(string(callResp.Result), secrets), nil
+	redacted := Redact(string(callResp.Result), secrets)
+	var artifacts []CapturedArtifact
+	if browserWS != nil {
+		artifacts = browserWS.collectNewArtifacts(before, redacted)
+	}
+	return redacted, artifacts, nil
 }
 
 // buildStdioConnectorEnv builds the minimal environment for a stdio MCP server:

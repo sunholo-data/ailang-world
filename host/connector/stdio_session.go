@@ -257,6 +257,9 @@ func validateBrowserArgs(cfg *Config, toolName string, args map[string]any) erro
 			return fmt.Errorf("connector %s/%s: argument %q: %w", cfg.Name, toolName, key, err)
 		}
 	}
+	if err := validateBrowserPathArgs(cfg, toolName, args); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -282,7 +285,7 @@ func (p *stdioSessionPool) Call(
 	toolName string,
 	args map[string]any,
 	secrets []ResolvedSecret,
-) (string, error) {
+) (string, []CapturedArtifact, error) {
 	timeout := defaultCallTimeout
 	if cfg.TimeoutMS > 0 {
 		timeout = time.Duration(cfg.TimeoutMS) * time.Millisecond
@@ -294,17 +297,17 @@ func (p *stdioSessionPool) Call(
 
 	sess, err := p.getOrStart(callCtx, cfg, secrets, secretFP)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
-	resp, err := sess.callTool(callCtx, cfg.Name, toolName, args, secrets)
+	resp, artifacts, err := sess.callTool(callCtx, cfg.Name, toolName, args, secrets)
 	if err != nil {
 		if sess.isDead() {
 			p.evictIfSame(cfg.Name, sess)
 		}
-		return "", err
+		return "", nil, err
 	}
-	return resp, nil
+	return resp, artifacts, nil
 }
 
 func (p *stdioSessionPool) getOrStart(
@@ -429,14 +432,15 @@ func (b *syncLimitedBuffer) String() string {
 }
 
 type stdioSession struct {
-	callMu   sync.Mutex
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	stderr   *syncLimitedBuffer
-	lines    chan readLineResult
-	closeCh  chan struct{}
-	readDone chan struct{}
-	waitDone chan struct{}
+	callMu    sync.Mutex
+	cmd       *exec.Cmd
+	stdin     io.WriteCloser
+	stderr    *syncLimitedBuffer
+	lines     chan readLineResult
+	closeCh   chan struct{}
+	readDone  chan struct{}
+	waitDone  chan struct{}
+	browserWS *browserSessionWorkspace
 
 	secretFP string
 	nextID   int64
@@ -453,16 +457,31 @@ func startStdioSession(
 	secrets []ResolvedSecret,
 	secretFP string,
 ) (*stdioSession, error) {
-	cmd := exec.Command(cfg.Command[0], cfg.Command[1:]...)
-	cmd.Env = buildStdioConnectorEnv(cfg, secrets)
+	browserWS, err := newBrowserSessionWorkspace(cfg)
+	if err != nil {
+		return nil, err
+	}
+	argv := cfg.Command
+	env := buildStdioConnectorEnv(cfg, secrets)
+	if browserWS != nil {
+		argv = browserWS.commandWithIsolation(cfg.Command)
+		env = browserWS.applyEnvOverrides(env)
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = env
+	if browserWS != nil {
+		cmd.Dir = browserWS.outputDir
+	}
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		browserWS.Cleanup()
 		return nil, fmt.Errorf("connector %s: stdin pipe: %w", cfg.Name, err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		_ = stdin.Close()
+		browserWS.Cleanup()
 		return nil, fmt.Errorf("connector %s: stdout pipe: %w", cfg.Name, err)
 	}
 	stderrBuf := &syncLimitedBuffer{limit: 64 << 10}
@@ -470,20 +489,22 @@ func startStdioSession(
 
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
+		browserWS.Cleanup()
 		return nil, fmt.Errorf("connector %s: start %q: %s", cfg.Name, cfg.Command[0], Redact(err.Error(), secrets))
 	}
 
 	sess := &stdioSession{
-		cmd:      cmd,
-		stdin:    stdin,
-		stderr:   stderrBuf,
-		lines:    make(chan readLineResult, 16),
-		closeCh:  make(chan struct{}),
-		readDone: make(chan struct{}),
-		waitDone: make(chan struct{}),
-		secretFP: secretFP,
-		nextID:   1,
-		lastUsed: time.Now(),
+		cmd:       cmd,
+		stdin:     stdin,
+		stderr:    stderrBuf,
+		lines:     make(chan readLineResult, 16),
+		closeCh:   make(chan struct{}),
+		readDone:  make(chan struct{}),
+		waitDone:  make(chan struct{}),
+		browserWS: browserWS,
+		secretFP:  secretFP,
+		nextID:    1,
+		lastUsed:  time.Now(),
 	}
 
 	go func() {
@@ -641,12 +662,17 @@ func (s *stdioSession) callTool(
 	connName, toolName string,
 	args map[string]any,
 	secrets []ResolvedSecret,
-) (string, error) {
+) (string, []CapturedArtifact, error) {
 	s.callMu.Lock()
 	defer s.callMu.Unlock()
 
 	if s.isDead() {
-		return "", fmt.Errorf("connector %s/%s: session is closed", connName, toolName)
+		return "", nil, fmt.Errorf("connector %s/%s: session is closed", connName, toolName)
+	}
+
+	var before map[string]outputDirEntry
+	if s.browserWS != nil {
+		before = s.browserWS.snapshotOutputDir()
 	}
 
 	id := s.nextID
@@ -661,28 +687,34 @@ func (s *stdioSession) callTool(
 		},
 	}); err != nil {
 		_ = s.Close()
-		return "", fmt.Errorf("connector %s: send tools/call: %s", connName, Redact(err.Error(), secrets))
+		return "", nil, fmt.Errorf("connector %s: send tools/call: %s", connName, Redact(err.Error(), secrets))
 	}
 
 	callResp, err := s.readRespLocked(ctx, strconv.FormatInt(id, 10), secrets)
 	if err != nil {
-		return "", fmt.Errorf("connector %s/%s: %s", connName, toolName, Redact(err.Error(), secrets))
+		return "", nil, fmt.Errorf("connector %s/%s: %s", connName, toolName, Redact(err.Error(), secrets))
 	}
 	s.touch()
 	if callResp.Error != nil {
-		return "", fmt.Errorf("connector %s/%s error %d: %s", connName, toolName, callResp.Error.Code, Redact(callResp.Error.Message, secrets))
+		return "", nil, fmt.Errorf("connector %s/%s error %d: %s", connName, toolName, callResp.Error.Code, Redact(callResp.Error.Message, secrets))
 	}
 	if len(callResp.Result) == 0 {
-		return "", errors.New("connector returned empty result")
+		return "", nil, errors.New("connector returned empty result")
 	}
 	if err := checkMCPToolResultError(connName, toolName, callResp.Result, secrets); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return Redact(string(callResp.Result), secrets), nil
+	redacted := Redact(string(callResp.Result), secrets)
+	var artifacts []CapturedArtifact
+	if s.browserWS != nil {
+		artifacts = s.browserWS.collectNewArtifacts(before, redacted)
+	}
+	return redacted, artifacts, nil
 }
 
 // Close cleanly closes stdin, kills the child if it does not exit promptly,
-// and waits for both process reaping and the stdout reader goroutine.
+// waits for both process reaping and the stdout reader goroutine, and removes
+// any ephemeral browser profile/output directory.
 func (s *stdioSession) Close() error {
 	s.closeOnce.Do(func() {
 		s.dead.Store(true)
@@ -699,6 +731,7 @@ func (s *stdioSession) Close() error {
 			<-s.waitDone
 		}
 		<-s.readDone
+		s.browserWS.Cleanup()
 	})
 	return nil
 }
