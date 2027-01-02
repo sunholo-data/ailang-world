@@ -486,7 +486,9 @@
 }
 
 .a2ui-step-label {
-  flex: 1 1 auto;
+  /* Reserve room for the state and provenance before wrapping long IDs. */
+  flex: 1 1 10ch;
+  overflow-wrap: anywhere;
   min-width: 0;
   font-size: 13px;
 }
