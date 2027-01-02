@@ -16,14 +16,16 @@ func readAppFile(t *testing.T, name string) string {
 	return string(data)
 }
 
-func TestA2UICardHeaderReadability(t *testing.T) {
+func TestA2UICardReadability(t *testing.T) {
 	// A workspace column can be narrower than a single SHA-256 reference.
-	// Allow both a second line for metadata and breaks within the ID itself.
+	// Let IDs wrap while leaving space for checklist state and provenance.
 	css := readAppFile(t, "a2ui.css")
 	for _, rule := range []struct{ selector, declaration string }{
 		{".a2ui-card-head", "flex-wrap: wrap"},
 		{".a2ui-card-head", "overflow-wrap: anywhere"},
 		{".a2ui-card-sub", "color: var(--sub)"},
+		{".a2ui-step-label", "flex: 1 1 10ch"},
+		{".a2ui-step-label", "overflow-wrap: anywhere"},
 	} {
 		_, block, found := strings.Cut(css, "\n"+rule.selector+" {")
 		block, _, _ = strings.Cut(block, "}")
