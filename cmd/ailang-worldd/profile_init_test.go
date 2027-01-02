@@ -533,7 +533,7 @@ func TestProfileInitQuickstartLineMatchesTheCLI(t *testing.T) {
 func TestProfileInitHelp(t *testing.T) {
 	for _, argv := range [][]string{{"profile", "init", "--help"}, {"help", "profile", "init"}, {"profile", "--help"}} {
 		var out, errw bytes.Buffer
-		if code := run(argv, &out, &errw); code != exitOK || !strings.Contains(out.String(), "ailang-worldd profile init --repo") || !strings.Contains(out.String(), "Go test and vet can run long with Workspace.ExecLong. Node links installed node_modules.") || !strings.Contains(out.String(), "Python uses a covered non-editable venv. Local ruff-file needs executable ruff.") {
+		if code := run(argv, &out, &errw); code != exitOK || !strings.Contains(out.String(), "ailang-worldd profile init --repo") || !strings.Contains(out.String(), "Test, build, and check commands declare long_timeout_ms for Workspace.ExecLong.") || !strings.Contains(out.String(), "Node links installed node_modules.") || !strings.Contains(out.String(), "Python uses a covered non-editable venv. Local ruff-file needs executable ruff.") {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q", argv, code, out.String(), errw.String())
 		}
 	}
@@ -930,5 +930,69 @@ func TestProfileInitNonExecutableRuff(t *testing.T) {
 	p, out := safeInitProposal(t, fx)
 	if got, want := commandNames(p), []string{"jest-file", "pytest-file", "vitest", "vitest-file"}; !reflect.DeepEqual(got, want) || !strings.Contains(out, "skipped ruff-file: .venv/bin/ruff is missing or not executable.") {
 		t.Fatalf("non-executable ruff: %v %s", got, out)
+	}
+}
+
+func TestProfileInitLongTimeoutAndDocusaurusBuild(t *testing.T) {
+	// 1. Every initShapes entry obeys the Z3-verified profileLongTimeoutAdmitted law.
+	kinds := map[string]string{
+		"go-test":          "test",
+		"go-vet":           "check",
+		"gofmt-l":          "fast",
+		"pytest-file":      "test",
+		"ruff-file":        "fast",
+		"vitest-file":      "test",
+		"vitest":           "test",
+		"typecheck":        "check",
+		"lint":             "check",
+		"jest-file":        "test",
+		"docusaurus-build": "build",
+		"ailang-check":     "check",
+		"ailang-test":      "test",
+	}
+	if len(kinds) != len(initShapes) {
+		t.Fatalf("kinds table covers %d shapes, initShapes has %d", len(kinds), len(initShapes))
+	}
+	for name, shape := range initShapes {
+		kind, ok := kinds[name]
+		if !ok {
+			t.Fatalf("missing kind classification for initShape %q", name)
+		}
+		if !broker.ProfileLongTimeoutAdmitted(kind, shape.cmd.LongTimeoutMS) {
+			t.Errorf("initShapes[%q] (kind=%s) long_timeout_ms=%d violates profileLongTimeoutAdmitted", name, kind, shape.cmd.LongTimeoutMS)
+		}
+	}
+
+	// 2. Docusaurus-only repo (e.g. docs/ with @docusaurus/core, no vitest/jest)
+	// emits docusaurus-build with long_timeout_ms >= 60000 and links node_modules.
+	home := realpathOrSelf(t.TempDir())
+	t.Setenv("HOME", home)
+	bin := filepath.Join(home, "bin")
+	t.Setenv("PATH", bin)
+	writeExe(t, filepath.Join(bin, "node"), "echo v22.0.0\n")
+
+	repo := filepath.Join(home, "docs-site")
+	docsDir := filepath.Join(repo, "docs")
+	writeFile(t, filepath.Join(docsDir, "package.json"), `{"dependencies":{"@docusaurus/core":"^3.6.0"}}`)
+	writeFile(t, filepath.Join(docsDir, "node_modules", "@docusaurus", "core", "bin", "docusaurus.mjs"), "console.log('ok')\n")
+
+	profilesDir := t.TempDir()
+	code, _, errs := runProfileInitCLI("--repo", repo, "--project", "ailang-docs", "--profiles-dir", profilesDir)
+	if code != exitOK {
+		t.Fatalf("docusaurus profile init failed (exit %d): %s", code, errs)
+	}
+	raw, parsed := readParsed(t, filepath.Join(profilesDir, "ailang-docs.proposed.json"))
+	if parsed.Root != "docs" {
+		t.Fatalf("docusaurus root = %q, want docs", parsed.Root)
+	}
+	cmd, ok := parsed.Commands["docusaurus-build"]
+	if !ok {
+		t.Fatalf("expected docusaurus-build command in %s", raw)
+	}
+	if cmd.LongTimeoutMS != 300000 {
+		t.Fatalf("docusaurus-build long_timeout_ms = %d, want 300000", cmd.LongTimeoutMS)
+	}
+	if !strings.Contains(strings.Join(cmd.Argv, " "), "node_modules/@docusaurus/core/bin/docusaurus.mjs build") {
+		t.Fatalf("unexpected docusaurus-build argv: %v", cmd.Argv)
 	}
 }

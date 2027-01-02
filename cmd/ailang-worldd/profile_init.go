@@ -63,12 +63,15 @@ Detection (at the repo root first; with no marker there, one directory down,
 and that directory becomes the profile's root):
   go.mod                     go-test, go-vet, gofmt-l
   pyproject.toml or uv.lock  pytest-file, ruff-file
-  package.json               vitest-file or jest-file, whichever its
-                             devDependencies name (neither: skipped)
+  package.json               vitest-file or jest-file (when devDependencies
+                             name vitest or jest) and/or docusaurus-build
+                             (when dependencies or devDependencies name
+                             @docusaurus/core)
   ailang.toml                ailang-check, ailang-test
   Makefile                   its targets are listed; no command is proposed
 Commands reuse the measured profiles' flags, positional grammar and max_args.
-Go test and vet can run long with Workspace.ExecLong. Node links installed node_modules.
+Test, build, and check commands declare long_timeout_ms for Workspace.ExecLong.
+Node links installed node_modules.
 Python uses a covered non-editable venv. Local ruff-file needs executable ruff.
 Every path comes from this machine, never a
 guess: go env GOROOT GOMODCACHE GOVERSION run in the root, the venv's python
@@ -156,7 +159,7 @@ var initShapes = map[string]initShape{
 		"ailang-world.json's gofmt-l"},
 	"pytest-file": {initCommand{Argv: []string{"sh", "-c", `exec .venv/bin/python -m pytest -q -p no:cacheprovider "$@"`, "pytest"},
 		Flags:      map[string]initFlag{"-k": {Class: broker.ExecClassRegex, Form: broker.ExecFormSep}, "-x": {Class: broker.ExecClassBool}},
-		Positional: broker.ExecPositionalTestfile, Suffixes: []string{".py"}, MaxArgs: 6}, "platform-source.json's pytest-file"},
+		Positional: broker.ExecPositionalTestfile, Suffixes: []string{".py"}, MaxArgs: 6, LongTimeoutMS: 300000}, "platform-source.json's pytest-file"},
 	"ruff-file": {initCommand{Argv: []string{"sh", "-c", `exec .venv/bin/ruff check "$@"`, "ruff"},
 		Positional: broker.ExecPositionalRelpath, MaxArgs: 8}, "platform-source.json's ruff-file"},
 	"vitest-file": {initCommand{Argv: []string{"node", "node_modules/vitest/vitest.mjs", "run", "--configLoader=runner"},
@@ -172,13 +175,16 @@ var initShapes = map[string]initShape{
 		Positional: broker.ExecPositionalRelpath, MaxArgs: 8, LongTimeoutMS: 120000},
 		"ESLint over relative paths"},
 	"jest-file": {initCommand{Argv: []string{"node", "node_modules/jest/bin/jest.js"},
-		Positional: broker.ExecPositionalTestfile, Suffixes: []string{".test.js", ".test.jsx", ".test.ts", ".test.tsx"}, MaxArgs: 4},
+		Positional: broker.ExecPositionalTestfile, Suffixes: []string{".test.js", ".test.jsx", ".test.ts", ".test.tsx"}, MaxArgs: 4, LongTimeoutMS: 120000},
 		"vitest-file's shape with jest's entry point (no jest profile is measured)"},
+	"docusaurus-build": {initCommand{Argv: []string{"node", "node_modules/@docusaurus/core/bin/docusaurus.mjs", "build"},
+		LongTimeoutMS: 300000},
+		"Docusaurus static site build (Row 317)"},
 	"ailang-check": {initCommand{Argv: []string{"ailang", "check"},
-		Positional: broker.ExecPositionalRelpath, MaxArgs: 8},
+		Positional: broker.ExecPositionalRelpath, MaxArgs: 8, LongTimeoutMS: 120000},
 		"ailang check over relative paths"},
 	"ailang-test": {initCommand{Argv: []string{"ailang", "test"},
-		Positional: broker.ExecPositionalRelpath, MaxArgs: 8},
+		Positional: broker.ExecPositionalRelpath, MaxArgs: 8, LongTimeoutMS: 300000},
 		"ailang test over relative paths"},
 }
 
@@ -604,6 +610,9 @@ func detectInitIn(repoAbs, dir string) ([]initDetected, []string) {
 		}
 		if _, ok := pkg.DevDependencies["jest"]; ok {
 			cmds = append(cmds, "jest-file")
+		}
+		if hasDep("@docusaurus/core") {
+			cmds = append(cmds, "docusaurus-build")
 		}
 		if len(cmds) > 0 {
 			if hasDep("typescript") {

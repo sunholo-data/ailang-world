@@ -54,6 +54,7 @@ func TestSeToolsDescriptorLiveExactEight(t *testing.T) {
 		"workspace-checkpoint":      true,
 		"workspace-restore":         true,
 		"workspace-checkpoint-diff": true,
+		"workspace-git":             true,
 		"episode-summary":           true,
 	}
 	if len(wire.Result.Tools) != len(names)+len(nativeTools) {

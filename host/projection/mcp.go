@@ -13,6 +13,7 @@ import (
 	"github.com/sunholo-data/ailang/serveapi/protocol/hostcall"
 	"github.com/sunholo-data/ailang/serveapi/protocol/mcphttp"
 	"net/http"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -98,6 +99,9 @@ func (a mcpAdapter) Tools(ctx context.Context, session protocol.Session) ([]prot
 			tools = append(tools, workspaceCheckpointDiffDescriptor(), episodeSummaryDescriptor())
 		}
 	}
+	if a.h.workspaceGit != nil && a.h.workspaceGit.CanReadGit(binding) {
+		tools = append(tools, workspaceGitDescriptor())
+	}
 	if a.h.appRuns != nil && a.h.appRuns.CanReadAppRuns(binding) {
 		tools = append(tools, appRunListDescriptor(), appRunReadDescriptor())
 	}
@@ -126,6 +130,9 @@ func (a mcpAdapter) Invoke(ctx context.Context, session protocol.Session, inv pr
 	}
 	if isWorkspaceCheckpointTool(inv.Name) {
 		return a.invokeWorkspaceCheckpointTool(ctx, binding, inv.Name, inv.Arguments)
+	}
+	if inv.Name == workspaceGitTool {
+		return a.invokeWorkspaceGitTool(ctx, binding, inv.Arguments)
 	}
 	if isAppRunTool(inv.Name) {
 		return a.invokeAppRunTool(ctx, binding, inv.Name, inv.Arguments)
@@ -204,4 +211,85 @@ func mintMCPTask() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(bytes[:]), nil
+}
+
+const workspaceGitTool = "workspace-git"
+
+// WorkspaceGitProvider exposes the native MCP read-only `workspace-git` tool
+// (`status`, `diff`, `log`) for sessions holding a live Workspace.Read
+// (worktree) grant (Row 317).
+type WorkspaceGitProvider interface {
+	CanReadGit(binding *authority.SessionBinding) bool
+	RunWorkspaceGit(ctx context.Context, binding *authority.SessionBinding, args map[string]any) (payload []byte, budgetRemaining map[string]int64, err error)
+}
+
+var workspaceGitInputSchema = json.RawMessage(`{
+	"type": "object",
+	"properties": {
+		"op": {
+			"type": "string",
+			"enum": ["status", "diff", "log"],
+			"description": "Read-only git operation: 'status' (branch, HEAD, staged/unstaged/untracked files), 'diff' (--stat and bounded unified patch), or 'log' (recent commits)."
+		},
+		"path": {
+			"type": "string",
+			"description": "Optional worktree-relative literal path filter (no '..', leading '/', '-', or ':')."
+		},
+		"base": {
+			"type": "string",
+			"description": "For op='diff': optional revision or range to diff against (default 'HEAD')."
+		},
+		"stat_only": {
+			"type": "boolean",
+			"description": "For op='diff': if true, return only the --stat summary without full hunks."
+		},
+		"rev": {
+			"type": "string",
+			"description": "For op='log': optional revision or commit range (e.g. 'HEAD', 'HEAD~5..HEAD', default 'HEAD')."
+		},
+		"limit": {
+			"type": "integer",
+			"description": "For op='log': maximum number of commits to return (1..100, default 20)."
+		},
+		"stat": {
+			"type": "boolean",
+			"description": "For op='log': if true, include per-commit --stat summaries."
+		},
+		"max_chars": {
+			"type": "integer",
+			"description": "For op='diff' or 'log': maximum output characters (256..200000, default 32768)."
+		}
+	},
+	"required": ["op"],
+	"additionalProperties": false
+}`)
+
+func workspaceGitDescriptor() protocol.ToolDescriptor {
+	return protocol.ToolDescriptor{
+		Name:        workspaceGitTool,
+		Description: "Run strictly read-only git inspection ('status', 'diff', or 'log') on the episode worktree through the World broker without weakening sandbox isolation.",
+		InputSchema: workspaceGitInputSchema,
+	}
+}
+
+func (a mcpAdapter) invokeWorkspaceGitTool(ctx context.Context, binding *authority.SessionBinding, rawArgs json.RawMessage) (protocol.InvocationResult, error) {
+	if a.h.workspaceGit == nil || !a.h.workspaceGit.CanReadGit(binding) {
+		return protocol.InvocationResult{}, errors.New("projection: transition is not authorized")
+	}
+	var input map[string]any
+	trimmed := strings.TrimSpace(string(rawArgs))
+	if trimmed == "" || trimmed == "null" {
+		input = map[string]any{}
+	} else if err := json.Unmarshal(rawArgs, &input); err != nil || input == nil {
+		return protocol.InvocationResult{}, errors.New("projection: arguments must be a JSON object")
+	}
+	payload, remaining, err := a.h.workspaceGit.RunWorkspaceGit(ctx, binding, input)
+	if err != nil {
+		a.h.logRefusal("mcp", "tools/call", workspaceGitTool, err)
+		return protocol.InvocationResult{}, err
+	}
+	if len(remaining) > 0 {
+		recordMCPBudget(ctx, remaining)
+	}
+	return protocol.InvocationResult{Value: payload}, nil
 }

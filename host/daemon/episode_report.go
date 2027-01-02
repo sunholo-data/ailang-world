@@ -531,7 +531,7 @@ func (b *reportBuilder) delta(ctx context.Context, reads objectWorldReader, entr
 
 func isDaemonMCPTool(op string) bool {
 	switch op {
-	case "workspace-checkpoint", "workspace-restore", "workspace-checkpoint-diff", "episode-summary", "workspace-read-image", "app-run-list", "app-run-read":
+	case "workspace-checkpoint", "workspace-restore", "workspace-checkpoint-diff", "workspace-git", "episode-summary", "workspace-read-image", "app-run-list", "app-run-read":
 		return true
 	default:
 		return false
@@ -540,7 +540,8 @@ func isDaemonMCPTool(op string) bool {
 
 // addDaemonEffect folds one daemon-projected MCP tool's effect receipt
 // (workspace-checkpoint, workspace-restore, workspace-checkpoint-diff,
-// episode-summary, workspace-read-image, app-run-list, app-run-read) into the
+// workspace-git, episode-summary, workspace-read-image, app-run-list,
+// app-run-read) into the
 // report. Coordinator-mediated effects (broker.EffectRequestV1) and non-MCP
 // daemon effects (e.g. HTTP workspace-blob) are ignored here.
 func (b *reportBuilder) addDaemonEffect(ctx context.Context, reads objectWorldReader, rec store.EpisodeEffectReceipt) error {
@@ -548,7 +549,7 @@ func (b *reportBuilder) addDaemonEffect(ctx context.Context, reads objectWorldRe
 	if err != nil {
 		return err
 	}
-	if !ok || (reqObj.SemanticID != workspaceCheckpointRequestV1 && reqObj.SemanticID != workspaceBlobRequestV1 && reqObj.SemanticID != appRunMCPRequestV1) {
+	if !ok || (reqObj.SemanticID != workspaceCheckpointRequestV1 && reqObj.SemanticID != workspaceGitRequestV1 && reqObj.SemanticID != workspaceBlobRequestV1 && reqObj.SemanticID != appRunMCPRequestV1) {
 		return nil
 	}
 	var req struct {

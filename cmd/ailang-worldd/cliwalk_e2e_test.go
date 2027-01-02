@@ -38,7 +38,7 @@ const toolBinEnvVar = "WORLD_TOOL_AILANG_BIN"
 var cliDefaultSeToolNames = []string{
 	"ailang-check", "ailang-cli", "ailang-delete", "ailang-edit", "ailang-read", "ailang-run",
 	"ailang-verify", "ailang-write", "builtins-search", "episode-summary", "examples-search",
-	"workspace-checkpoint", "workspace-checkpoint-diff", "workspace-exec", "workspace-list",
+	"workspace-checkpoint", "workspace-checkpoint-diff", "workspace-exec", "workspace-git", "workspace-list",
 	"workspace-read-image", "workspace-restore", "workspace-search",
 }
 

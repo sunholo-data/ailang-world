@@ -96,6 +96,7 @@ func TestLaunchArgvFloorGoldens(t *testing.T) {
 					for _, nativeTool := range []string{
 						",mcp__world__workspace-read-image",
 						",mcp__world__workspace-checkpoint-diff",
+						",mcp__world__workspace-git",
 						",mcp__world__episode-summary",
 						",mcp__world__workspace-checkpoint",
 						",mcp__world__workspace-restore",
