@@ -16,6 +16,11 @@ func TestExternalMCPAppManifestsValid(t *testing.T) {
 		wantViews []string
 	}{
 		{
+			slug:      "analytics",
+			wantTitle: "Google Analytics (GA4)",
+			wantViews: []string{"card", "table", "list", "output-link"},
+		},
+		{
 			slug:      "bigquery",
 			wantTitle: "BigQuery Analytics",
 			wantViews: []string{"card", "table", "list", "output-link"},
@@ -86,6 +91,14 @@ func TestExternalMCPConnectorConfigsValidAndReadOnly(t *testing.T) {
 		wantProvider  string
 		wantTools     []string
 	}{
+		{
+			slug:          "analytics",
+			file:          "analytics.connector.json",
+			wantTransport: connector.TransportStdio,
+			wantSecretEnv: "GOOGLE_APPLICATION_CREDENTIALS",
+			wantProvider:  connector.SecretProviderFile0600Path,
+			wantTools:     []string{"get_account_summaries", "get_property_details", "get_custom_dimensions_and_metrics", "run_report", "run_realtime_report"},
+		},
 		{
 			slug:          "bigquery",
 			file:          "bigquery.connector.json",

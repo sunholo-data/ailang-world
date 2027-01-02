@@ -188,6 +188,75 @@ func TestConnectorSetupBigQueryDetectsGCloudProjectAndWarnsBilling(t *testing.T)
 	}
 }
 
+func TestConnectorSetupAnalyticsResolvesUvxAndADC(t *testing.T) {
+	if _, err := ailworker.ResolveAilangBin(); err != nil {
+		t.Skipf("pinned ailang binary unavailable in sandbox: %v", err)
+	}
+
+	dir := t.TempDir()
+	connDir := filepath.Join(dir, "connectors")
+	adcDir := filepath.Join(dir, ".config", "gcloud")
+	if err := os.MkdirAll(adcDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	adcPath := filepath.Join(adcDir, "application_default_credentials.json")
+	if err := os.WriteFile(adcPath, []byte(`{"type":"authorized_user"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fakeUvx := filepath.Join(dir, "uvx")
+	if err := os.WriteFile(fakeUvx, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	prevIn := connectorSetupIn
+	prevHome := connectorHomeDirFn
+	prevLook := connectorLookPathFn
+	connectorHomeDirFn = func() (string, error) { return dir, nil }
+	connectorLookPathFn = func(name string) (string, error) {
+		if name == "uvx" {
+			return fakeUvx, nil
+		}
+		return "", os.ErrNotExist
+	}
+	connectorSetupIn = strings.NewReader("")
+	defer func() {
+		connectorSetupIn = prevIn
+		connectorHomeDirFn = prevHome
+		connectorLookPathFn = prevLook
+	}()
+
+	var out, errw bytes.Buffer
+	code := run([]string{"connector", "setup", "analytics", "--connectors-dir", connDir}, &out, &errw)
+	if code != exitOK {
+		t.Fatalf("analytics setup rc=%d\nout:\n%s\nerr:\n%s", code, out.String(), errw.String())
+	}
+	if !strings.Contains(out.String(), "analytics.readonly") {
+		t.Fatalf("expected analytics.readonly guidance in output:\n%s", out.String())
+	}
+
+	raw, err := os.ReadFile(filepath.Join(connDir, "analytics.connector.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := connector.ParseConfig(raw)
+	if err != nil {
+		t.Fatalf("ParseConfig installed analytics: %v", err)
+	}
+	if len(cfg.Command) != 2 || cfg.Command[0] != fakeUvx || cfg.Command[1] != "analytics-mcp" {
+		t.Fatalf("command = %v, want [%s analytics-mcp]", cfg.Command, fakeUvx)
+	}
+	sec := cfg.Secrets["GOOGLE_APPLICATION_CREDENTIALS"]
+	if sec.Provider != connector.SecretProviderFile0600Path || sec.Path != adcPath {
+		t.Fatalf("unexpected analytics secret spec: %+v", sec)
+	}
+	for _, tool := range []string{"get_account_summaries", "get_property_details", "get_custom_dimensions_and_metrics", "run_report", "run_realtime_report"} {
+		spec, ok := cfg.Tools[tool]
+		if !ok || spec.Mode != connector.ModeRead {
+			t.Fatalf("tool %q = %+v (ok=%v), want read-only", tool, spec, ok)
+		}
+	}
+}
+
 // Regression (Item 5): `ailang-worldd connector verify` and `doctor --online`
 // distinguish mismatch, unauthenticated, unreachable, and ok.
 type testRoundTripFunc func(*http.Request) (*http.Response, error)

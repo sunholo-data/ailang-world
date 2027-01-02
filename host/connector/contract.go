@@ -117,6 +117,14 @@ type ToolListFixture struct {
 // workbench request builder and AILANG apps send for each supported connector.
 func WorldSentToolCalls(connectorName string) []SentToolCall {
 	switch strings.ToLower(strings.TrimSpace(connectorName)) {
+	case "analytics":
+		return []SentToolCall{
+			{Tool: "get_account_summaries", Args: []string{}},
+			{Tool: "get_property_details", Args: []string{"property_id"}},
+			{Tool: "get_custom_dimensions_and_metrics", Args: []string{"property_id"}},
+			{Tool: "run_report", Args: []string{"property_id", "date_ranges", "dimensions", "metrics", "limit"}},
+			{Tool: "run_realtime_report", Args: []string{"property_id", "dimensions", "metrics", "limit"}},
+		}
 	case "bigquery":
 		return []SentToolCall{
 			{Tool: "execute_sql", Args: []string{"sql"}},

@@ -113,7 +113,7 @@ const L = app.osLauncher;
 assert.ok(L, 'osLauncher must be exported');
 
 // Built-in OS apps
-assert.deepEqual(L.BUILTIN_OS_APPS.map(a => a.slug), ['assistant', 'files', 'docparse', 'agentq', 'bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
+assert.deepEqual(L.BUILTIN_OS_APPS.map(a => a.slug), ['assistant', 'files', 'docparse', 'agentq', 'analytics', 'bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
 assert.equal(L.builtinAppBySlug('assistant').badge, 'OS Copilot');
 assert.equal(L.builtinAppBySlug('assistant').icon, 'λ');
 assert.equal(L.builtinAppBySlug('files').badge, 'Studio');
@@ -129,6 +129,8 @@ assert.equal(L.parseDirectAppHash('#apps/docparse'), 'docparse');
 assert.equal(L.parseDirectAppHash('#apps/agentq'), 'agentq');
 assert.equal(L.parseDirectAppHash('#docparse'), 'docparse');
 assert.equal(L.parseDirectAppHash('#agentq'), 'agentq');
+assert.equal(L.parseDirectAppHash('#analytics'), 'analytics');
+assert.equal(L.parseDirectAppHash('#apps/analytics'), 'analytics');
 assert.equal(L.parseDirectAppHash('#email'), 'email');
 assert.equal(L.parseDirectAppHash('#gcs'), 'gcs');
 assert.equal(L.parseDirectAppHash('#docs'), 'docs');
@@ -226,7 +228,7 @@ const slotA = new FakeNode('div');
 L.renderAppsLauncherDOM(slotA, model, fakeDoc);
 assert.equal(slotA.innerHTMLWrites, 0);
 const builtinTiles = slotA.findAll(n => Boolean(n.attrs['data-launcher-app']));
-assert.deepEqual(builtinTiles.map(n => n.attrs['data-launcher-app']), ['assistant', 'files', 'docparse', 'agentq', 'bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
+assert.deepEqual(builtinTiles.map(n => n.attrs['data-launcher-app']), ['assistant', 'files', 'docparse', 'agentq', 'analytics', 'bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
 const installedTiles = slotA.findAll(n => Boolean(n.attrs['data-app-card']));
 assert.deepEqual(installedTiles.map(n => n.attrs['data-app-card']), ['repo-health', 'local-tool']);
 const recentButtons = slotA.findAll(n => Boolean(n.attrs['data-recent-run-id']));

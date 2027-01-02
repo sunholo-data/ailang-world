@@ -12,9 +12,22 @@
   const CONNECTOR_ALLOW_DOMAIN_URL = '/surface/apps/connectors/allow-domain';
   const APP_RUNS_BASE_URL = '/surface/app-runs.json';
 
-  const SUPPORTED_APPS = Object.freeze(['bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
+  const SUPPORTED_APPS = Object.freeze(['analytics', 'bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
 
   const APP_SPECS = Object.freeze({
+    analytics: Object.freeze({
+      slug: 'analytics',
+      title: 'Google Analytics (GA4)',
+      subtitle: 'Read-only GA4 reports · official analytics-mcp · AILANG-validated · blind ADC',
+      ailAction: 'report_plan',
+      defaultTool: 'run_report',
+      runLabel: 'Run report',
+      busyRunLabel: 'Running…',
+      fallbackHint:
+        'brew install uv\n' +
+        'ailang-worldd connector setup analytics\n' +
+        '# Resolves analytics-mcp (or uvx analytics-mcp) and verifies mode-0600 ADC with analytics.readonly scope.',
+    }),
     bigquery: Object.freeze({
       slug: 'bigquery',
       title: 'BigQuery',
@@ -99,6 +112,14 @@
   });
 
   const BQ_LIMIT_OPTIONS = Object.freeze([50, 100, 500]);
+  const GA_TOOL_OPTIONS = Object.freeze([
+    Object.freeze({ value: 'run_report', label: 'Run GA4 report' }),
+    Object.freeze({ value: 'run_realtime_report', label: 'Realtime report (30m)' }),
+    Object.freeze({ value: 'get_account_summaries', label: 'List accounts & properties' }),
+    Object.freeze({ value: 'get_property_details', label: 'Property details' }),
+    Object.freeze({ value: 'get_custom_dimensions_and_metrics', label: 'Custom dimensions & metrics' }),
+  ]);
+  const GA_DATE_PRESETS = Object.freeze(['7daysAgo', '14daysAgo', '30daysAgo', '90daysAgo', 'yesterday', 'today']);
   const SENTRY_LEVEL_OPTIONS = Object.freeze(['error', 'fatal', 'warning', 'all']);
   const EMAIL_TOOL_OPTIONS = Object.freeze([
     Object.freeze({ value: 'email_search', label: 'Semantic + keyword search' }),
@@ -299,6 +320,24 @@
   function buildAILRequest(slug, formValues) {
     const key = String(slug || '').trim().toLowerCase();
     const fv = formValues || {};
+    if (key === 'analytics') {
+      const tool = String(fv.tool || 'run_report').trim();
+      const metrics = String(fv.metrics || '').split(',').map(s => s.trim()).filter(Boolean);
+      const dimensions = String(fv.dimensions || '').split(',').map(s => s.trim()).filter(Boolean);
+      return {
+        app: 'analytics',
+        action: 'report_plan',
+        params: {
+          tool,
+          property_id: String(fv.propertyId || '').trim(),
+          start_date: String(fv.startDate || '7daysAgo').trim(),
+          end_date: String(fv.endDate || 'today').trim(),
+          metrics,
+          dimensions,
+          limit: Number(fv.limit) || 100,
+        },
+      };
+    }
     if (key === 'bigquery') {
       const limit = Number(fv.limit) || 100;
       return {
@@ -396,6 +435,49 @@
     const fv = formValues || {};
     const plan = (ailResult && ailResult.plan && typeof ailResult.plan === 'object') ? ailResult.plan : {};
 
+    if (key === 'analytics') {
+      const tool = typeof plan.tool === 'string' && plan.tool.trim() ? plan.tool.trim() : String(fv.tool || spec.defaultTool).trim();
+      if (tool === 'get_account_summaries') {
+        return { connector: 'analytics', tool, args: {} };
+      }
+      const rawProp = String(plan.property_id || fv.propertyId || '').trim();
+      const propertyId = rawProp.startsWith('properties/') ? rawProp.slice('properties/'.length) : rawProp;
+      if (tool === 'get_property_details' || tool === 'get_custom_dimensions_and_metrics') {
+        return { connector: 'analytics', tool, args: { property_id: propertyId } };
+      }
+      const metrics = Array.isArray(plan.metrics)
+        ? plan.metrics.filter(Boolean)
+        : String(fv.metrics || '').split(',').map(s => s.trim()).filter(Boolean);
+      const dimensions = Array.isArray(plan.dimensions)
+        ? plan.dimensions.filter(Boolean)
+        : String(fv.dimensions || '').split(',').map(s => s.trim()).filter(Boolean);
+      const limit = Number(plan.limit) || Number(fv.limit) || 100;
+      if (tool === 'run_realtime_report') {
+        return {
+          connector: 'analytics',
+          tool,
+          args: {
+            property_id: propertyId,
+            dimensions,
+            metrics,
+            limit,
+          },
+        };
+      }
+      const startDate = String(plan.start_date || fv.startDate || '7daysAgo').trim();
+      const endDate = String(plan.end_date || fv.endDate || 'today').trim();
+      return {
+        connector: 'analytics',
+        tool,
+        args: {
+          property_id: propertyId,
+          date_ranges: [{ start_date: startDate, end_date: endDate }],
+          dimensions,
+          metrics,
+          limit,
+        },
+      };
+    }
     if (key === 'bigquery') {
       const tool = typeof plan.tool === 'string' && plan.tool.trim() ? plan.tool.trim() : spec.defaultTool;
       const sql = String(fv.sql || '').trim();
@@ -3020,6 +3102,15 @@
       connectorsByName: {},
       connectorsLoaded: false,
       forms: {
+        analytics: {
+          tool: 'run_report',
+          propertyId: '',
+          startDate: '7daysAgo',
+          endDate: 'today',
+          metrics: 'activeUsers, sessions',
+          dimensions: 'pagePath',
+          limit: 100,
+        },
         bigquery: {
           sql: 'SELECT current_date() AS today LIMIT 10',
           limit: 100,
@@ -3532,6 +3623,104 @@
     const renderFormFields = () => {
       const slug = state.activeApp;
       formFieldsSlot.replaceChildren();
+      if (slug === 'analytics') {
+        const f = state.forms.analytics;
+        const row1 = el('div', 'mcpw-field-row');
+
+        const toolGroup = el('label', 'mcpw-field mcpw-field-compact');
+        toolGroup.appendChild(el('span', 'mcpw-label', 'Action'));
+        const toolSel = el('select', 'mcpw-select');
+        toolSel.id = 'mcpw-ga-tool';
+        for (const item of GA_TOOL_OPTIONS) {
+          const opt = el('option', '', item.label);
+          opt.value = item.value;
+          toolSel.appendChild(opt);
+        }
+        toolSel.value = f.tool || 'run_report';
+        toolSel.addEventListener('change', () => { f.tool = toolSel.value; });
+        toolGroup.appendChild(toolSel);
+
+        const propGroup = el('label', 'mcpw-field');
+        propGroup.appendChild(el('span', 'mcpw-label', 'GA4 Property ID'));
+        const propInput = el('input', 'mcpw-input');
+        propInput.type = 'text';
+        propInput.id = 'mcpw-ga-property';
+        propInput.placeholder = '123456789 (run List accounts to discover)';
+        propInput.value = f.propertyId || '';
+        propInput.addEventListener('input', () => { f.propertyId = propInput.value; });
+        propGroup.appendChild(propInput);
+
+        const limGroup = el('label', 'mcpw-field mcpw-field-compact');
+        limGroup.appendChild(el('span', 'mcpw-label', 'Row limit'));
+        const limSel = el('select', 'mcpw-select');
+        limSel.id = 'mcpw-ga-limit';
+        for (const n of BQ_LIMIT_OPTIONS) {
+          const opt = el('option', '', `${n} rows`);
+          opt.value = String(n);
+          limSel.appendChild(opt);
+        }
+        limSel.value = String(f.limit || 100);
+        limSel.addEventListener('change', () => { f.limit = Number(limSel.value) || 100; });
+        limGroup.appendChild(limSel);
+
+        row1.appendChild(toolGroup);
+        row1.appendChild(propGroup);
+        row1.appendChild(limGroup);
+
+        const row2 = el('div', 'mcpw-field-row');
+        const startGroup = el('label', 'mcpw-field mcpw-field-compact');
+        startGroup.appendChild(el('span', 'mcpw-label', 'Start date'));
+        const startSel = el('select', 'mcpw-select');
+        startSel.id = 'mcpw-ga-start';
+        for (const preset of GA_DATE_PRESETS) {
+          const opt = el('option', '', preset);
+          opt.value = preset;
+          startSel.appendChild(opt);
+        }
+        startSel.value = f.startDate || '7daysAgo';
+        startSel.addEventListener('change', () => { f.startDate = startSel.value; });
+        startGroup.appendChild(startSel);
+
+        const endGroup = el('label', 'mcpw-field mcpw-field-compact');
+        endGroup.appendChild(el('span', 'mcpw-label', 'End date'));
+        const endInput = el('input', 'mcpw-input');
+        endInput.type = 'text';
+        endInput.id = 'mcpw-ga-end';
+        endInput.placeholder = 'today';
+        endInput.value = f.endDate || 'today';
+        endInput.addEventListener('input', () => { f.endDate = endInput.value; });
+        endGroup.appendChild(endInput);
+
+        const metGroup = el('label', 'mcpw-field');
+        metGroup.appendChild(el('span', 'mcpw-label', 'Metrics (comma-separated, 1..10)'));
+        const metInput = el('input', 'mcpw-input');
+        metInput.type = 'text';
+        metInput.id = 'mcpw-ga-metrics';
+        metInput.placeholder = 'activeUsers, sessions';
+        metInput.value = f.metrics || '';
+        metInput.addEventListener('input', () => { f.metrics = metInput.value; });
+        metGroup.appendChild(metInput);
+
+        const dimGroup = el('label', 'mcpw-field');
+        dimGroup.appendChild(el('span', 'mcpw-label', 'Dimensions (comma-separated, 0..9)'));
+        const dimInput = el('input', 'mcpw-input');
+        dimInput.type = 'text';
+        dimInput.id = 'mcpw-ga-dimensions';
+        dimInput.placeholder = 'pagePath';
+        dimInput.value = f.dimensions || '';
+        dimInput.addEventListener('input', () => { f.dimensions = dimInput.value; });
+        dimGroup.appendChild(dimInput);
+
+        row2.appendChild(startGroup);
+        row2.appendChild(endGroup);
+        row2.appendChild(metGroup);
+        row2.appendChild(dimGroup);
+
+        formFieldsSlot.appendChild(row1);
+        formFieldsSlot.appendChild(row2);
+        return;
+      }
+
       if (slug === 'bigquery') {
         const f = state.forms.bigquery;
         const sqlGroup = el('label', 'mcpw-field');

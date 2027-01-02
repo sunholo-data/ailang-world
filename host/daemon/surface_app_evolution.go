@@ -116,6 +116,15 @@ func appEvolutionSourceFiles(app string) []string {
 			"host/surfacepage/app/assistant-workbench.js",
 			"host/surfacepage/app/assistant-workbench.css",
 		}
+	case "analytics":
+		return []string{
+			"apps/analytics/app.json",
+			"apps/analytics/analytics.connector.json",
+			"apps/analytics/app.ail",
+			"host/daemon/surface_app_connectors.go",
+			"host/surfacepage/app/mcp-workbench.js",
+			"host/surfacepage/app/mcp-workbench.css",
+		}
 	case "bigquery":
 		return []string{
 			"apps/bigquery/app.json",
@@ -548,6 +557,8 @@ func appEvolutionDisplayName(slug string) string {
 		return "Agent Session Search"
 	case "assistant":
 		return "World Assistant"
+	case "analytics":
+		return "Google Analytics (GA4)"
 	case "bigquery":
 		return "BigQuery"
 	case "sentry":

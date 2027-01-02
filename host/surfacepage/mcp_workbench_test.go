@@ -21,7 +21,7 @@ func TestMCPWorkbenchStaticRulesAndCSS(t *testing.T) {
 		t.Fatalf("%s must not contain </style", cssPath)
 	}
 	for _, token := range []string{
-		`#apps-space:not([data-active-app="bigquery"]):not([data-active-app="sentry"]):not([data-active-app="browser"]):not([data-active-app="email"]):not([data-active-app="gcs"]):not([data-active-app="docs"]):not([data-active-app="github"]) > #mcp-workbench`,
+		`#apps-space:not([data-active-app="analytics"]):not([data-active-app="bigquery"]):not([data-active-app="sentry"]):not([data-active-app="browser"]):not([data-active-app="email"]):not([data-active-app="gcs"]):not([data-active-app="docs"]):not([data-active-app="github"]) > #mcp-workbench`,
 		`.mcpw-shell`,
 		`.mcpw-setup-card`,
 		`.mcpw-form-card`,
@@ -126,7 +126,8 @@ const api = globalThis.WorldMCPWorkbench;
 assert.ok(api, 'WorldMCPWorkbench must be exported on globalThis');
 
 // 2. Pure helper checks
-assert.deepEqual(api.SUPPORTED_APPS, ['bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
+assert.deepEqual(api.SUPPORTED_APPS, ['analytics', 'bigquery', 'sentry', 'browser', 'email', 'gcs', 'docs', 'github']);
+assert.equal(api.isSupportedMCPApp('analytics'), true);
 assert.equal(api.isSupportedMCPApp('bigquery'), true);
 assert.equal(api.isSupportedMCPApp('sentry'), true);
 assert.equal(api.isSupportedMCPApp('browser'), true);
@@ -1104,6 +1105,81 @@ async function runFlowTests() {
   const garbageHost = new FakeNode('div');
   api.renderDocsResultsToDOM(garbageHost, garbageDocs, fakeDoc, fakeWin);
   assert.equal(garbageHost.findAll(n => n.className.split(' ').includes('mcpw-docs-warn')).length, 1, 'malformed JSON must show warning banner without throwing');
+
+  // Google Analytics (GA4) request builders & form mount
+  const gaAil = api.buildAILRequest('analytics', {
+    tool: 'run_report',
+    propertyId: 'properties/123456789',
+    startDate: '30daysAgo',
+    endDate: 'today',
+    metrics: 'activeUsers, sessions',
+    dimensions: 'pagePath, country',
+    limit: 50,
+  });
+  assert.deepEqual(gaAil, {
+    app: 'analytics',
+    action: 'report_plan',
+    params: {
+      tool: 'run_report',
+      property_id: 'properties/123456789',
+      start_date: '30daysAgo',
+      end_date: 'today',
+      metrics: ['activeUsers', 'sessions'],
+      dimensions: ['pagePath', 'country'],
+      limit: 50,
+    },
+  });
+  const gaCall = api.buildConnectorCallRequest('analytics', {
+    tool: 'run_report',
+    propertyId: 'properties/123456789',
+    startDate: '30daysAgo',
+    endDate: 'today',
+    metrics: 'activeUsers, sessions',
+    dimensions: 'pagePath',
+    limit: 50,
+  }, { plan: { tool: 'run_report', property_id: '123456789', start_date: '30daysAgo', end_date: 'today', metrics: ['activeUsers', 'sessions'], dimensions: ['pagePath'], limit: 50 } });
+  assert.deepEqual(gaCall, {
+    connector: 'analytics',
+    tool: 'run_report',
+    args: {
+      property_id: '123456789',
+      date_ranges: [{ start_date: '30daysAgo', end_date: 'today' }],
+      dimensions: ['pagePath'],
+      metrics: ['activeUsers', 'sessions'],
+      limit: 50,
+    },
+  });
+  assert.deepEqual(api.buildConnectorCallRequest('analytics', { tool: 'get_account_summaries' }, null), {
+    connector: 'analytics',
+    tool: 'get_account_summaries',
+    args: {},
+  });
+  assert.deepEqual(api.buildConnectorCallRequest('analytics', { tool: 'get_property_details', propertyId: 'properties/401234567' }, null), {
+    connector: 'analytics',
+    tool: 'get_property_details',
+    args: { property_id: '401234567' },
+  });
+  assert.deepEqual(api.buildConnectorCallRequest('analytics', {
+    tool: 'run_realtime_report',
+    propertyId: '401234567',
+    metrics: 'activeUsers',
+    dimensions: 'city',
+    limit: 25,
+  }, null), {
+    connector: 'analytics',
+    tool: 'run_realtime_report',
+    args: {
+      property_id: '401234567',
+      dimensions: ['city'],
+      metrics: ['activeUsers'],
+      limit: 25,
+    },
+  });
+  inst.activateApp('analytics');
+  assert.ok(inst.panel.findById('mcpw-ga-tool'), 'analytics tool selector must mount');
+  assert.ok(inst.panel.findById('mcpw-ga-property'), 'analytics property input must mount');
+  assert.ok(inst.panel.findById('mcpw-ga-metrics'), 'analytics metrics input must mount');
+  assert.ok(inst.panel.findById('mcpw-ga-dimensions'), 'analytics dimensions input must mount');
 
 }
 

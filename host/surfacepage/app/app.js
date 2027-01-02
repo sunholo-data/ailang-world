@@ -579,6 +579,16 @@
       runAppKey: 'agentq',
     }),
     Object.freeze({
+      slug: 'analytics',
+      icon: '◔',
+      title: 'Google Analytics',
+      summary: 'Read-only GA4 traffic & realtime reports with Z3-verified AILANG guardrails & blind ADC',
+      badge: 'MCP App',
+      badgeTone: 'workbench',
+      hash: '#apps/analytics',
+      runAppKey: 'analytics',
+    }),
+    Object.freeze({
       slug: 'bigquery',
       icon: '▦',
       title: 'BigQuery',
@@ -663,6 +673,7 @@
     if (raw === '#files') return 'files';
     if (raw === '#docparse') return 'docparse';
     if (raw === '#agentq') return 'agentq';
+    if (raw === '#analytics') return 'analytics';
     if (raw === '#bigquery') return 'bigquery';
     if (raw === '#sentry') return 'sentry';
     if (raw === '#browser') return 'browser';
@@ -6021,7 +6032,7 @@
       }
     } else if (
       (window.WorldMCPWorkbench && typeof window.WorldMCPWorkbench.isSupportedMCPApp === 'function' && window.WorldMCPWorkbench.isSupportedMCPApp(appDef.slug))
-      || appDef.slug === 'bigquery' || appDef.slug === 'sentry' || appDef.slug === 'browser'
+      || appDef.slug === 'analytics' || appDef.slug === 'bigquery' || appDef.slug === 'sentry' || appDef.slug === 'browser'
       || appDef.slug === 'email' || appDef.slug === 'gcs' || appDef.slug === 'docs' || appDef.slug === 'github'
     ) {
       const inst = window.WorldMCPWorkbench?._instance;
