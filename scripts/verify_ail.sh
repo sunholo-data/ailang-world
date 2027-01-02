@@ -201,6 +201,7 @@ LEG1_MODULES=(
   design_docs/sketches/appevolution.ail
   design_docs/sketches/appmanifest.ail
   design_docs/sketches/appregistry.ail
+  design_docs/sketches/approvalevidence.ail
   design_docs/sketches/approvallaw.ail
   design_docs/sketches/decisionpacket.ail
   design_docs/sketches/effectbroker.ail
@@ -437,6 +438,11 @@ REQUIRED_VERIFIED = {
         "isKind", "isState", "isInitial", "isTerminal", "isOwned", "isApproved", "isExpirable",
         "expiresLazily", "allowed", "refusal",
         "runnerAvailable", "launchProcessStatus", "startReviewFound", "finishReviewFound"},
+    # The approval evidence manifest & anti-TOCTOU law (queue row 295 M2): Go mirrors in
+    # host/approval/evidence_law.go, bound by host/approval/evidence_law_drift_test.go.
+    "design_docs/sketches/approvalevidence.ail": {
+        "evidenceKindOk", "evidenceDigestShapeOk", "evidenceItemRefusal",
+        "evidenceFreshness", "evidenceApprovalGate"},
     # The approval laws (queue row 275 S4): Go mirrors in host/broker (decision_law.go,
     # finish_confirm.go, registry_publish.go, approve.go) and host/approval (admit.go, allowance.go,
     # operator_action.go, request.go, verb.go), bound by
@@ -1479,6 +1485,40 @@ if passed != required or unexpected or len(tests) != len(required) or result.get
              f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
              f"failed_tests={result.get('failed_tests')}")
 print(f"   ✓ all {len(required)} egressproxy sketch named tests pass")
+PY
+
+# ── Leg 2ab — Approval Evidence sketch named inline tests (queue row 295 M2) ────
+echo "── Leg 2ab: approvalevidence sketch named inline tests"
+( cd design_docs && run_bounded "$GATE_TEST_TIMEOUT_S" "$tmp_test_json" "$AILANG_BIN" test --format json sketches/approvalevidence.ail )
+if [ "$?" -eq 124 ]; then
+  echo "✗ ailang test TIMEOUT on sketches/approvalevidence.ail (>${GATE_TEST_TIMEOUT_S}s)" >&2
+  [ -s "$tmp_test_json.err" ] && { echo "   stderr tail:" >&2; tail -5 "$tmp_test_json.err" >&2; }
+  exit 1
+fi
+python3 - "$tmp_test_json" <<'PY' || exit 1
+import json, sys
+
+rows = {
+    "evidenceKindOk": 9,
+    "evidenceDigestShapeOk": 9,
+    "evidenceItemRefusal": 7,
+    "evidenceFreshness": 7,
+    "evidenceApprovalGate": 9,
+}
+required = {f"{law}_test_{i}" for law, count in rows.items() for i in range(1, count + 1)}
+raw = open(sys.argv[1], encoding="utf-8").read()
+try:
+    result = json.loads(raw[raw.index("{"):])
+except ValueError as e:
+    sys.exit(f"✗ approvalevidence sketch test leg: could not parse test JSON ({e})")
+tests = result.get("tests", [])
+passed = {test["name"] for test in tests if test["status"] == "pass"}
+unexpected = {test["name"] for test in tests} - required
+if passed != required or unexpected or len(tests) != len(required) or result.get("failed_tests") != 0:
+    sys.exit(f"✗ approvalevidence sketch test leg: {len(tests)}/{len(required)} named tests, "
+             f"missing/failing {sorted(required - passed)}, unexpected {sorted(unexpected)}, "
+             f"failed_tests={result.get('failed_tests')}")
+print(f"   ✓ all {len(required)} approvalevidence sketch named tests pass")
 PY
 
 # ── Leg 2 — named inline tests (directory mode, V18/V22) ──────────────────────

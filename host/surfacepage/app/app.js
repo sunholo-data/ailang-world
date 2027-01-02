@@ -3520,9 +3520,111 @@
     return clean ? `/surface#review/${encodeURIComponent(clean)}` : '/surface';
   }
 
-  // ---------- Evidence-Backed Approvals (#review/<episode-id>, Row 295 M1) ----------
+  // ---------- Evidence-Backed Approvals (#review/<episode-id>, Row 295 M1+M2) ----------
   const REVIEW_IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
   const REVIEW_MARKDOWN_EXT = /\.(md|markdown|mdx)$/i;
+  const EVIDENCE_DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
+
+  function approvalEvidencePath(episodeId) {
+    const clean = String(episodeId || '').trim();
+    return clean ? '/surface/approval-evidence.json?' + new URLSearchParams({ episode: clean }) : '';
+  }
+
+  function evidenceDigestShapeOk(digest) {
+    return typeof digest === 'string' && EVIDENCE_DIGEST_RE.test(digest);
+  }
+
+  function shortEvidenceDigest(digest) {
+    return evidenceDigestShapeOk(digest) ? digest.slice(0, 19) : '';
+  }
+
+  // Mirrors design_docs/sketches/approvalevidence.ail :: evidenceFreshness.
+  function evaluateEvidenceFreshness(pinned, current) {
+    const pinnedDigest = String(pinned?.evidence_digest || '');
+    const currentDigest = String(current?.evidence_digest || '');
+    if (!evidenceDigestShapeOk(pinnedDigest)) return 'missing_pin';
+    if (!evidenceDigestShapeOk(currentDigest)) return 'unavailable';
+    const pinnedHead = String(pinned?.head_sha || '').trim();
+    const currentHead = String(current?.head_sha || '').trim();
+    if (pinnedHead !== currentHead) return 'head_changed';
+    if (pinnedDigest !== currentDigest) return 'evidence_changed';
+    return 'fresh';
+  }
+
+  // Mirrors design_docs/sketches/approvalevidence.ail :: evidenceApprovalGate.
+  function evaluateApprovalGate(pinned, current, boundDigest) {
+    const hasPin = Boolean(pinned && evidenceDigestShapeOk(pinned.evidence_digest));
+    const freshness = hasPin ? evaluateEvidenceFreshness(pinned, current) : 'missing_pin';
+    const isFresh = freshness === 'fresh';
+    if (hasPin && !isFresh) return 'stale_evidence';
+    const cleanBound = String(boundDigest || '').trim();
+    const hasBound = cleanBound !== '';
+    const liveDigest = String(current?.evidence_digest || pinned?.evidence_digest || '');
+    const boundMatches = hasBound && evidenceDigestShapeOk(cleanBound) && cleanBound === liveDigest;
+    if (hasBound && !boundMatches) return 'digest_mismatch';
+    return 'allow';
+  }
+
+  // Row 295 M2: 100% DOM-only evidence digest badge and anti-TOCTOU stale-evidence
+  // banner rendered into [data-review-evidence-slot] (zero innerHTML).
+  function renderReviewEvidencePanel(container, evidence, staleReason, doc = globalThis.document) {
+    if (!container || !doc || typeof doc.createElement !== 'function') return;
+    const nodes = [];
+    const digest = String(evidence?.evidence_digest || '');
+    const shortDig = shortEvidenceDigest(digest);
+    const items = Array.isArray(evidence?.evidence) ? evidence.evidence : [];
+    if (shortDig) {
+      const badge = doc.createElement('div');
+      badge.className = 'review-digest-badge';
+      badge.setAttribute('data-review-evidence-digest', digest);
+      const label = doc.createElement('span');
+      label.className = 'review-head-label';
+      label.textContent = 'EVIDENCE';
+      const code = doc.createElement('code');
+      code.className = 'mono';
+      code.setAttribute('title', digest);
+      code.textContent = shortDig;
+      const count = doc.createElement('span');
+      count.className = 'review-digest-count';
+      count.textContent = `${items.length} verified`;
+      badge.appendChild(label);
+      badge.appendChild(code);
+      badge.appendChild(count);
+      nodes.push(badge);
+    }
+    const reason = String(staleReason || '').trim();
+    if (reason) {
+      const banner = doc.createElement('div');
+      banner.className = 'review-stale-banner';
+      banner.setAttribute('role', 'alert');
+      banner.setAttribute('data-review-stale-banner', reason);
+      const title = doc.createElement('div');
+      title.className = 'review-stale-title';
+      title.textContent = reason === 'head_changed'
+        ? 'Branch HEAD changed during review'
+        : reason === 'digest_mismatch'
+          ? 'Confirmation digest no longer matches live evidence'
+          : 'Evidence changed during review';
+      const body = doc.createElement('p');
+      body.className = 'review-stale-body';
+      body.textContent = 'Signing is paused so you never approve uninspected changes. Refresh to load the updated evidence manifest.';
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'review-stale-refresh-btn';
+      btn.setAttribute('data-review-refresh-evidence', '1');
+      btn.textContent = 'Refresh evidence';
+      banner.appendChild(title);
+      banner.appendChild(body);
+      banner.appendChild(btn);
+      nodes.push(banner);
+    }
+    if (typeof container.replaceChildren === 'function') {
+      container.replaceChildren(...nodes);
+    } else {
+      while (container.firstChild) container.removeChild(container.firstChild);
+      for (const n of nodes) container.appendChild(n);
+    }
+  }
 
   function reviewStatusMeta(F, opts = {}) {
     const pendingCount = Number(opts?.pendingCount || 0);
@@ -3790,6 +3892,7 @@
           <span class="review-status-badge ${status.cls}">${esc(status.label)}</span>
         </div>
         ${headBadgeHTML}
+        <div class="review-evidence-slot" data-review-evidence-slot></div>
         <dl class="review-scope-list">${scopeRows}</dl>
         ${pendingHTML}
         <div class="review-card-actions">
@@ -5048,7 +5151,7 @@
   }
 
   if (typeof module !== 'undefined') module.exports = { needsYouHTML, decidedHTML, decisionNodesOf, notifications, isSharedKey, sourcesHTML, todayHTML, nowHealthHTML, replaceNowCard, refusedReposHTML, openRunningHTML, agentStateOf, agentStatePillHTML, episodeLifecyclePill, episodePrimaryActionHTML, blockedEpisodesOf, waitingOnYouLabel, REPO_ACCENTS, repoAccentFor, activityElevationOf, fetchCoherent, finishMatchesNode, serviceLineHTML, splitFrames, applyDelta, nextBackoff, liveRefreshDelay, clampTip, liveRequest, liveStatus, esc, cleanTitle, shortTitle, prettyModel, agentLine, summaryOf, rowLabel, verdict, LEVELS, levelXs, blendXS,
-    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, createOverviewViews, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
+    adaptModel, projectHeadsModel, isAppState, layoutGraph, withApps, appsCatalogOf, appsViewHTML, headAppsDockHTML, appRunTaskBrief, appChainBrief, appWorkspaceRunsOf, appWorkspaceLiveHTML, appWorkspaceHTML, APPS_KEY, stackBars, barHTML, frontHTML, railHTML, appPath, stackPath, filePath, blobPath, episodeLivePath, episodeViewsPath, approvalEvidencePath, evidenceDigestShapeOk, shortEvidenceDigest, evaluateEvidenceFreshness, evaluateApprovalGate, renderReviewEvidencePanel, createOverviewViews, filePreviewHTML, fileEvidenceHTML, renderMarkdownHTML, filesTabHTML, liveTabHTML, parseAppQuery, parseAppHash, appHashURL, parseReviewHash, reviewHashURL, reviewViewHTML, addressTarget, lookOf, crumbsHTML, geometry: { PL, PR, PW, CW, CH: DESIGN_H, NOW_W, NOW_GAP, NOW_MARGIN, compute: computeTimelineGeometry },
     VERB_ROUTE_BUDGET_MS, verbOutcome, askVerb, verbAct, verbPanel, goWith, addressGo, operatorDraft, operatorRequestControl, operatorCardHref, showOperatorReview,
     projectFilter: {
       PINNED_PROJECTS_STORAGE_KEY, HIDE_SCHEDULED_STORAGE_KEY, PROJECT_FILTER_ACTIVE_THRESHOLD, ROUTINE_SCHEDULED_PREFIXES,
@@ -5158,6 +5261,9 @@
     conv: null,
     liveData: null,
     stack: null,
+    evidence: null,
+    pinnedEvidence: null,
+    staleReason: '',
     artifactPreviews: {},
     loading: false,
     abort: null,
@@ -5226,6 +5332,19 @@
     });
   }
 
+  function mountReviewEvidenceDOM(space) {
+    if (!space) return;
+    const slot = space.querySelector('[data-review-evidence-slot]');
+    if (slot) {
+      renderReviewEvidencePanel(slot, reviewState.evidence, reviewState.staleReason, document);
+    }
+    const stale = Boolean(reviewState.staleReason);
+    for (const btn of space.querySelectorAll('[data-review-inline-confirm]')) {
+      btn.disabled = stale;
+      btn.setAttribute('aria-disabled', String(stale));
+    }
+  }
+
   function renderReviewSpace() {
     const space = $('review-space');
     if (!space || !reviewState.episodeId) return;
@@ -5244,6 +5363,7 @@
       loading: reviewState.loading,
     });
     mountReviewA2UI(space, F);
+    mountReviewEvidenceDOM(space);
   }
 
   async function openReviewView(episodeId, { navigate = true } = {}) {
@@ -5289,6 +5409,9 @@
     reviewState.conv = null;
     reviewState.liveData = null;
     reviewState.stack = null;
+    reviewState.evidence = null;
+    reviewState.pinnedEvidence = null;
+    reviewState.staleReason = '';
     reviewState.artifactPreviews = {};
     reviewState.loading = !findReviewNode(ep);
 
@@ -5308,6 +5431,7 @@
     const node = findReviewNode(ep);
     const viewsURL = episodeViewsPath(ep);
     const liveURL = episodeLivePath(ep);
+    const evidenceURL = approvalEvidencePath(ep);
     const filesURL = node?.brane && node?.id ? '/surface/episode-files.json?' + new URLSearchParams({ brane: node.brane, at: node.id }) : '';
     const stackURL = node?.brane && node?.id ? stackPath(node.brane, node.id) : '';
     const convURL = node?.brane && node?.id ? '/surface/conversation.json?' + new URLSearchParams({ brane: node.brane, at: node.id }) : '';
@@ -5316,6 +5440,15 @@
       viewsURL ? getJSON(viewsURL, ctrl.signal).then(res => {
         if (res.ok && res.body?.schema === 'world/surface-episode-views/v1' && Array.isArray(res.body.views)) {
           reviewState.views = res.body.views;
+        }
+      }).catch(() => {}) : Promise.resolve(),
+      evidenceURL ? fetch(evidenceURL, {
+        cache: 'no-store', credentials: 'omit', signal: ctrl.signal, headers: { Accept: 'application/json' },
+      }).then(async res => {
+        const body = await res.json().catch(() => null);
+        if (res.ok && body?.schema === 'world/approval-evidence/v1' && evidenceDigestShapeOk(body.evidence_digest)) {
+          reviewState.evidence = body;
+          reviewState.pinnedEvidence = { head_sha: String(body.head_sha || ''), evidence_digest: body.evidence_digest };
         }
       }).catch(() => {}) : Promise.resolve(),
       liveURL ? getJSON(liveURL, ctrl.signal).then(res => {
@@ -10164,6 +10297,12 @@
       navigator.clipboard?.writeText?.(full)?.then(() => say('Copied review link'));
       return;
     }
+    const refreshEvidenceBtn = event.target.closest('[data-review-refresh-evidence]');
+    if (refreshEvidenceBtn) {
+      event.preventDefault();
+      if (reviewState.episodeId) openReviewView(reviewState.episodeId, { navigate: false });
+      return;
+    }
     const inlineConfirmBtn = event.target.closest('[data-review-inline-confirm]');
     if (inlineConfirmBtn && !inlineConfirmBtn.disabled) {
       event.preventDefault();
@@ -10217,6 +10356,27 @@
         setNote('Digest mismatch — refused locally.');
         if (triggerBtn) triggerBtn.disabled = false;
         return;
+      }
+      // Row 295 M2 anti-TOCTOU guard: re-verify live evidence digest & HEAD before Passkey prompt.
+      if (reviewState.episodeId && reviewState.pinnedEvidence) {
+        setNote('Verifying evidence freshness…');
+        const evRes = await fetch(approvalEvidencePath(reviewState.episodeId), {
+          cache: 'no-store', credentials: 'omit', headers: { Accept: 'application/json' },
+        }).catch(() => null);
+        const liveEv = evRes && evRes.ok ? await evRes.json().catch(() => null) : null;
+        let boundDigest = '';
+        try {
+          const parsedReq = JSON.parse(new TextDecoder().decode(reqBytes));
+          if (typeof parsedReq?.evidence_digest === 'string') boundDigest = parsedReq.evidence_digest;
+        } catch (_) {}
+        const freshness = evaluateEvidenceFreshness(reviewState.pinnedEvidence, liveEv);
+        const gate = evaluateApprovalGate(reviewState.pinnedEvidence, liveEv, boundDigest);
+        if (gate !== 'allow') {
+          reviewState.staleReason = gate === 'digest_mismatch' ? 'digest_mismatch' : freshness;
+          mountReviewEvidenceDOM(space);
+          setNote('Evidence changed since review — refresh and inspect updated evidence before signing.');
+          return;
+        }
       }
       const challenge = unhex(s.challenge);
       const group = (s.passkeys || []).find(g => g.origin === location.origin) || null;

@@ -54,6 +54,9 @@ func WriteEpisodeReportText(w io.Writer, r EpisodeReport) {
 	for _, e := range r.ExecCache {
 		fmt.Fprintln(w, execCacheLine(e))
 	}
+	if r.Finish != nil && r.Finish.EvidenceDigest != "" {
+		fmt.Fprintf(w, "evidence digest: %s\n", r.Finish.EvidenceDigest)
+	}
 }
 
 // costLine is the one-line cost summary rendered when an episode's outcomes

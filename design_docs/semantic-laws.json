@@ -42,7 +42,8 @@
     {"source":"design_docs/sketches/onboarding.ail","laws":["onboardingInstallRefusal","onboardingReceiptMatches"],"test":"host/store/onboarding_install_drift_test.go","func":"TestOnboardingInstallLaws","go":"host/store/onboarding_install.go"},
     {"source":"design_docs/sketches/onboarding.ail","laws":["onboardingPathRefusal"],"test":"cmd/ailang-worldd/onboarding_path_test.go","func":"TestOnboardingPathLaws","go":"cmd/ailang-worldd/onboarding_path.go"},
     {"source":"design_docs/sketches/onboarding.ail","laws":["onboardingRunnerAdmits"],"test":"host/store/onboarding_runner_drift_test.go","func":"TestOnboardingReadinessLaws","go":"host/store/onboarding_runner.go"},
-    {"source": "design_docs/sketches/egressproxy.ail", "laws": ["egressEffectAllowed", "egressHandleNameOk", "egressHostOk", "egressMethodAllowed", "egressPathSafe", "egressPathMatchesPrefix", "egressHeaderNameSafe", "egressStatusIsRedirect", "egressBudgetNext", "egressRequestRefusal", "egressProviderKindOk", "egressOpRefOk", "egressOpAccountOk", "egressBindingBudgetOk", "egressBindingCountOk", "egressBindingRefusal", "egressReplayModeOk", "egressReplayRecordEligible", "egressReplayLookupRefusal", "egressAuditRedactionBadge", "egressAuditSummaryRefusal"], "test": "host/egressproxy/law_drift_test.go", "func": "TestEgressProxyLawDrift", "go": "host/egressproxy/law.go"}
+    {"source": "design_docs/sketches/egressproxy.ail", "laws": ["egressEffectAllowed", "egressHandleNameOk", "egressHostOk", "egressMethodAllowed", "egressPathSafe", "egressPathMatchesPrefix", "egressHeaderNameSafe", "egressStatusIsRedirect", "egressBudgetNext", "egressRequestRefusal", "egressProviderKindOk", "egressOpRefOk", "egressOpAccountOk", "egressBindingBudgetOk", "egressBindingCountOk", "egressBindingRefusal", "egressReplayModeOk", "egressReplayRecordEligible", "egressReplayLookupRefusal", "egressAuditRedactionBadge", "egressAuditSummaryRefusal"], "test": "host/egressproxy/law_drift_test.go", "func": "TestEgressProxyLawDrift", "go": "host/egressproxy/law.go"},
+    {"source": "design_docs/sketches/approvalevidence.ail", "laws": ["evidenceKindOk", "evidenceDigestShapeOk", "evidenceItemRefusal", "evidenceFreshness", "evidenceApprovalGate"], "test": "host/approval/evidence_law_drift_test.go", "func": "TestApprovalEvidenceLawDrift", "go": "host/approval/evidence_law.go"}
   ],
   "unbound": [
   ],
@@ -63,6 +64,7 @@
     {"path": "design_docs/sketches/worlddapi.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/operatoraction.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/approvallaw.ail", "role": "mirrored"},
+    {"path": "design_docs/sketches/approvalevidence.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/policylaw.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/storejournal.ail", "role": "mirrored"},
     {"path": "design_docs/sketches/narrow.ail", "role": "mirrored"},
@@ -83,6 +85,12 @@
       {"go": "host/store/operator_review.go", "func": "OperatorHeartbeat.HerdrReview", "why": "codec and rendering: bounds and decodes the wire catalogue and selects a named preflight message, exercised by TestOperatorHerdrSurface"},
       {"go": "host/store/operator_review.go", "func": "OperatorStartReview.HerdrAction", "why": "adapter: reuses the bound headless start action construction and appends the measured herdr terminal destination and runner binding, pinned by TestOperatorHerdrSurface"},
       {"go": "host/approval/admit.go", "func": "Verdict.String", "why": "rendering: the name of a bound admitVerdict result"},
+      {"go": "host/approval/evidence.go", "func": "EvidenceDigestOk", "why": "codec (class A): lowercase hex character check layered on top of the bound evidenceDigestShapeOk law"},
+      {"go": "host/approval/evidence.go", "func": "ShortEvidenceDigest", "why": "rendering: formats a verified sha256 digest prefix for UI badges"},
+      {"go": "host/approval/evidence.go", "func": "CanonicalEvidenceBytes", "why": "codec (class A): deterministic canonical JSON encoding of world/approval-evidence/v1"},
+      {"go": "host/approval/evidence.go", "func": "BuildApprovalEvidenceManifest", "why": "crypto (class A): seals world/approval-evidence/v1 with SHA-256 over CanonicalEvidenceBytes; item validation delegates to bound evidenceItemRefusal"},
+      {"go": "host/approval/evidence.go", "func": "ValidateEvidenceManifest", "why": "crypto (class A): verifies SHA-256 digest equality and delegates item checks to bound evidenceItemRefusal"},
+      {"go": "host/approval/evidence.go", "func": "CheckEvidenceFreshness", "why": "wrapper: adapts raw head/digest strings to the bound evidenceFreshness law"},
       {"go": "host/approval/admit_words.go", "func": "AdmissionRefusal", "why": "rendering: operator-facing words for a bound law's verdict, pinned by its own tests (S1b, TestAdmissionRefusalWords)"},
       {"go": "host/approval/admit_words.go", "func": "VerdictRefusal", "why": "rendering: operator-facing words for a bound law's verdict, pinned by its own tests (S1b, TestAdmissionRefusalWords)"},
       {"go": "host/approval/admit_words.go", "func": "MintUsed", "why": "rendering: operator-facing words for a bound law's verdict, pinned by its own tests (S1b, TestAdmissionRefusalWords)"},
